@@ -77,6 +77,19 @@ export function inspectSignedAnchorObservation(input={}){
   if(signature.toString('base64url')!==e.signatureBase64Url||
      !canonicalReaderSignature(signature))
    return deny('INVALID_SIGNATURE_ENCODING');
+  // Check caller-pinned identity, anchor, challenge and observation freshness
+  // before costly P-256 field operations. These are still caller-provided
+  // claims; no reader custody or trusted time authority is established.
+  if(e.readerId!==x.expectedReaderId||e.expectedReaderFingerprint!==x.expectedReaderFingerprint)
+   return deny('READER_PIN_MISMATCH');
+  if(o.registryKey!==x.expectedRegistryKey||o.epoch!==x.expectedEpoch||
+   o.anchorSha256!==x.expectedAnchorSha256)return deny('ANCHOR_CONFLICT');
+  if(o.nonceSha256!==x.expectedNonceSha256)return deny('NONCE_MISMATCH');
+  const start=timestamp(o.observedAtUtc),end=timestamp(o.expiresAtUtc),now=timestamp(x.nowUtc);
+  if(![start,end,now].every(Number.isFinite))return deny('INVALID_TIME');
+  if(start>now)return deny('FUTURE_OBSERVATION');
+  if(end<=start||end-start>x.maxAgeMs||now>=end||now-start>x.maxAgeMs)
+   return deny('EXPIRED_OBSERVATION');
   // Canonical base64url prevents alternative JWK coordinate spellings with
   // unused trailing bits from aliasing the same P-256 point and fingerprint.
   const xBytes=Buffer.from(jwk.x,'base64url'),yBytes=Buffer.from(jwk.y,'base64url');
@@ -92,16 +105,6 @@ export function inspectSignedAnchorObservation(input={}){
      modField(pointY*pointY)!==
        modField(pointX*pointX*pointX-3n*pointX+P256_B))
    return deny('INVALID_OBSERVATION');
-  if(e.readerId!==x.expectedReaderId||e.expectedReaderFingerprint!==x.expectedReaderFingerprint)
-   return deny('READER_PIN_MISMATCH');
-  if(o.registryKey!==x.expectedRegistryKey||o.epoch!==x.expectedEpoch||
-   o.anchorSha256!==x.expectedAnchorSha256)return deny('ANCHOR_CONFLICT');
-  if(o.nonceSha256!==x.expectedNonceSha256)return deny('NONCE_MISMATCH');
-  const start=timestamp(o.observedAtUtc),end=timestamp(o.expiresAtUtc),now=timestamp(x.nowUtc);
-  if(![start,end,now].every(Number.isFinite))return deny('INVALID_TIME');
-  if(start>now)return deny('FUTURE_OBSERVATION');
-  if(end<=start||end-start>x.maxAgeMs||now>=end||now-start>x.maxAgeMs)
-   return deny('EXPIRED_OBSERVATION');
   const key=createPublicKey({format:'jwk',key:jwk});
   if(key.asymmetricKeyType!=='ec'||key.asymmetricKeyDetails?.namedCurve!=='prime256v1'||
    createHash('sha256').update(key.export({format:'der',type:'spki'})).digest('hex')!==x.expectedReaderFingerprint)
