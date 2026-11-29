@@ -168,3 +168,28 @@ test('authentic reader public point still verifies after affine point preflight'
  assert.equal(out.executionAllowed,false);
  assert.equal(out.releaseAllowed,false);
 });
+
+
+test('malformed reader signature rejects before valid but substituted key import',()=>{
+ const x=fixture();
+ x.envelope.readerPublicJwk=jwk(attacker);
+ const der=Buffer.from(x.envelope.signatureBase64Url,'base64url');
+ der[2]=0x03;
+ x.envelope.signatureBase64Url=der.toString('base64url');
+ denied(x,'INVALID_SIGNATURE_ENCODING');
+});
+
+test('valid signature with substituted reader key still fails fingerprint binding',()=>{
+ const x=fixture();
+ x.envelope.readerPublicJwk=jwk(attacker);
+ denied(x,'READER_KEY_SUBSTITUTION');
+});
+
+test('valid reader signature remains DENY-only after transport-first verification',()=>{
+ const out=inspect(fixture());
+ assert.equal(out.observationValid,true,JSON.stringify(out));
+ assert.equal(out.authorization,'DENY');
+ assert.equal(out.executionAllowed,false);
+ assert.equal(out.releaseAllowed,false);
+ assert.equal(Object.isFrozen(out),true);
+});
