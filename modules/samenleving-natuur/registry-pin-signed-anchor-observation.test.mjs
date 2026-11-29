@@ -257,7 +257,7 @@ test('reader signature encoded beyond 72 DER bytes fails at envelope boundary',(
  const oversized=Buffer.concat([
   Buffer.from([0x30,0x47,0x02,0x21,0x00]),
   Buffer.alloc(32,0x01),Buffer.from([0x02,0x21,0x00]),
-  Buffer.alloc(32,0x01),Buffer.from([0x00,0x00])
+  Buffer.alloc(32,0x01),Buffer.from([0x00])
  ]);
  assert.equal(oversized.length,73);
  x.envelope.signatureBase64Url=oversized.toString('base64url');
