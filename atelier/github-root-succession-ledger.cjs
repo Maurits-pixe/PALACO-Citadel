@@ -14,10 +14,12 @@ function entryHash(e){
  const {entry_sha256,...body}=e;
  return sha(canonical(body));
 }
-function entryFor(verified,sequence,prior){
+function entryFor(verified,transitionBytes,sequence,prior){
+ if(!Buffer.isBuffer(transitionBytes)||sha(transitionBytes).length!==64)
+ throw Error('Original transition bytes required');
  const e={schema:'palaco.citadel.atelier.root-succession-evidence-entry/1',
   sequence,transition_id:verified.transition_id,
-  transition_sha256:verified.transition_sha256,
+  transition_sha256:sha(transitionBytes),
   previous_root_spki_sha256:verified.signer_pins[0],
   successor_root_spki_sha256:verified.signer_pins[1],
   previous_roster_sha256:verified.previous_head,
@@ -54,12 +56,13 @@ function verifyLedger(ledgerBytes,contexts,floor,now){
  ledger.release_approved!==false||
  !Array.isArray(contexts)||contexts.length!==ledger.entries.length)
  throw Error('Malformed, unauthorized or incomplete root succession ledger');
- const ids=new Set(),roots=new Set();let prior=null,previous=null;
+ const ids=new Set(),oldRoots=new Set(),newRoots=new Set();let prior=null,previous=null;
  for(let i=0;i<ledger.entries.length;i++){
   const e=ledger.entries[i],c=contexts[i];
   checkEntry(e,i,prior);
-  if(ids.has(e.transition_id)||roots.has(e.previous_root_spki_sha256)||
-  roots.has(e.successor_root_spki_sha256))
+  if(ids.has(e.transition_id)||oldRoots.has(e.previous_root_spki_sha256)||
+  newRoots.has(e.successor_root_spki_sha256)||
+  oldRoots.has(e.successor_root_spki_sha256))
   throw Error('Replay or conflicting successor root in succession history');
   if(previous&&(e.previous_root_spki_sha256!==previous.successor_root_spki_sha256||
    e.previous_roster_sha256!==previous.successor_roster_sha256))
@@ -74,7 +77,8 @@ function verifyLedger(ledgerBytes,contexts,floor,now){
    r.signer_pins[0]!==e.previous_root_spki_sha256||
    r.signer_pins[1]!==e.successor_root_spki_sha256)
   throw Error('Signed transition does not match ledger entry');
-  ids.add(e.transition_id);roots.add(e.previous_root_spki_sha256);
+  ids.add(e.transition_id);oldRoots.add(e.previous_root_spki_sha256);
+  newRoots.add(e.successor_root_spki_sha256);
   previous=e;prior=e.entry_sha256;
  }
  if(ledger.entries.length<floor.sequence||
