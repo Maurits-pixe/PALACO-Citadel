@@ -1658,3 +1658,37 @@ worden niet door de GitHub-runner bewezen of uitgegeven.
 `external_custody_proven:false`, `decision:HOLD`,
 `publication:DENY`, `release_approved:false`.
 Geen merge, automatische synchronisatie, EDTR of publieke uitrol.
+
+
+### v7.21 — ondertekend getuigenregister en permanente intrekking (DRAFT/HOLD/DENY)
+`github-witness-trust-roster.cjs` verifieert een volledige, canonieke
+Ed25519-ondertekende registerketen. De ondertekenaar van de
+registerhistorie heeft een **buiten GitHub gepinde** SPKI-sleutel en
+een afzonderlijke vertrouwde minimumhoogte en exacte envelopehash.
+Elke nieuwe registerversie verwijst naar de volledige hash van de
+vorige versie. Bestaande getuigenidentiteiten, sleutelvingerafdrukken,
+publieke sleutels en operator-domeinen zijn onveranderlijk;
+`REVOKED` is definitief en mag niet terugkeren naar `ACTIVE`.
+Een historisch ingekorte of verwisselde registerversie wordt geweigerd.
+
+De geïntegreerde controle `verifyUsingRoster` ontleent de
+v7.20-getuigensleutels uitsluitend aan de actuele, ondertekende
+registerstand. Er zijn exact twee actieve getuigen nodig, met
+verschillende publiekesleutels, verschillende operator-domeinen en
+domeinen die niet gelijk zijn aan het opgegeven archiefbeheerdomein.
+Na de registercontrole worden de oorspronkelijke ondertekende
+inventarischeckpointketen en de twee getuigenverklaringen nogmaals
+geverifieerd. Zes verplichte regressies testen geldige verificatie,
+intrekking, eerdere minimumkop, sleutelmanipulatie, rolvermenging
+en observatie-replay.
+
+**Vertrouwensgrens:** dit contract kan een *opgegeven* organisatorische
+scheiding bewaken, maar bewijst niet dat domeinen onafhankelijk worden
+bestuurd of dat de root-sleutel onafhankelijk wordt bewaard. Extern
+beheer van de register-root, actuele sleutelstatus, betrouwbare tijd,
+anti-replayopslag en uitgifte van checkpoint-minimumkoppen is vereist.
+Er wordt geen automatische synchronisatie, bewaarbevestiging, EDTR,
+merge of vrijgave uitgevoerd. Resultaat blijft
+`externally_independent_witnesses_proven:false`,
+`external_custody_proven:false`, `decision:HOLD`,
+`publication:DENY`, `release_approved:false`.
