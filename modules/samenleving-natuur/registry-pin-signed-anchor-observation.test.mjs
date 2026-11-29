@@ -135,3 +135,36 @@ test('canonical reader coordinates still verify despite strict JWK transport gat
  assert.equal(out.authorization,'DENY');
  assert.equal(out.executionAllowed,false);
 });
+
+
+test('P-256 reader x coordinate at the field prime fails before key import',()=>{
+ const x=fixture();
+ const prime=Buffer.from('ffffffff00000001000000000000000000000000ffffffffffffffffffffffff','hex');
+ x.envelope.readerPublicJwk.x=prime.toString('base64url');
+ denied(x,'INVALID_OBSERVATION');
+});
+
+test('P-256 reader y coordinate at the field prime fails before key import',()=>{
+ const x=fixture();
+ const prime=Buffer.from('ffffffff00000001000000000000000000000000ffffffffffffffffffffffff','hex');
+ x.envelope.readerPublicJwk.y=prime.toString('base64url');
+ denied(x,'INVALID_OBSERVATION');
+});
+
+test('in-field P-256 reader point outside the curve is rejected before key import',()=>{
+ const x=fixture();
+ const zero=Buffer.alloc(32).toString('base64url');
+ x.envelope.readerPublicJwk.x=zero;
+ x.envelope.readerPublicJwk.y=zero;
+ denied(x,'INVALID_OBSERVATION');
+});
+
+test('authentic reader public point still verifies after affine point preflight',()=>{
+ const x=fixture();
+ const out=inspect(x);
+ assert.equal(out.observationValid,true,JSON.stringify(out));
+ assert.equal(out.trust,'NOT_ESTABLISHED');
+ assert.equal(out.authorization,'DENY');
+ assert.equal(out.executionAllowed,false);
+ assert.equal(out.releaseAllowed,false);
+});
