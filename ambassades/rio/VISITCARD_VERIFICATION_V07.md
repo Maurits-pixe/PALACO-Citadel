@@ -2318,3 +2318,43 @@ and does not lift any of the seven production blockers.
 
 **GO-13 DRAFT / HOLD / DENY.** No merge, rollout, public release,
 identity issuance, key activation or authorization.
+
+## v7.2 — Dual signed independent auditor acknowledgement and notary ledger (DRAFT / HOLD)
+
+`visitcard_v72_notary.py` verifies complete v7.1 offline evidence bundles
+against independently pinned SHA-256 package digests, original audit and
+proof heads and two separately trusted archive Ed25519 public keys. Two
+separately supplied auditor Ed25519 signatures must additionally cover
+the exact package SHA-256, original audit/proof sequences and heads, the
+next notary sequence, previously independently pinned notary head,
+auditor identity, fixed informational decision and GO-13 HOLD.
+Receipts are valid only within their signed bounded 15-minute
+observation interval. The module **does not create the receipts or
+provision remote auditors**.
+
+A local `BEGIN IMMEDIATE` compare-and-swap revalidates the entire
+existing chain and records the pair of original signed receipts as
+one immutable SQLite event. The database rejects ordinary UPDATE or
+DELETE, duplicate package hashes, stale latest-head pins and reused
+notary sequence numbers. A separate read-only auditor can recheck
+all original stored Ed25519 signatures at their signed capture
+instants and validate the hash-linked notary register against the
+independently supplied latest sequence and head.
+
+26 new synthetic regression tests exercise valid dual receipts,
+forged and missing signatures, key reuse, expired or future
+statements, wrong bundle and audit heads, replayed packages, altered
+local ledger rows and rollback detection.
+
+**Security boundary:** v7.2 recognizes externally *signed auditor
+claims*, not a legal notary, an independent signing service or
+a real deployed external auditor. Neither auditor private keys
+nor remote endpoints are provisioned. Local SQLite cannot serve
+as the independent durable latest-head store; production replay
+prevention needs a genuinely external monotonically pinned
+head. Auditor receipts assert acceptance of the v7.1 evidence
+package, not physical offsite storage or authority to release.
+The seven longstanding external production blockers remain.
+
+**GO-13 DRAFT / HOLD / DENY — no merge, production deployment,
+public site changes, release, issuance or key activation.**
