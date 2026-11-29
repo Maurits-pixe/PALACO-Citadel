@@ -77,7 +77,7 @@ test('old, successor and witness signatures each independently verified',()=>{
  }
 });
 test('same key, invalid role and noncanonical transition cannot become trusted',()=>{
- assert.throws(()=>check(undefined,undefined,undefined,old,old),/rotation|pin|root/);
+ assert.throws(()=>check(undefined,undefined,undefined,old,old),/rotation|pin|root|forged authority/);
  const bad={...witness,witnessId:'archive-owner'};
  assert.throws(()=>check(undefined,undefined,undefined,old,next,bad),/witness/);
  assert.throws(()=>check(Buffer.concat([proof(),Buffer.from(' ')])),/Noncanonical/);
