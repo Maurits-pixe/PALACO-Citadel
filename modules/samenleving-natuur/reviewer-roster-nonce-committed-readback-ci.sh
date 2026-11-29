@@ -99,14 +99,16 @@ SQL
 )"
 [[ "$rolled_back" == '0' ]] || { echo 'FAIL: rollback leaked receipt' >&2; exit 1; }
 # READ ONLY transactions must not acquire mutation capability.
-readonly_status="$(psql -X -qAt -v ON_ERROR_STOP=0 2>/dev/null <<'SQL' || true
+if psql -X -qAt -v ON_ERROR_STOP=1 >/dev/null 2>&1 <<'SQL'
 BEGIN READ ONLY;
 INSERT INTO citadel_nonce_readback_ci.committed_receipt VALUES (
  'citadel-draft',repeat('6',64),'reader-east',9,repeat('2',64),
  repeat('3',64),repeat('7',64),repeat('8',64),16,'COMMITTED');
-ROLLBACK;
 SQL
-)"
+then
+ echo 'FAIL: read-only transaction unexpectedly accepted INSERT' >&2
+ exit 1
+fi
 # Recheck by independent readback; no write must have survived.
 mutation_count="$(psql -X -qAt -v ON_ERROR_STOP=1 -c \
  "SELECT count(*) FROM citadel_nonce_readback_ci.committed_receipt WHERE nonce_sha256=repeat('6',64)")"
