@@ -58,17 +58,13 @@ export function inspectSignedAnchorObservation(input={}){
   if(!x)return deny('INVALID_INPUT');
   const e=record(x.envelope,ENVELOPE);
   const o=e&&record(e.observation,DATA);
-  const jwk=e&&record(e.readerPublicJwk,['kty','crv','x','y']);
-  if(!e||!o||!jwk||o.schema!==ANCHOR_OBSERVATION_SCHEMA||
+  if(!e||!o||o.schema!==ANCHOR_OBSERVATION_SCHEMA||
    !identifier(o.registryKey)||!identifier(e.readerId)||!identifier(x.expectedRegistryKey)||
    !identifier(x.expectedReaderId)||!Number.isSafeInteger(o.epoch)||o.epoch<1||
    !Number.isSafeInteger(x.expectedEpoch)||x.expectedEpoch<1||
    ![o.anchorSha256,o.nonceSha256,x.expectedAnchorSha256,x.expectedNonceSha256,
      e.expectedReaderFingerprint,x.expectedReaderFingerprint].every(hex)||
    !Number.isSafeInteger(x.maxAgeMs)||x.maxAgeMs<1||x.maxAgeMs>300000||
-   jwk.kty!=='EC'||jwk.crv!=='P-256'||
-   typeof jwk.x!=='string'||typeof jwk.y!=='string'||
-   !/^[A-Za-z0-9_-]{43}$/.test(jwk.x)||!/^[A-Za-z0-9_-]{43}$/.test(jwk.y)||
    typeof e.signatureBase64Url!=='string'||!/^[A-Za-z0-9_-]{11,96}$/.test(e.signatureBase64Url))
    return deny('INVALID_OBSERVATION');
   // Reject malformed signature transport before any elliptic-curve field
@@ -77,6 +73,14 @@ export function inspectSignedAnchorObservation(input={}){
   if(signature.toString('base64url')!==e.signatureBase64Url||
      !canonicalReaderSignature(signature))
    return deny('INVALID_SIGNATURE_ENCODING');
+  // Inspect caller-owned public JWK only after signature transport passes.
+  // Bad DER must not enumerate an unrelated hostile key-object Proxy.
+  const jwk=record(e.readerPublicJwk,['kty','crv','x','y']);
+  if(!jwk||jwk.kty!=='EC'||jwk.crv!=='P-256'||
+     typeof jwk.x!=='string'||typeof jwk.y!=='string'||
+     !/^[A-Za-z0-9_-]{43}$/.test(jwk.x)||
+     !/^[A-Za-z0-9_-]{43}$/.test(jwk.y))
+   return deny('INVALID_OBSERVATION');
   // Check caller-pinned identity, anchor, challenge and observation freshness
   // before costly P-256 field operations. These are still caller-provided
   // claims; no reader custody or trusted time authority is established.
