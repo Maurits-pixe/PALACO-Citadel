@@ -71,6 +71,12 @@ export function inspectSignedAnchorObservation(input={}){
    !/^[A-Za-z0-9_-]{43}$/.test(jwk.x)||!/^[A-Za-z0-9_-]{43}$/.test(jwk.y)||
    typeof e.signatureBase64Url!=='string'||!/^[A-Za-z0-9_-]{11,96}$/.test(e.signatureBase64Url))
    return deny('INVALID_OBSERVATION');
+  // Reject malformed signature transport before any elliptic-curve field
+  // arithmetic or public-key import. Failure never grants authority.
+  const signature=Buffer.from(e.signatureBase64Url,'base64url');
+  if(signature.toString('base64url')!==e.signatureBase64Url||
+     !canonicalReaderSignature(signature))
+   return deny('INVALID_SIGNATURE_ENCODING');
   // Canonical base64url prevents alternative JWK coordinate spellings with
   // unused trailing bits from aliasing the same P-256 point and fingerprint.
   const xBytes=Buffer.from(jwk.x,'base64url'),yBytes=Buffer.from(jwk.y,'base64url');
@@ -96,12 +102,6 @@ export function inspectSignedAnchorObservation(input={}){
   if(start>now)return deny('FUTURE_OBSERVATION');
   if(end<=start||end-start>x.maxAgeMs||now>=end||now-start>x.maxAgeMs)
    return deny('EXPIRED_OBSERVATION');
-  // A P-256 DER signature is at most 72 bytes (96 base64url characters).\n  // Validate cheap, bounded signature transport before importing a key or
-  // performing fingerprint and elliptic-curve signature operations.
-  const signature=Buffer.from(e.signatureBase64Url,'base64url');
-  if(signature.toString('base64url')!==e.signatureBase64Url||
-     !canonicalReaderSignature(signature))
-   return deny('INVALID_SIGNATURE_ENCODING');
   const key=createPublicKey({format:'jwk',key:jwk});
   if(key.asymmetricKeyType!=='ec'||key.asymmetricKeyDetails?.namedCurve!=='prime256v1'||
    createHash('sha256').update(key.export({format:'der',type:'spki'})).digest('hex')!==x.expectedReaderFingerprint)
