@@ -1567,3 +1567,31 @@ De cryptografische vertrouwenankers, externe intrekkingsinformatie,
 de betrouwbare klok en de duurzame, onafhankelijk beschermde
 registratie van verbruikte ontvangst-ID's zijn nog niet operationeel
 aangesloten. Geen automatische synchronisatie, merge, EDTR of uitrol.
+
+
+### v7.18 — read-only audit van de volledige ontvangstarchiefinventaris (DRAFT/HOLD/DENY)
+`github-receipt-archive-audit.cjs` leest alle lokaal aanwezige
+v7.17-ontvangstarchieven uitsluitend **alleen-lezen**. Een externe,
+canonieke en onveranderlijk bedoelde inventaris benoemt exact welke
+`proposal_id`'s en `manifest_sha256`'s aanwezig moeten zijn;
+ontbrekende of extra mappen, onvolledige voorbereidingen en
+actieve schrijversvergrendelingen blokkeren de audit.
+Elke archiefmap wordt bovendien opnieuw geverifieerd via v7.17:
+precies vier bestanden, onveranderde bytes en SHA-256, volledig
+manifest, ondertekend v7.15-voorstel en beide v7.16-ontvangstbewijzen.
+Alle receipt-ID's worden over de gehele archiefinventaris op dubbel
+gebruik gecontroleerd. Het rapport legt de geverifieerde set en een
+deterministische aggregaathash vast. Zes synthetische regressies
+testen volledigheid, ontbrekende mappen, bewijsmanipulatie,
+staging/locks, intrekking en vervalste custodyclaims.
+
+**Beperking:** `archival_completeness_relative_to_pin:true`
+betekent uitsluitend volledigheid **ten opzichte van de
+extern aangeleverde inventaris**. Een kwaadwillende beheerder
+kan met een vervalste of teruggerolde inventaris nog steeds bewijs
+verbergen; een echte onafhankelijke pinservice, sleuteldistributie
+en getuigenaudit bestaan nog niet in deze GitHub-bouwfase.
+`external_custody_proven:false`, `transfer_performed:false`,
+`decision:HOLD`, `publication:DENY` en
+`release_approved:false` blijven bindend.
+Geen automatische overdracht, merge, EDTR-uitgifte of uitrol.
