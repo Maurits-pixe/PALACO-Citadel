@@ -193,3 +193,32 @@ test('valid reader signature remains DENY-only after transport-first verificatio
  assert.equal(out.releaseAllowed,false);
  assert.equal(Object.isFrozen(out),true);
 });
+
+
+test('oversized base64url reader signature is rejected at the bounded input gate',()=>{
+ const x=fixture();
+ x.envelope.signatureBase64Url='A'.repeat(97);
+ denied(x,'INVALID_OBSERVATION');
+});
+
+test('zero ECDSA r scalar is rejected by canonical reader signature parser',()=>{
+ const x=fixture();
+ const der=Buffer.from(x.envelope.signatureBase64Url,'base64url');
+ assert.equal(der[2],0x02);
+ const rLength=der[3];
+ assert.ok(rLength>=1&&rLength<=33);
+ der.fill(0,4,4+rLength);
+ x.envelope.signatureBase64Url=der.toString('base64url');
+ denied(x,'INVALID_SIGNATURE_ENCODING');
+});
+
+test('redundant leading zero in ECDSA r scalar is rejected',()=>{
+ const x=fixture();
+ const der=Buffer.from(x.envelope.signatureBase64Url,'base64url');
+ assert.equal(der[2],0x02);
+ const modified=Buffer.concat([der.subarray(0,4),Buffer.from([0]),der.subarray(4)]);
+ modified[1]=der[1]+1;
+ modified[3]=der[3]+1;
+ x.envelope.signatureBase64Url=modified.toString('base64url');
+ denied(x,'INVALID_SIGNATURE_ENCODING');
+});
