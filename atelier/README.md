@@ -1756,3 +1756,29 @@ Een geslaagde inspectie geeft uitsluitend
 met `root_activated:false`, `transition_authorized:false`,
 `decision:HOLD`, `publication:DENY` en
 `release_approved:false`. Geen merge, EDTR of uitrol.
+
+
+### v7.24 — onafhankelijk ondertekende opvolgingsledger-getuige (DRAFT/HOLD/DENY)
+`github-succession-ledger-witness.cjs` verifieert de volledige
+v7.23-opvolgingsledger opnieuw, inclusief alle originele v7.22-
+overgangsbewijzen, externe checkpointvloer en een ononderbroken
+driedubbel ondertekende opvolgingsgeschiedenis. Daarnaast moet een
+aparte Ed25519-getuige de **exacte bytes** (SHA-256), actuele
+ledgerhoogte, laatste recordhash en de eerste/laatste rootsleutelhash
+ondertekenen. Een afzonderlijk extern vastgelegde witness-SPKI,
+actieve sleutelstatus, voorgeschreven rolverschil met de opgegeven
+archiefbeheerder, begrensde waarnemingsleeftijd (maximaal 24 uur) en
+een extern beschermde lijst met verbruikte observatie-ID's zijn
+verplichte invoer. Conflicterende koppen, rollback, replay,
+vervallen/vervalste handtekeningen en fictieve vrijgave worden
+geweigerd. Zes nieuwe regressies bewaken deze contracten in CI.
+
+Een geslaagde controle levert uitsluitend
+`PINNED_SUCCESSION_LEDGER_WITNESS_VALID_FOR_REVIEW_ONLY`.
+`actual_independence_proven:false`, `remote_custody_proven:false`,
+`root_activated:false`, `decision:HOLD`,
+`publication:DENY`, `release_approved:false`.
+Extern beheer van tijd, sleutelintrekking, anti-replayregister,
+archiefkoppen en institutionele onafhankelijkheid blijft nodig;
+dit is geen automatische getuigenpublicatie of operationele
+bewaringsdienst. Geen merge, rootactivatie, EDTR of publieke uitrol.
