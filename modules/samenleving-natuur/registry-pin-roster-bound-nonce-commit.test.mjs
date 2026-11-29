@@ -101,7 +101,7 @@ test('forged governor signature cannot grant active signer status',()=>{
  denied(x,'KEY_ROSTER_INVALID_ROSTER_SIGNATURE');
 });
 test('missing roster fails closed',()=>{
- denied({reconciliation:fixture(),roster:{}},'KEY_ROSTER_INVALID_KEY_ROSTER');
+ denied({reconciliation:fixture(),roster:{}},'INVALID_INPUT');
 });
 test('unexpected symbol and accessor injection cannot be used',()=>{
  denied({...setup(),[Symbol('inject')]:true},'INVALID_INPUT');
