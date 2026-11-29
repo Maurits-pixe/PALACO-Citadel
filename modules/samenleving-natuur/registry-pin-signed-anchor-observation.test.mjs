@@ -281,3 +281,37 @@ test('P-256 ECDSA r equal to group order is rejected',()=>{
  x.envelope.signatureBase64Url=der.toString('base64url');
  denied(x,'INVALID_SIGNATURE_ENCODING');
 });
+
+
+test('reader identity mismatch precedes off-curve P-256 point arithmetic',()=>{
+ const x=fixture();
+ x.expectedReaderId='different-reader';
+ x.envelope.readerPublicJwk.x=Buffer.alloc(32).toString('base64url');
+ x.envelope.readerPublicJwk.y=Buffer.alloc(32).toString('base64url');
+ denied(x,'READER_PIN_MISMATCH');
+});
+
+test('nonce mismatch precedes off-curve reader point arithmetic',()=>{
+ const x=fixture();
+ x.expectedNonceSha256='c'.repeat(64);
+ x.envelope.readerPublicJwk.x=Buffer.alloc(32).toString('base64url');
+ x.envelope.readerPublicJwk.y=Buffer.alloc(32).toString('base64url');
+ denied(x,'NONCE_MISMATCH');
+});
+
+test('expired observation precedes off-curve reader point arithmetic',()=>{
+ const x=fixture();
+ x.nowUtc='2026-11-25T06:01:00.000Z';
+ x.envelope.readerPublicJwk.x=Buffer.alloc(32).toString('base64url');
+ x.envelope.readerPublicJwk.y=Buffer.alloc(32).toString('base64url');
+ denied(x,'EXPIRED_OBSERVATION');
+});
+
+test('malformed DER still fails before reader pin mismatch',()=>{
+ const x=fixture();
+ x.expectedReaderId='different-reader';
+ const der=Buffer.from(x.envelope.signatureBase64Url,'base64url');
+ der[2]=0x03;
+ x.envelope.signatureBase64Url=der.toString('base64url');
+ denied(x,'INVALID_SIGNATURE_ENCODING');
+});
