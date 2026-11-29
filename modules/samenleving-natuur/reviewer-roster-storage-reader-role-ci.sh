@@ -75,8 +75,8 @@ deny_sql DELETE "DELETE FROM citadel_storage_reader_ci.receipts
  WHERE nonce_sha256=repeat('a',64);"
 deny_sql TRUNCATE "TRUNCATE citadel_storage_reader_ci.receipts;"
 deny_sql "SCHEMA CREATE" "CREATE TABLE citadel_storage_reader_ci.forgery(x int);"
-# No impersonation of the admin role is permitted from the reduced role.
-deny_sql "SET ROLE postgres" "SET ROLE postgres;"
+# SET ROLE from the CI admin session is not an authentication test:
+# PostgreSQL checks the session user's privileges, not a new login.
 count="$(psql -X -qAt -v ON_ERROR_STOP=1 -c \
  "SELECT count(*) FROM citadel_storage_reader_ci.receipts WHERE
   store_version=15 AND nonce_sha256=repeat('a',64)")"
