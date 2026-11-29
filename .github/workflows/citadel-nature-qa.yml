@@ -123,6 +123,10 @@ jobs:
         env:
           CITADEL_EPHEMERAL_CI_ONLY: '1'
         run: bash modules/samenleving-natuur/reviewer-roster-nonce-committed-readback-ci.sh
+      - name: Signed storage attestation after committed receipt readback (disposable PostgreSQL)
+        env:
+          CITADEL_EPHEMERAL_CI_ONLY: '1'
+        run: node modules/samenleving-natuur/registry-pin-postcommit-signed-readback-ci.mjs
       - name: Ephemeral issuer rotation atomicity and stale replay QA
         env:
           CITADEL_EPHEMERAL_CI_ONLY: '1'
