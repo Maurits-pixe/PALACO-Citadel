@@ -1480,3 +1480,29 @@ gerealiseerd. Dit is uitsluitend een offline read-only
 vergelijkingscontract; er is geen automatische import of netwerk-
 synchronisatie en geen productiedienst aangesloten.
 GO-13 DRAFT/HOLD/DENY blijft onveranderd; geen merge, EDTR of uitrol.
+
+
+### v7.15 — ondertekend voorstel voor handmatige registersynchronisatie (DRAFT/HOLD/DENY)
+`github-signed-sync-proposal.cjs` verifieert een canoniek, domeingescheiden
+Ed25519-ondertekend voorstel van een vooraf en **buiten de runner gepinde**
+voorsteller. Het voorgestelde pad bindt expliciet de identiteit en SHA-256
+van bron- en doelsnapshot, beide ledgervolgnummers en -koppen, de nieuwe
+voorgestelde kop, de exacte ontbrekende recordhashes, een unieke
+`proposal_id` en een beperkte geldigheidsduur van maximaal 24 uur.
+De v7.14-reconciliatie en onafhankelijke externe minimumkoppen moeten
+aantonen dat de bestemming uitsluitend een **strikt prefix** van de
+brongeschiedenis bezit. Een fork, identieke geschiedenis, ontbrekende
+recordhash, gewijzigde snapshot, verkeerde sleutel, verouderd voorstel
+of reeds verbruikte proposal-ID wordt geweigerd. Zes regressies zijn
+onderdeel van de verplichte Atelier DRAFT-validatie.
+
+Een geldig resultaat is uitsluitend
+`PINNED_SIGNATURE_VALID_MANUAL_SYNC_REVIEW_ONLY`.
+`synchronization_authorized:false`, `transfer_performed:false`,
+`decision:HOLD` en `publication:DENY` blijven verplicht.
+De verbruikslijst voor voorstel-ID's, actuele UTC-tijd, afzonderlijk
+betrouwbare bron- en doelarchieven en hun gepinde checkpointkoppen
+zijn **extern te leveren vertrouwensinvoer** en geen in de workflow
+uitgegeven credentials of gepubliceerde operationele dienst.
+Geen netwerktransfer, automatische synchronisatie, promotie, merge,
+EDTR-uitgifte of publieke uitrol.
