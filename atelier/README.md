@@ -1722,3 +1722,37 @@ of bevoegd verklaard; de uitkomst is uitsluitend
 witness-organisaties, duurzame anti-replayregistratie, onafhankelijke
 goedkeuring en publicatie van een nieuwe root zijn niet gerealiseerd
 door deze offline verifier. Geen merge, herstelpromotie, EDTR of uitrol.
+
+
+### v7.23 — verifieerbare bewijshistorie van root-opvolging (DRAFT/HOLD/DENY)
+`github-root-succession-ledger.cjs` controleert een canonieke,
+alleen-lezen ledger van voorstellen voor registerroot-overgangen.
+Voor **ieder** record moet de originele v7.22-overgang als bytebewijs
+beschikbaar zijn, samen met beide volledige registerketens, de extern
+gepinde minimumkoppen, de registerrootsleutels en de onafhankelijke
+getuige. De v7.22-driedubbele ondertekening wordt bij iedere audit
+opnieuw gecontroleerd. Elk ledgerrecord bindt transition-ID,
+SHA-256 van het oorspronkelijke ondertekende bewijs, de oude/nieuwe
+root-SPKI-hashes, beide registerkoppen, het volgnummer en de hash van
+het vorige ledgerrecord; een eigen recordhash beschermt de keten.
+
+Overgangen moeten zonder onderbreking op elkaar aansluiten:
+een volgende oude root en bijbehorende registerkop moeten exact
+de vorige opvolgende root en opvolgende registerkop zijn.
+Reeds gebruikte overgangs-ID's, meerdere opvolgers voor dezelfde
+voorganger, terugkeer naar een al gebruikte root, hashmanipulatie,
+ontbrekende bewijscontext en een historie die afwijkt van een
+**extern beschermde niet-nul minimumpositie plus exacte recordhash**
+worden geweigerd. Zes synthetische negatieve/positieve regressies
+zijn verplicht in Atelier DRAFT CI.
+
+Deze module archiveert geen nieuwe sleutels en wijzigt geen
+registertoestand; de ledger is een controleerbaar **bewijsformaat**,
+geen operationele onafhankelijke opslagdienst. Onafhankelijk beheerde
+anti-rollbackkoppen, betrouwbare ontvangst- en anti-replayregisters
+en verificatie van organisatorische onafhankelijkheid zijn extern.
+Een geslaagde inspectie geeft uitsluitend
+`PINNED_ROOT_SUCCESSION_HISTORY_VERIFIED_FOR_REVIEW_ONLY`,
+met `root_activated:false`, `transition_authorized:false`,
+`decision:HOLD`, `publication:DENY` en
+`release_approved:false`. Geen merge, EDTR of uitrol.
