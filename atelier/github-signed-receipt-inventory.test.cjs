@@ -7,7 +7,7 @@ const {DOMAIN,verifyReceipts}=require('./github-dual-sync-receipt.cjs');
 const fs=require('node:fs'),os=require('node:os'),path=require('node:path');
 const {archive}=require('./github-receipt-evidence-archive.cjs');
 const {audit}=require('./github-receipt-archive-audit.cjs');
-const {verifyChain,auditSignedInventory,DOMAIN}=require('./github-signed-receipt-inventory.cjs');
+const {verifyChain,auditSignedInventory,DOMAIN:INVENTORY_DOMAIN}=require('./github-signed-receipt-inventory.cjs');
 const keys=Array.from({length:3},()=>crypto.generateKeyPairSync('ed25519'));
 const trust=keys.map((k,i)=>({recipientId:'receiver-'+i,
  publicKeyPem:k.publicKey.export({format:'pem',type:'spki'}),
@@ -77,7 +77,7 @@ function checkpoint(sequence,previous,inv,patch={}){
   decision:'HOLD',publication:'DENY',release_approved:false,
   remote_custody_proven:false,...patch};
  return canonical({payload,signature:crypto.sign(null,
-  Buffer.concat([Buffer.from(DOMAIN),canonical(payload)]),
+  Buffer.concat([Buffer.from(INVENTORY_DOMAIN),canonical(payload)]),
   signer.privateKey).toString('base64url')});
 }
 test('pinned signed checkpoint audits archived receipt bytes without custody promotion',()=>scenario(root=>{
