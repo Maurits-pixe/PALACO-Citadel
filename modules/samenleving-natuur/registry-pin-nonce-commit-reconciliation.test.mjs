@@ -1,0 +1,102 @@
+import test from 'node:test';
+import assert from 'node:assert/strict';
+import {createHash,generateKeyPairSync,sign} from 'node:crypto';
+import {SIGNED_NONCE_RECEIPT_SCHEMA as RECEIPT,computeNonceRecoveryReceiptDigest} from './registry-pin-signed-nonce-recovery-receipt.mjs';
+import {inspectNonceCommitReconciliation as inspect,NONCE_STORAGE_ATTESTATION_SCHEMA as STORAGE} from './registry-pin-nonce-commit-reconciliation.mjs';
+const signKey=generateKeyPairSync('ec',{namedCurve:'prime256v1'});
+const storeKey=generateKeyPairSync('ec',{namedCurve:'prime256v1'});
+const attacker=generateKeyPairSync('ec',{namedCurve:'prime256v1'});
+const fp=k=>createHash('sha256').update(k.publicKey.export({format:'der',type:'spki'})).digest('hex');
+const jwk=k=>{const j=k.publicKey.export({format:'jwk'});return {kty:'EC',crv:'P-256',x:j.x,y:j.y};};
+function fixture(){
+ const receipt={schema:RECEIPT,registryKey:'citadel-draft',nonceSha256:'a'.repeat(64),
+  readerId:'reader-east',epoch:8,anchorSha256:'b'.repeat(64),
+  evidenceSha256:'c'.repeat(64),receiptSha256:'0'.repeat(64)};
+ receipt.receiptSha256=computeNonceRecoveryReceiptDigest(receipt);
+ const signerId='receipt-signer';
+ const receiptSignature=sign('sha256',Buffer.concat([Buffer.from('PALACO-CITADEL-SIGNED-NONCE-RECOVERY-RECEIPT-V1\n'),
+  Buffer.from(JSON.stringify({receipt,signerId}))]),signKey.privateKey).toString('base64url');
+ const expectedReceipt={registryKey:receipt.registryKey,nonceSha256:receipt.nonceSha256,
+  readerId:receipt.readerId,epoch:receipt.epoch,anchorSha256:receipt.anchorSha256,
+  evidenceSha256:receipt.evidenceSha256};
+ const snapshot={schema:STORAGE,registryKey:receipt.registryKey,nonceSha256:receipt.nonceSha256,
+  readerId:receipt.readerId,epoch:receipt.epoch,anchorSha256:receipt.anchorSha256,
+  evidenceSha256:receipt.evidenceSha256,receiptSha256:receipt.receiptSha256,
+  transactionSha256:'d'.repeat(64),storeVersion:15,commitState:'COMMITTED'};
+ const storeId='storage-one';
+ const storageSignature=sign('sha256',Buffer.concat([
+  Buffer.from('PALACO-CITADEL-NONCE-STORAGE-ATTESTATION-V1\n'),
+  Buffer.from(JSON.stringify({snapshot,storeId}))]),storeKey.privateKey).toString('base64url');
+ return {signedReceipt:{envelope:{receipt,signerId,signerPublicJwk:jwk(signKey),
+    expectedSignerFingerprint:fp(signKey),signatureBase64Url:receiptSignature},
+   expectedReceipt,expectedSignerId:signerId,expectedSignerFingerprint:fp(signKey)},
+  storageAttestation:{snapshot,storeId,storePublicJwk:jwk(storeKey),
+   expectedStoreFingerprint:fp(storeKey),signatureBase64Url:storageSignature},
+  expectedStoreId:storeId,expectedStoreFingerprint:fp(storeKey),
+  minimumStoreVersion:15,expectedTransactionSha256:'d'.repeat(64)};
+}
+function denied(x,reason){
+ const y=inspect(x);assert.equal(y.reconciled,false,JSON.stringify(y));
+ assert.equal(y.reason,reason);assert.equal(y.authorization,'DENY');
+ assert.equal(y.stateChanged,false);assert.equal(y.executionAllowed,false);
+}
+test('two distinct signed claims match, yet authorization is DENY',()=>{
+ const x=inspect(fixture());assert.equal(x.reconciled,true,JSON.stringify(x));
+ assert.equal(x.observedStoreVersion,15);assert.equal(x.authorization,'DENY');
+ assert.equal(x.trust,'NOT_ESTABLISHED');assert.equal(x.releaseAllowed,false);
+});
+test('signed storage claim marked pending is rejected',()=>{
+ const x=fixture();x.storageAttestation.snapshot.commitState='PENDING';
+ denied(x,'NO_COMMITTED_STORAGE_RECEIPT');
+});
+test('different receipt evidence is a conflict',()=>{
+ const x=fixture();x.storageAttestation.snapshot.evidenceSha256='f'.repeat(64);
+ denied(x,'SIGNED_STORAGE_RECEIPT_CONFLICT');
+});
+test('different nonce is a conflict',()=>{
+ const x=fixture();x.storageAttestation.snapshot.nonceSha256='f'.repeat(64);
+ denied(x,'SIGNED_STORAGE_RECEIPT_CONFLICT');
+});
+test('different receipt digest is a conflict',()=>{
+ const x=fixture();x.storageAttestation.snapshot.receiptSha256='f'.repeat(64);
+ denied(x,'SIGNED_STORAGE_RECEIPT_CONFLICT');
+});
+test('stale store version cannot prove commit',()=>{
+ const x=fixture();x.minimumStoreVersion=16;denied(x,'STALE_STORE_VERSION');
+});
+test('wrong transaction pin refused',()=>{
+ const x=fixture();x.expectedTransactionSha256='e'.repeat(64);
+ denied(x,'TRANSACTION_PIN_MISMATCH');
+});
+test('storage public key substituted after signing is refused',()=>{
+ const x=fixture();x.storageAttestation.storePublicJwk=jwk(attacker);
+ denied(x,'STORAGE_KEY_SUBSTITUTION');
+});
+test('forged store signature is refused',()=>{
+ const x=fixture();x.storageAttestation.signatureBase64Url=
+ sign('sha256',Buffer.from('forged'),attacker.privateKey).toString('base64url');
+ denied(x,'INVALID_STORAGE_SIGNATURE');
+});
+test('storage and receipt must not share signing key',()=>{
+ const x=fixture();x.expectedStoreFingerprint=fp(signKey);
+ x.storageAttestation.expectedStoreFingerprint=fp(signKey);
+ denied(x,'NON_INDEPENDENT_SIGNER_KEY');
+});
+test('wrong store identity fails pin',()=>{
+ const x=fixture();x.expectedStoreId='storage-two';denied(x,'STORAGE_PIN_MISMATCH');
+});
+test('signed receipt forgery refused first',()=>{
+ const x=fixture();x.signedReceipt.envelope.signatureBase64Url=
+ sign('sha256',Buffer.from('forged'),attacker.privateKey).toString('base64url');
+ denied(x,'SIGNED_RECEIPT_INVALID_RECEIPT_SIGNATURE');
+});
+test('well-formed but altered commit version invalidates signed snapshot',()=>{
+ const x=fixture();x.storageAttestation.snapshot.storeVersion=16;
+ denied(x,'INVALID_STORAGE_SIGNATURE');
+});
+test('getter-bearing evidence and symbol injection fail closed',()=>{
+ const x=fixture();let calls=0;
+ Object.defineProperty(x.storageAttestation.snapshot,'commitState',{get(){calls++;throw Error('trap');}});
+ denied(x,'INVALID_EVIDENCE');assert.equal(calls,0);
+ denied({...fixture(),[Symbol('extra')]:true},'INVALID_INPUT');
+});
