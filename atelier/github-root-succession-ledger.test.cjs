@@ -42,7 +42,7 @@ function proof(patch={},changes={}){
  witness_signature:sign(p,pairs[2].privateKey,DOMAIN+'WITNESS\n'),...changes});
 }
 const floorOld={sequence:1,head:sha(previous)},floorNew={sequence:1,head:sha(successor)};
-function check(bytes=proof(),prev=[previous],succ=[successor],a=old,b=next,w=witness,
+function checkTransition(bytes=proof(),prev=[previous],succ=[successor],a=old,b=next,w=witness,
  oldFloor=floorOld,newFloor=floorNew,spent=[]){
  return verifyTransition(prev,succ,a,b,oldFloor,newFloor,w,bytes,now,spent);
 }
