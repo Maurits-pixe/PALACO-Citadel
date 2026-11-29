@@ -1506,3 +1506,31 @@ zijn **extern te leveren vertrouwensinvoer** en geen in de workflow
 uitgegeven credentials of gepubliceerde operationele dienst.
 Geen netwerktransfer, automatische synchronisatie, promotie, merge,
 EDTR-uitgifte of publieke uitrol.
+
+
+### v7.16 — twee gebonden, ondertekende synchronisatieontvangsten (DRAFT/HOLD/DENY)
+`github-dual-sync-receipt.cjs` herverifieert het originele v7.15-voorstel
+met extern gepinde voorstellersleutel, bron- en doelsnapshots en checkpointvloeren.
+Daarna zijn **twee** canonieke Ed25519-ondertekende, domeingescheiden
+ontvangstbewijzen verplicht, ieder onder een afzonderlijke externe
+ontvangeridentiteit en SPKI-hash. Beide moeten exact hetzelfde
+`proposal_id`, de SHA-256 van de voorstelbytes, bron- en doelidentiteit
+en voorgestelde ledger-head ondertekenen. Ongeldige of ingetrokken
+sleutelstatus, dezelfde ontvanger/sleutel tweemaal, onjuiste
+bestemming, vervalste handtekening, hergebruikte receipt-ID
+en ontvangen tijden buiten de voorstelperiode of ná de vertrouwde
+controleklok worden geweigerd. Zes synthetische regressietests zijn
+toegevoegd aan de verplichte Atelier DRAFT-workflow.
+
+Een geslaagde controle geeft uitsluitend
+`TWO_PINNED_RECEIPTS_VALID_MANUAL_REVIEW_ONLY`.
+`receipt_acknowledged:true` betekent dat de twee handtekeningen
+over de voorgestelde *beoordeling* zijn geverifieerd — **niet** dat
+de externe ontvangers daadwerkelijk bestanden hebben opgeslagen.
+`remote_custody_proven:false`, `transfer_performed:false`,
+`synchronization_authorized:false`, `decision:HOLD` en
+`publication:DENY` blijven bindend. Sleutelintrekking,
+verbruikte receipt-ID's en betrouwbare kloktijd worden als
+buiten de GitHub-runner beheerde vertrouwde invoer vereist;
+er zijn geen echte ontvangeraccounts of live distributie gekoppeld.
+Geen merge, automatische synchronisatie, EDTR of publieke uitrol.
