@@ -2358,3 +2358,52 @@ The seven longstanding external production blockers remain.
 
 **GO-13 DRAFT / HOLD / DENY — no merge, production deployment,
 public site changes, release, issuance or key activation.**
+
+## v7.3 — Dual-governor auditor succession and historical notary key verification (DRAFT / HOLD)
+
+`visitcard_v73_auditor_succession.py` introduces an immutable,
+hash-linked SQLite ledger for auditor-pair succession. The first
+auditor pair, both original public keys and two distinct governance
+public keys are **caller-supplied independently pinned roots**.
+Each replacement must carry two Ed25519 governance signatures over
+its sequence, preceding succession head SHA-256, effective UTC
+time, exact predecessor auditor pair, successor identities and
+successor public keys. The registry refuses a missing/forged
+governance signature, key reuse between independent auditors,
+the resurrection of previously retired auditor identities or
+public keys, out-of-order succession, duplicate transitions,
+and externally pinned checkpoint rollback.
+
+The historical inspector checks both the full original v7.2
+notary chain and the v7.3 succession chain against separately
+pinned latest sequences and head hashes. Every original v7.2
+auditor receipt is verified with the auditor public keys that
+were authorized at its signed observation time, rather than
+with whatever auditor keys are current today. An old auditor's
+signature observed after the effective rotation or revocation
+time is refused. The inspector also detects backwards movement
+of historical notary observation timestamps and retains
+permanently fail-closed GO-13 permission flags.
+
+25 synthetic regressions cover old attestations remaining valid
+after auditor succession, forged or absent governance signatures,
+revoked identities and keys being reused, changed predecessor
+hash, missing/rolled-back external pins, schedule mismatch,
+immutable history triggers, reopened databases and late
+old-auditor receipts.
+
+**Trust boundary:** This is a local, offline governance-verification
+contract, not an auditor provisioning tool, real external
+attestation service or production revocation authority.
+Historical authorization is evaluated at signed observation
+times and therefore depends on a trustworthy time source,
+external immutable public-key and checkpoint custody,
+authenticated signing environments and an independently
+audited revocation policy. Collusive actors with old signing
+keys and the ability to backdate statements are outside
+the protection of timestamp checks without trusted time or
+transparency witnesses. The seven external production
+blockers remain open.
+
+**GO-13 DRAFT / HOLD / DENY:** no merge, production rollout,
+public site update, signing-key issuance or release authority.
