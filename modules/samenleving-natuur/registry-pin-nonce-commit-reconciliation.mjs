@@ -1,0 +1,82 @@
+import {createHash,createPublicKey,verify} from 'node:crypto';
+import {inspectSignedNonceRecoveryReceipt,SIGNED_NONCE_RECEIPT_SCHEMA} from './registry-pin-signed-nonce-recovery-receipt.mjs';
+
+export const NONCE_COMMIT_RECONCILIATION_SCHEMA='palaco-citadel-nonce-commit-reconciliation-v1';
+export const NONCE_STORAGE_ATTESTATION_SCHEMA='palaco-citadel-nonce-storage-attestation-v1';
+const DOMAIN=Buffer.from('PALACO-CITADEL-NONCE-STORAGE-ATTESTATION-V1\n');
+const ROW=['schema','registryKey','nonceSha256','readerId','epoch','anchorSha256','evidenceSha256','receiptSha256','transactionSha256','storeVersion','commitState'];
+const ENVELOPE=['snapshot','storeId','storePublicJwk','expectedStoreFingerprint','signatureBase64Url'];
+const HEX=/^[0-9a-f]{64}$/;
+const deny=reason=>({schema:NONCE_COMMIT_RECONCILIATION_SCHEMA,reconciled:false,reason,
+ trust:'NOT_ESTABLISHED',authorization:'DENY',stateChanged:false,executionAllowed:false,releaseAllowed:false});
+function exact(o,fields){
+ if(!o||typeof o!=='object'||Array.isArray(o)||Object.getPrototypeOf(o)!==Object.prototype)return null;
+ const keys=Reflect.ownKeys(o);
+ if(keys.length!==fields.length||keys.some(k=>typeof k!=='string'||!fields.includes(k)))return null;
+ const data={};
+ for(const k of fields){const d=Object.getOwnPropertyDescriptor(o,k);if(!d||!Object.hasOwn(d,'value'))return null;data[k]=d.value;}
+ return data;
+}
+const id=x=>typeof x==='string'&&/^[a-z0-9-]{3,80}$/.test(x);
+const hex=x=>typeof x==='string'&&HEX.test(x);
+/** Caller-supplied signed storage attestation is evidence, never proof of an independently executed read. */
+export function inspectNonceCommitReconciliation(input={}){
+ try{
+  const x=exact(input,['signedReceipt','storageAttestation','expectedStoreId','expectedStoreFingerprint',
+   'minimumStoreVersion','expectedTransactionSha256']);
+  if(!x||!id(x.expectedStoreId)||!hex(x.expectedStoreFingerprint)||
+   !hex(x.expectedTransactionSha256)||!Number.isSafeInteger(x.minimumStoreVersion)||
+   x.minimumStoreVersion<1)return deny('INVALID_INPUT');
+  const receiptInput=exact(x.signedReceipt,['envelope','expectedReceipt','expectedSignerId','expectedSignerFingerprint']);
+  const s=exact(x.storageAttestation,ENVELOPE);
+  const row=s&&exact(s.snapshot,ROW);
+  const jwk=s&&exact(s.storePublicJwk,['kty','crv','x','y']);
+  if(!receiptInput||!s||!row||!jwk)return deny('INVALID_EVIDENCE');
+  const verified=inspectSignedNonceRecoveryReceipt(receiptInput);
+  if(!verified.receiptValid)return deny('SIGNED_RECEIPT_'+verified.reason);
+  const receipt=exact(receiptInput.envelope.receipt,['schema','registryKey','nonceSha256','readerId',
+   'epoch','anchorSha256','evidenceSha256','receiptSha256']);
+  if(!receipt||receipt.schema!==SIGNED_NONCE_RECEIPT_SCHEMA)return deny('INVALID_RECEIPT');
+  if(row.schema!==NONCE_STORAGE_ATTESTATION_SCHEMA||
+   !id(row.registryKey)||!id(row.readerId)||!id(s.storeId)||
+   ![row.nonceSha256,row.anchorSha256,row.evidenceSha256,row.receiptSha256,
+     row.transactionSha256].every(hex)||
+   !Number.isSafeInteger(row.epoch)||row.epoch<1||
+   !Number.isSafeInteger(row.storeVersion)||row.storeVersion<1||
+   !hex(s.expectedStoreFingerprint)||
+   typeof s.signatureBase64Url!=='string'||!/^[A-Za-z0-9_-]{11,107}$/.test(s.signatureBase64Url)||
+   jwk.kty!=='EC'||jwk.crv!=='P-256'||
+   typeof jwk.x!=='string'||typeof jwk.y!=='string'||
+   !/^[A-Za-z0-9_-]{43}$/.test(jwk.x)||!/^[A-Za-z0-9_-]{43}$/.test(jwk.y))
+   return deny('INVALID_STORAGE_ATTESTATION');
+  if(s.storeId!==x.expectedStoreId||s.expectedStoreFingerprint!==x.expectedStoreFingerprint)
+   return deny('STORAGE_PIN_MISMATCH');
+  if(s.expectedStoreFingerprint===receiptInput.expectedSignerFingerprint)
+   return deny('NON_INDEPENDENT_SIGNER_KEY');
+  if(row.storeVersion<x.minimumStoreVersion)return deny('STALE_STORE_VERSION');
+  if(row.commitState!=='COMMITTED')return deny('NO_COMMITTED_STORAGE_RECEIPT');
+  if(row.transactionSha256!==x.expectedTransactionSha256)return deny('TRANSACTION_PIN_MISMATCH');
+  if(['registryKey','nonceSha256','readerId','epoch','anchorSha256',
+   'evidenceSha256','receiptSha256'].some(k=>row[k]!==receipt[k]))
+   return deny('SIGNED_STORAGE_RECEIPT_CONFLICT');
+  const key=createPublicKey({format:'jwk',key:jwk});
+  const fingerprint=createHash('sha256').update(key.export({format:'der',type:'spki'})).digest('hex');
+  if(key.asymmetricKeyType!=='ec'||key.asymmetricKeyDetails?.namedCurve!=='prime256v1'||
+   fingerprint!==x.expectedStoreFingerprint)return deny('STORAGE_KEY_SUBSTITUTION');
+  const signature=Buffer.from(s.signatureBase64Url,'base64url');
+  if(signature.length<8||signature.length>80||
+   signature.toString('base64url')!==s.signatureBase64Url)
+   return deny('INVALID_STORAGE_SIGNATURE_ENCODING');
+  const signed=Buffer.from(JSON.stringify({snapshot:row,storeId:s.storeId}));
+  if(!verify('sha256',Buffer.concat([DOMAIN,signed]),key,signature))
+   return deny('INVALID_STORAGE_SIGNATURE');
+  return {schema:NONCE_COMMIT_RECONCILIATION_SCHEMA,reconciled:true,
+   receiptSha256:row.receiptSha256,transactionSha256:row.transactionSha256,
+   observedStoreVersion:row.storeVersion,
+   unresolvedGates:['AUTHENTICATED_INDEPENDENT_STORAGE_READ',
+    'PROOF_OF_SIGN_AFTER_DURABLE_COMMIT','TRUSTED_KEY_CUSTODY',
+    'EXTERNALLY_PROTECTED_STORE_VERSION','FRESH_REVOCATION'],
+   trust:'NOT_ESTABLISHED',authorization:'DENY',stateChanged:false,
+   executionAllowed:false,releaseAllowed:false};
+ }catch{return deny('MALFORMED_UNTRUSTED_COMMIT_EVIDENCE');}
+}
