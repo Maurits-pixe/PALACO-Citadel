@@ -219,3 +219,33 @@ test('redundant leading zero in ECDSA r scalar is rejected',()=>{
  x.envelope.signatureBase64Url=der.toString('base64url');
  denied(x,'INVALID_SIGNATURE_ENCODING');
 });
+
+
+test('invalid DER is rejected before mathematically invalid P-256 reader point',()=>{
+ const x=fixture();
+ const zero=Buffer.alloc(32).toString('base64url');
+ x.envelope.readerPublicJwk.x=zero;
+ x.envelope.readerPublicJwk.y=zero;
+ const der=Buffer.from(x.envelope.signatureBase64Url,'base64url');
+ der[2]=0x03;
+ x.envelope.signatureBase64Url=der.toString('base64url');
+ denied(x,'INVALID_SIGNATURE_ENCODING');
+});
+
+test('well-formed DER with off-curve reader point is still rejected',()=>{
+ const x=fixture();
+ const zero=Buffer.alloc(32).toString('base64url');
+ x.envelope.readerPublicJwk.x=zero;
+ x.envelope.readerPublicJwk.y=zero;
+ denied(x,'INVALID_OBSERVATION');
+});
+
+test('invalid DER preflight takes priority over out-of-field coordinates',()=>{
+ const x=fixture();
+ const prime=Buffer.from('ffffffff00000001000000000000000000000000ffffffffffffffffffffffff','hex');
+ x.envelope.readerPublicJwk.x=prime.toString('base64url');
+ const der=Buffer.from(x.envelope.signatureBase64Url,'base64url');
+ der[2]=0x03;
+ x.envelope.signatureBase64Url=der.toString('base64url');
+ denied(x,'INVALID_SIGNATURE_ENCODING');
+});
