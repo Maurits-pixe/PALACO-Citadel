@@ -174,6 +174,10 @@ def _chain(db:sqlite3.Connection,*,initial_keys:Mapping[str,bytes],
             event=json.loads(raw)
             if _canonical(event)!=raw.encode():
                 return None
+            # Retiring the current pair is part of this very transition:
+            # their names and keys must not re-enter under a new identity.
+            retired_ids.update(ids)
+            retired_keys.update(keys.values())
             result=_verify_event(event,seq=sequence,previous=head,old_ids=ids,
                 governor_keys=governor_keys,governor_ids=governor_ids,
                 previous_at=previous_at,retired_ids=retired_ids,
@@ -227,8 +231,7 @@ def append_auditor_succession(db:sqlite3.Connection,*,event:Any,
         for _,ids,keys in chain[2]:
             retired_ids.update(ids)
             retired_keys.update(keys.values())
-        retired_ids.difference_update(old_ids)
-        retired_keys.difference_update(old_keys.values())
+        # The superseded pair also becomes permanently retired.
         if _verify_event(event,seq=chain[0]+1,previous=chain[1],
             old_ids=old_ids,governor_keys=governor_keys,
             governor_ids=governor_ids,previous_at=previous_at,
