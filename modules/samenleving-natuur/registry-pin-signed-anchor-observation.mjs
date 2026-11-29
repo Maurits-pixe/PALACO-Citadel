@@ -96,14 +96,16 @@ export function inspectSignedAnchorObservation(input={}){
   if(start>now)return deny('FUTURE_OBSERVATION');
   if(end<=start||end-start>x.maxAgeMs||now>=end||now-start>x.maxAgeMs)
    return deny('EXPIRED_OBSERVATION');
-  const key=createPublicKey({format:'jwk',key:jwk});
-  if(key.asymmetricKeyType!=='ec'||key.asymmetricKeyDetails?.namedCurve!=='prime256v1'||
-   createHash('sha256').update(key.export({format:'der',type:'spki'})).digest('hex')!==x.expectedReaderFingerprint)
-   return deny('READER_KEY_SUBSTITUTION');
+  // Validate cheap, bounded signature transport before importing a key or
+  // performing fingerprint and elliptic-curve signature operations.
   const signature=Buffer.from(e.signatureBase64Url,'base64url');
   if(signature.toString('base64url')!==e.signatureBase64Url||
      !canonicalReaderSignature(signature))
    return deny('INVALID_SIGNATURE_ENCODING');
+  const key=createPublicKey({format:'jwk',key:jwk});
+  if(key.asymmetricKeyType!=='ec'||key.asymmetricKeyDetails?.namedCurve!=='prime256v1'||
+   createHash('sha256').update(key.export({format:'der',type:'spki'})).digest('hex')!==x.expectedReaderFingerprint)
+   return deny('READER_KEY_SUBSTITUTION');
   const signed=Buffer.from(JSON.stringify({observation:o,readerId:e.readerId}));
   if(!verify('sha256',Buffer.concat([DOMAIN,signed]),key,signature))
    return deny('INVALID_OBSERVATION_SIGNATURE');
