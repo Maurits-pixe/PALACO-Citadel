@@ -6,6 +6,9 @@ const HEX=/^[0-9a-f]{64}$/;
 // Enforce canonical DER P-256 ECDSA representation before crypto verification.
 // Reject zero, negative, oversized or non-minimally encoded (r,s) scalars.
 const P256_ORDER=BigInt('0xffffffff00000000ffffffffffffffffbce6faada7179e84f3b9cac2fc632551');
+const P256_FIELD=BigInt('0xffffffff00000001000000000000000000000000ffffffffffffffffffffffff');
+const P256_B=BigInt('0x5ac635d8aa3a93e7b3ebbd55769886bc651d06b0cc53b0f63bce3c3e27d2604b');
+const modField=value=>((value%P256_FIELD)+P256_FIELD)%P256_FIELD;
 function canonicalReaderSignature(signature){
  if(signature.length<8||signature.length>72||
     signature[0]!==0x30||signature[1]!==signature.length-2)return false;
@@ -74,6 +77,14 @@ export function inspectSignedAnchorObservation(input={}){
   if(xBytes.length!==32||yBytes.length!==32||
      xBytes.toString('base64url')!==jwk.x||
      yBytes.toString('base64url')!==jwk.y)
+   return deny('INVALID_OBSERVATION');
+  // Reject invalid affine coordinates before invoking the key importer.
+  // Both coordinates must be field elements satisfying the P-256 curve.
+  const pointX=BigInt('0x'+xBytes.toString('hex'));
+  const pointY=BigInt('0x'+yBytes.toString('hex'));
+  if(pointX>=P256_FIELD||pointY>=P256_FIELD||
+     modField(pointY*pointY)!==
+       modField(pointX*pointX*pointX-3n*pointX+P256_B))
    return deny('INVALID_OBSERVATION');
   if(e.readerId!==x.expectedReaderId||e.expectedReaderFingerprint!==x.expectedReaderFingerprint)
    return deny('READER_PIN_MISMATCH');
