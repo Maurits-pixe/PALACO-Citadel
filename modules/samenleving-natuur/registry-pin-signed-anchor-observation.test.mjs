@@ -48,9 +48,10 @@ test('accessors and symbols rejected without invocation',()=>{
 
 test('signed anchor reader rejects trailing DER bytes even with adjusted outer length',()=>{
  const x=fixture();
- const der=Buffer.from(x.envelope.signatureBase64Url,'base64url');
- const changed=Buffer.concat([der,Buffer.from([0])]);
- changed[1]=der[1]+1;
+ // Fixed short DER ensures the mutation stays inside the 72-byte size limit.
+ // Both INTEGERs are positive and minimal, but the sequence has an extra byte.
+ const changed=Buffer.from([0x30,0x07,0x02,0x01,0x01,0x02,0x01,0x01,0x00]);
+ assert.ok(changed.length<=72);
  x.envelope.signatureBase64Url=changed.toString('base64url');
  denied(x,'INVALID_SIGNATURE_ENCODING');
 });
@@ -246,6 +247,37 @@ test('invalid DER preflight takes priority over out-of-field coordinates',()=>{
  x.envelope.readerPublicJwk.x=prime.toString('base64url');
  const der=Buffer.from(x.envelope.signatureBase64Url,'base64url');
  der[2]=0x03;
+ x.envelope.signatureBase64Url=der.toString('base64url');
+ denied(x,'INVALID_SIGNATURE_ENCODING');
+});
+
+
+test('reader signature encoded beyond 72 DER bytes fails at envelope boundary',()=>{
+ const x=fixture();
+ const oversized=Buffer.concat([
+  Buffer.from([0x30,0x47,0x02,0x21,0x00]),
+  Buffer.alloc(32,0x01),Buffer.from([0x02,0x21,0x00]),
+  Buffer.alloc(32,0x01),Buffer.from([0x00,0x00])
+ ]);
+ assert.equal(oversized.length,73);
+ x.envelope.signatureBase64Url=oversized.toString('base64url');
+ assert.equal(x.envelope.signatureBase64Url.length,98);
+ denied(x,'INVALID_OBSERVATION');
+});
+
+test('zero ECDSA s scalar is rejected before reader key import',()=>{
+ const x=fixture();
+ const der=Buffer.from([0x30,0x06,0x02,0x01,0x01,0x02,0x01,0x00]);
+ x.envelope.signatureBase64Url=der.toString('base64url');
+ denied(x,'INVALID_SIGNATURE_ENCODING');
+});
+
+test('P-256 ECDSA r equal to group order is rejected',()=>{
+ const x=fixture();
+ const n=Buffer.from('ffffffff00000000ffffffffffffffffbce6faada7179e84f3b9cac2fc632551','hex');
+ const der=Buffer.concat([Buffer.from([0x30,0x26,0x02,0x21,0x00]),n,
+  Buffer.from([0x02,0x01,0x01])]);
+ assert.equal(der[1],der.length-2);
  x.envelope.signatureBase64Url=der.toString('base64url');
  denied(x,'INVALID_SIGNATURE_ENCODING');
 });
