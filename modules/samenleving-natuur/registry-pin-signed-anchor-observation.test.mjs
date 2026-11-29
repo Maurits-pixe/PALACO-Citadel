@@ -315,3 +315,46 @@ test('malformed DER still fails before reader pin mismatch',()=>{
  x.envelope.signatureBase64Url=der.toString('base64url');
  denied(x,'INVALID_SIGNATURE_ENCODING');
 });
+
+
+test('malformed DER does not enumerate hostile reader JWK object',()=>{
+ const x=fixture();
+ let jwkEnumerations=0;
+ x.envelope.readerPublicJwk=new Proxy(jwk(attacker),{
+  ownKeys(){jwkEnumerations++;throw Error('reader JWK must not be inspected');}
+ });
+ const der=Buffer.from(x.envelope.signatureBase64Url,'base64url');
+ der[2]=0x03;
+ x.envelope.signatureBase64Url=der.toString('base64url');
+ denied(x,'INVALID_SIGNATURE_ENCODING');
+ assert.equal(jwkEnumerations,0);
+});
+
+test('oversized reader signature rejects without touching hostile JWK',()=>{
+ const x=fixture();
+ let jwkEnumerations=0;
+ x.envelope.readerPublicJwk=new Proxy(jwk(attacker),{
+  ownKeys(){jwkEnumerations++;throw Error('signature size must preflight JWK');}
+ });
+ x.envelope.signatureBase64Url='A'.repeat(97);
+ denied(x,'INVALID_OBSERVATION');
+ assert.equal(jwkEnumerations,0);
+});
+
+test('reader JWK indexed field accessor fails closed without invocation after valid DER',()=>{
+ const x=fixture();
+ let reads=0;
+ Object.defineProperty(x.envelope.readerPublicJwk,'x',{get(){
+  reads++;throw Error('JWK getters must not run');
+ }});
+ denied(x,'INVALID_OBSERVATION');
+ assert.equal(reads,0);
+});
+
+test('canonical signed reader observation still succeeds with deferred key inspection',()=>{
+ const out=inspect(fixture());
+ assert.equal(out.observationValid,true,JSON.stringify(out));
+ assert.equal(out.authorization,'DENY');
+ assert.equal(out.executionAllowed,false);
+ assert.equal(Object.isFrozen(out.unresolvedGates),true);
+});
