@@ -1,0 +1,111 @@
+import test from 'node:test';
+import assert from 'node:assert/strict';
+import {createHash,generateKeyPairSync,sign} from 'node:crypto';
+import {SIGNED_NONCE_RECEIPT_SCHEMA as RECEIPT,computeNonceRecoveryReceiptDigest} from './registry-pin-signed-nonce-recovery-receipt.mjs';
+import {NONCE_STORAGE_ATTESTATION_SCHEMA as STORAGE} from './registry-pin-nonce-commit-reconciliation.mjs';
+import {DETACHED_KEY_ROSTER_SCHEMA as ROSTER} from './registry-pin-detached-key-roster.mjs';
+import {inspectRosterBoundNonceCommit as inspect} from './registry-pin-roster-bound-nonce-commit.mjs';
+const signKey=generateKeyPairSync('ec',{namedCurve:'prime256v1'});
+const storeKey=generateKeyPairSync('ec',{namedCurve:'prime256v1'});
+const attacker=generateKeyPairSync('ec',{namedCurve:'prime256v1'});
+const governor=generateKeyPairSync('ec',{namedCurve:'prime256v1'});
+const fp=k=>createHash('sha256').update(k.publicKey.export({format:'der',type:'spki'})).digest('hex');
+const jwk=k=>{const j=k.publicKey.export({format:'jwk'});return {kty:'EC',crv:'P-256',x:j.x,y:j.y};};
+function fixture(){
+ const receipt={schema:RECEIPT,registryKey:'citadel-draft',nonceSha256:'a'.repeat(64),
+  readerId:'reader-east',epoch:8,anchorSha256:'b'.repeat(64),
+  evidenceSha256:'c'.repeat(64),receiptSha256:'0'.repeat(64)};
+ receipt.receiptSha256=computeNonceRecoveryReceiptDigest(receipt);
+ const signerId='receipt-signer';
+ const receiptSignature=sign('sha256',Buffer.concat([Buffer.from('PALACO-CITADEL-SIGNED-NONCE-RECOVERY-RECEIPT-V1\n'),
+  Buffer.from(JSON.stringify({receipt,signerId}))]),signKey.privateKey).toString('base64url');
+ const expectedReceipt={registryKey:receipt.registryKey,nonceSha256:receipt.nonceSha256,
+  readerId:receipt.readerId,epoch:receipt.epoch,anchorSha256:receipt.anchorSha256,
+  evidenceSha256:receipt.evidenceSha256};
+ const snapshot={schema:STORAGE,registryKey:receipt.registryKey,nonceSha256:receipt.nonceSha256,
+  readerId:receipt.readerId,epoch:receipt.epoch,anchorSha256:receipt.anchorSha256,
+  evidenceSha256:receipt.evidenceSha256,receiptSha256:receipt.receiptSha256,
+  transactionSha256:'d'.repeat(64),storeVersion:15,commitState:'COMMITTED'};
+ const storeId='storage-one';
+ const storageSignature=sign('sha256',Buffer.concat([
+  Buffer.from('PALACO-CITADEL-NONCE-STORAGE-ATTESTATION-V1\n'),
+  Buffer.from(JSON.stringify({snapshot,storeId}))]),storeKey.privateKey).toString('base64url');
+ return {signedReceipt:{envelope:{receipt,signerId,signerPublicJwk:jwk(signKey),
+    expectedSignerFingerprint:fp(signKey),signatureBase64Url:receiptSignature},
+   expectedReceipt,expectedSignerId:signerId,expectedSignerFingerprint:fp(signKey)},
+  storageAttestation:{snapshot,storeId,storePublicJwk:jwk(storeKey),
+   expectedStoreFingerprint:fp(storeKey),signatureBase64Url:storageSignature},
+  expectedStoreId:storeId,expectedStoreFingerprint:fp(storeKey),
+  minimumStoreVersion:15,expectedTransactionSha256:'d'.repeat(64)};
+}
+function setup(){
+ const reconciliation=fixture();
+ const claim={schema:ROSTER,registryKey:'citadel-draft',generation:12,
+  previousRosterSha256:'1'.repeat(64),activeSignerId:'storage-one',
+  activeSignerFingerprint:fp(storeKey),revokedSignerFingerprints:[fp(attacker)]};
+ const signatureBase64Url=sign('sha256',Buffer.concat([
+  Buffer.from('PALACO-CITADEL-DETACHED-READER-KEY-ROSTER-V1\n'),
+  Buffer.from(JSON.stringify(claim))]),governor.privateKey).toString('base64url');
+ return {reconciliation,roster:{envelope:{claim,
+  governorPublicJwk:jwk(governor),governorFingerprint:fp(governor),signatureBase64Url},
+  expectedGovernorFingerprint:fp(governor),expectedRegistryKey:'citadel-draft',
+  expectedGeneration:12,expectedPreviousRosterSha256:'1'.repeat(64),
+  priorRevokedSignerFingerprints:[fp(attacker)]}};
+}
+function denied(x,reason){
+ const result=inspect(x);assert.equal(result.verified,false,JSON.stringify(result));
+ assert.equal(result.reason,reason);assert.equal(result.authorization,'DENY');
+ assert.equal(result.stateChanged,false);assert.equal(result.executionAllowed,false);
+}
+test('active signer pinned by roster verifies commit evidence without authorizing it',()=>{
+ const result=inspect(setup());assert.equal(result.verified,true,JSON.stringify(result));
+ assert.equal(result.rosterGeneration,12);assert.equal(result.authorization,'DENY');
+ assert.equal(result.trust,'NOT_ESTABLISHED');assert.equal(result.releaseAllowed,false);
+});
+test('replay of old roster generation fails closed',()=>{
+ const x=setup();x.roster.expectedGeneration=13;
+ denied(x,'KEY_ROSTER_ROSTER_ROLLBACK_OR_FORK');
+});
+test('forked previous roster hash fails closed',()=>{
+ const x=setup();x.roster.expectedPreviousRosterSha256='3'.repeat(64);
+ denied(x,'KEY_ROSTER_ROSTER_ROLLBACK_OR_FORK');
+});
+test('previously revoked fingerprint must remain revoked',()=>{
+ const x=setup();x.roster.priorRevokedSignerFingerprints.push('4'.repeat(64));
+ denied(x,'KEY_ROSTER_REVOCATION_ROLLBACK');
+});
+test('storage signer with a different identity is inactive',()=>{
+ const x=setup();x.reconciliation.expectedStoreId='different-store';
+ denied(x,'INACTIVE_STORAGE_SIGNER');
+});
+test('storage signing key not present in active roster is inactive',()=>{
+ const x=setup();x.reconciliation.expectedStoreFingerprint=fp(attacker);
+ denied(x,'INACTIVE_STORAGE_SIGNER');
+});
+test('signed receipt and roster must target same registry',()=>{
+ const x=setup();x.roster.expectedRegistryKey='other-registry';
+ denied(x,'KEY_ROSTER_ROSTER_ROLLBACK_OR_FORK');
+});
+test('signed storage receipt with mismatching evidence is denied',()=>{
+ const x=setup();x.reconciliation.storageAttestation.snapshot.evidenceSha256='d'.repeat(64);
+ denied(x,'SIGNED_COMMIT_SIGNED_STORAGE_RECEIPT_CONFLICT');
+});
+test('forged storage signature is denied even with valid roster',()=>{
+ const x=setup();x.reconciliation.storageAttestation.signatureBase64Url=
+ sign('sha256',Buffer.from('fake'),attacker.privateKey).toString('base64url');
+ denied(x,'SIGNED_COMMIT_INVALID_STORAGE_SIGNATURE');
+});
+test('forged governor signature cannot grant active signer status',()=>{
+ const x=setup();x.roster.envelope.signatureBase64Url=
+ sign('sha256',Buffer.from('fake'),attacker.privateKey).toString('base64url');
+ denied(x,'KEY_ROSTER_INVALID_ROSTER_SIGNATURE');
+});
+test('missing roster fails closed',()=>{
+ denied({reconciliation:fixture(),roster:{}},'KEY_ROSTER_INVALID_KEY_ROSTER');
+});
+test('unexpected symbol and accessor injection cannot be used',()=>{
+ denied({...setup(),[Symbol('inject')]:true},'INVALID_INPUT');
+ const x=setup();let called=0;
+ Object.defineProperty(x.roster.envelope,'claim',{get(){called++;throw Error('accessor');}});
+ denied(x,'KEY_ROSTER_INVALID_KEY_ROSTER');assert.equal(called,0);
+});
