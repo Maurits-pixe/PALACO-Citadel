@@ -1595,3 +1595,36 @@ en getuigenaudit bestaan nog niet in deze GitHub-bouwfase.
 `decision:HOLD`, `publication:DENY` en
 `release_approved:false` blijven bindend.
 Geen automatische overdracht, merge, EDTR-uitgifte of uitrol.
+
+
+### v7.19 — ondertekende inventarischeckpoints met externe anti-rollback-pin (DRAFT/HOLD/DENY)
+`github-signed-receipt-inventory.cjs` verifieert een reeks canonieke,
+domeingescheiden Ed25519-ondertekende inventarischeckpoints.
+De publieke sleutel, SPKI-SHA-256, actieve sleutelstatus en de
+**minimumreekspositie plus exacte checkpoint-envelopehash** zijn
+extern aangeleverde vertrouwensinvoer. De volledige keten moet bij
+volgnummer 1 beginnen; elke opvolger verwijst naar de SHA-256
+van het voorgaande volledige, ondertekende checkpoint. Bestaande
+`proposal_id`-/manifesthashparen mogen in opvolgende snapshots
+niet verdwijnen, veranderen of worden herschikt; uitbreiding is alleen
+append-only toegestaan. Een ontbrekende schakel, veranderd verleden,
+afwijkende externe minimumkop, ingetrokken sleutel of vervalste GO
+leidt tot weigering.
+
+`auditSignedInventory` accepteert vervolgens uitsluitend de
+ondertekende en extern gepinde actuele inventaris als invoer voor
+de onafhankelijke, alleen-lezen v7.18-archiefaudit. Zowel de complete
+lokale bestanden als alle oorspronkelijke voorstel- en
+ontvangsthandtekeningen worden opnieuw gecontroleerd. Zes regressies
+dekken geldige opvolging, terugrol, gebroken ketens, verandering van
+historische inventaris en handtekening-/autorisatiemanipulatie.
+
+**Belangrijke beperking:** dit is een offline verifieerbaar
+vertrouwenscontract. De GitHub-branch beheert **geen** echte
+onafhankelijke signingdienst, publiceert **geen** uitgifte van
+vertrouwde checkpointkoppen en bewijst **geen** externe bewaring.
+Zonder onafhankelijk beheerde minimumkop blijft coherente
+historievervalsing een risico. Ook bij geslaagde audit:
+`external_custody_proven:false`, `decision:HOLD`,
+`publication:DENY` en `release_approved:false`.
+GO-13 blijft DRAFT/HOLD/DENY, zonder merge of uitrol.
