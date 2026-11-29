@@ -1628,3 +1628,33 @@ historievervalsing een risico. Ook bij geslaagde audit:
 `external_custody_proven:false`, `decision:HOLD`,
 `publication:DENY` en `release_approved:false`.
 GO-13 blijft DRAFT/HOLD/DENY, zonder merge of uitrol.
+
+
+### v7.20 — dubbele, extern gepinde getuigen van de inventariskop (DRAFT/HOLD/DENY)
+`github-dual-inventory-witness.cjs` verifieert eerst de complete
+v7.19-checkpointketen, inclusief ondertekende inventaris en exact
+extern gepinde minimumkop. Daarna valideert een afzonderlijke
+read-only controle **twee** canonieke, domeingescheiden Ed25519-
+getuigenverklaringen. Iedere verklaring moet exact dezelfde SHA-256
+van de laatst geverifieerde volledige checkpointenvelop, hetzelfde
+volgnummer en dezelfde inventarishash ondertekenen.
+
+De getuigen hebben afzonderlijk extern vastgelegde identiteit en
+SPKI-SHA-256. Identieke sleutels/identiteiten, ingetrokken status,
+vervalste handtekeningen, afwijkende checkpointkop, dubbel gebruikte
+of extern als verbruikt opgegeven observatie-ID's, niet-canonieke
+bewijsbytes, oude of toekomstgedateerde verklaringen leiden tot
+DENY. De waarneming mag niet ouder zijn dan 24 uur ten opzichte van
+de extern vertrouwde controletijd. Zes synthetische regressies zijn
+aan de Atelier DRAFT-workflow gekoppeld.
+
+Een geslaagde controle betekent alleen dat twee afzonderlijke
+vertrouwde **sleutels** dezelfde kop hebben ondertekend.
+Onafhankelijke organisaties, actueel sleutelintrekkingsbeheer,
+een duurzame externe replayregistratie, werkelijk onafhankelijke
+bewaring en de authenticiteit van de aangeleverde controletijd
+worden niet door de GitHub-runner bewezen of uitgegeven.
+`externally_independent_witnesses_proven:false`,
+`external_custody_proven:false`, `decision:HOLD`,
+`publication:DENY`, `release_approved:false`.
+Geen merge, automatische synchronisatie, EDTR of publieke uitrol.
