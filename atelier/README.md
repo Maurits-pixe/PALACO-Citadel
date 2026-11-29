@@ -1692,3 +1692,33 @@ merge of vrijgave uitgevoerd. Resultaat blijft
 `externally_independent_witnesses_proven:false`,
 `external_custody_proven:false`, `decision:HOLD`,
 `publication:DENY`, `release_approved:false`.
+
+
+### v7.22 — ondertekend bewijs van overdracht tussen getuigenregisterroots (DRAFT/HOLD/DENY)
+`github-witness-root-transition.cjs` herverifieert de volledige historische
+v7.21-registerketen én een afzonderlijke successorregisterketen, beide
+met hun eigen vooraf extern vastgelegde ondertekenaar en checkpointvloer.
+De eerste versie onder de nieuwe root moet **de exacte actieve en
+ingetrokken getuigenlijst** van de laatste oude versie behouden.
+Dit voorkomt dat een nieuwe root via de overgang een eerder
+ingetrokken sleutel heractiveert, een domein wijzigt of een identiteit
+vervangt. De overgang verbindt beide volledige ondertekende
+registerkoppen, hun volgnummers, de afzonderlijke SPKI-sleutelhashes,
+een uniek overgangs-ID, een geldigheidsperiode van maximaal 24 uur
+en het archiefbeheerdomein.
+
+Het bewijs vereist drie **domeingescheiden Ed25519-handtekeningen**:
+van de oude registerroot, de nieuwe registerroot en een nog actieve,
+in het oude register opgenomen getuige. Sleutels van beide roots
+en de getuige moeten verschillend zijn. Verbruikte overgangs-ID's
+worden geweigerd op basis van een afzonderlijk beschermde, extern
+aangeleverde replaylijst. Er wordt geen nieuwe root geïnstalleerd
+of bevoegd verklaard; de uitkomst is uitsluitend
+`THREE_SIGNATURE_ROOT_SUCCESSION_REVIEW_ONLY` met
+`transition_authorized:false`, `decision:HOLD` en
+`publication:DENY`. Zes regressies zijn toegevoegd aan CI.
+
+**Vertrouwensgrens:** werkelijk extern sleutelbeheer, onafhankelijke
+witness-organisaties, duurzame anti-replayregistratie, onafhankelijke
+goedkeuring en publicatie van een nieuwe root zijn niet gerealiseerd
+door deze offline verifier. Geen merge, herstelpromotie, EDTR of uitrol.
