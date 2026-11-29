@@ -280,6 +280,8 @@ jobs:
         run: node --test modules/samenleving-natuur/registry-pin-detached-key-roster.test.mjs
       - name: Roster-bound signed nonce commit and revoked signer regressions
         run: node --test modules/samenleving-natuur/registry-pin-roster-bound-nonce-commit.test.mjs
+      - name: Witnessed key roster checkpoint anti-rollback regressions
+        run: node --test modules/samenleving-natuur/registry-pin-witnessed-roster-checkpoint.test.mjs
       - name: Install dependencies
         run: npm ci --ignore-scripts
       - name: Install Chromium
