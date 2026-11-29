@@ -214,11 +214,8 @@ test('zero ECDSA r scalar is rejected by canonical reader signature parser',()=>
 
 test('redundant leading zero in ECDSA r scalar is rejected',()=>{
  const x=fixture();
- const der=Buffer.from(x.envelope.signatureBase64Url,'base64url');
- assert.equal(der[2],0x02);
- const modified=Buffer.concat([der.subarray(0,4),Buffer.from([0]),der.subarray(4)]);
- modified[1]=der[1]+1;
- modified[3]=der[3]+1;
- x.envelope.signatureBase64Url=modified.toString('base64url');
+ // Fully formed DER but r=1 is redundantly encoded as 00 01.
+ const der=Buffer.from([0x30,0x07,0x02,0x02,0x00,0x01,0x02,0x01,0x01]);
+ x.envelope.signatureBase64Url=der.toString('base64url');
  denied(x,'INVALID_SIGNATURE_ENCODING');
 });
