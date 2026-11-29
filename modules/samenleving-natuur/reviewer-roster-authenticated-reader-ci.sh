@@ -6,12 +6,14 @@ if [[ "$CITADEL_EPHEMERAL_CI_ONLY" != 1 || "$PGHOST" != 127.0.0.1 ||
  echo 'DENY: disposable PostgreSQL CI admin only' >&2; exit 64
 fi
 role=citadel_login_reader_ci_role
+tmp="$(mktemp -d)"
 password=citadel_disposable_reader_qa_2026
 cleanup(){
  psql -X -q -v ON_ERROR_STOP=1 <<'SQL' >/dev/null 2>&1 || true
 DROP SCHEMA IF EXISTS citadel_login_reader_ci CASCADE;
 DROP ROLE IF EXISTS citadel_login_reader_ci_role;
 SQL
+ rm -rf "$tmp"
 }
 trap cleanup EXIT
 psql -X -q -v ON_ERROR_STOP=1 <<'SQL'
@@ -90,4 +92,34 @@ if env -u PGUSER -u PGPASSWORD PGUSER="$role" PGPASSWORD=invalid_password \
  psql -X -qAt -v ON_ERROR_STOP=1 -c 'SELECT 1' >/dev/null 2>&1; then
  echo 'FAIL: invalid credential authenticated' >&2; exit 1
 fi
-echo 'PASS: authenticated separate PostgreSQL LOGIN, SELECT only, write and escalation denied; HOLD'
+# Authenticated row is now passed to a separate, DB-credential-free
+# signer process. An independent verifier process compares the result
+# with the original readback; both are synthetic CI identities.
+reader <<'SQL' >"$tmp/receipt.json"
+BEGIN READ ONLY;
+SELECT row_to_json(r)::text FROM (
+ SELECT registry_key AS "registryKey",nonce_sha256 AS "nonceSha256",
+ reader_id AS "readerId",epoch,anchor_sha256 AS "anchorSha256",
+ evidence_sha256 AS "evidenceSha256",receipt_sha256 AS "receiptSha256",
+ transaction_sha256 AS "transactionSha256",store_version AS "storeVersion",
+ commit_state AS "commitState"
+ FROM citadel_login_reader_ci.receipts
+ WHERE registry_key='citadel-draft' AND nonce_sha256=repeat('a',64)
+) r;
+COMMIT;
+SQL
+[[ "$(wc -l <"$tmp/receipt.json")" == 1 ]] || {
+ echo 'FAIL: authenticated readback did not return exactly one row' >&2; exit 1
+}
+attestor='modules/samenleving-natuur/registry-pin-detached-readback-attestor-ci.mjs'
+env -u PGUSER -u PGPASSWORD -u PGHOST -u PGPORT -u PGDATABASE \
+ node "$attestor" sign <"$tmp/receipt.json" >"$tmp/attestation.json"
+env -u PGUSER -u PGPASSWORD \
+ node "$attestor" verify "$tmp/receipt.json" "$tmp/attestation.json"
+# The signed statement cannot be replayed against conflicting committed data.
+sed 's/"storeVersion":15/"storeVersion":16/' "$tmp/receipt.json" >"$tmp/forged-row.json"
+if env -u PGUSER -u PGPASSWORD node "$attestor" verify \
+ "$tmp/forged-row.json" "$tmp/attestation.json" >/dev/null 2>&1; then
+ echo 'FAIL: detached verifier accepted a modified committed row' >&2; exit 1
+fi
+echo 'PASS: authenticated separate PostgreSQL LOGIN, detached signer and verifier, write and escalation denied; HOLD'
