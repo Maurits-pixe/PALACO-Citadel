@@ -2,7 +2,7 @@ import {inspectDetachedKeyRoster} from './registry-pin-detached-key-roster.mjs';
 import {inspectNonceCommitReconciliation} from './registry-pin-nonce-commit-reconciliation.mjs';
 
 export const ROSTER_BOUND_COMMIT_SCHEMA='palaco-citadel-roster-bound-commit-v1';
-const deny=reason=>({schema:ROSTER_BOUND_COMMIT_SCHEMA,verified:false,reason,
+const deny=reason=>Object.freeze({schema:ROSTER_BOUND_COMMIT_SCHEMA,verified:false,reason,
  authorization:'DENY',trust:'NOT_ESTABLISHED',stateChanged:false,
  executionAllowed:false,releaseAllowed:false});
 function exact(o,fields){
@@ -29,7 +29,6 @@ export function inspectRosterBoundNonceCommit(input={}){
   if(!c||!r)return deny('INVALID_INPUT');
   const roster=inspectDetachedKeyRoster(r);
   if(!roster.rosterValid)return deny('KEY_ROSTER_'+roster.reason);
-  const claim=r.envelope?.claim;
   const snapshot=c.storageAttestation?.snapshot;
   // A valid roster is not interchangeable with an unrelated storage signer.
   if(c.expectedStoreId!==roster.activeSignerId||
@@ -42,13 +41,13 @@ export function inspectRosterBoundNonceCommit(input={}){
    return deny('REVOKED_STORAGE_SIGNER');
   const result=inspectNonceCommitReconciliation(c);
   if(!result.reconciled)return deny('SIGNED_COMMIT_'+result.reason);
-  return {schema:ROSTER_BOUND_COMMIT_SCHEMA,verified:true,
+  return Object.freeze({schema:ROSTER_BOUND_COMMIT_SCHEMA,verified:true,
    receiptSha256:result.receiptSha256,transactionSha256:result.transactionSha256,
    rosterSha256:roster.rosterSha256,rosterGeneration:roster.generation,
    activeSignerId:roster.activeSignerId,
-   unresolvedGates:['INDEPENDENT_GOVERNOR_ROOT','EXTERNALLY_PROTECTED_ROSTER_FLOOR',
-    'FRESH_REVOCATION','INDEPENDENT_STORAGE_READ','PROOF_OF_SIGN_AFTER_COMMIT'],
+   unresolvedGates:Object.freeze(['INDEPENDENT_GOVERNOR_ROOT','EXTERNALLY_PROTECTED_ROSTER_FLOOR',
+    'FRESH_REVOCATION','INDEPENDENT_STORAGE_READ','PROOF_OF_SIGN_AFTER_COMMIT']),
    authorization:'DENY',trust:'NOT_ESTABLISHED',stateChanged:false,
-   executionAllowed:false,releaseAllowed:false};
+   executionAllowed:false,releaseAllowed:false});
  }catch{return deny('MALFORMED_UNTRUSTED_ROSTER_BOUND_COMMIT');}
 }
