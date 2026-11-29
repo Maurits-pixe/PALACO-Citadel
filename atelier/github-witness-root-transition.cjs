@@ -47,6 +47,11 @@ function verifyTransition(previousBytes,successorBytes,previousTrust,successorTr
  throw Error('Independent root rotation keys, trusted time and replay pin required');
  // A successor roster's initial membership is byte-for-byte identical to the
  // previous latest membership. The new root cannot resurrect revoked keys.
+ const listed=a.entries.find(x=>x.witness_id===witnessTrust.witnessId);
+ if(!listed||listed.status!=='ACTIVE'||listed.spki_sha256!==witnessTrust.spkiSha256||
+ listed.public_key_pem!==witnessTrust.publicKeyPem||
+ listed.operator_domain===a.archive_operator_domain)
+ throw Error('Transition witness is not an active independently pinned roster witness');
  if(a.archive_operator_domain!==b.archive_operator_domain||
  JSON.stringify(a.entries)!==JSON.stringify(b.entries)||
  successorBytes.length!==1)
