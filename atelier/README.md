@@ -1534,3 +1534,36 @@ verbruikte receipt-ID's en betrouwbare kloktijd worden als
 buiten de GitHub-runner beheerde vertrouwde invoer vereist;
 er zijn geen echte ontvangeraccounts of live distributie gekoppeld.
 Geen merge, automatische synchronisatie, EDTR of publieke uitrol.
+
+
+### v7.17 — lokaal ontvangstbewijzenarchief met controleerbaar manifest (DRAFT/HOLD/DENY)
+`github-receipt-evidence-archive.cjs` controleert opnieuw de volledige
+v7.15-voorstelhandtekening, de twee v7.16-ontvangsthandtekeningen,
+hun vooraf extern gepinde Ed25519-sleutels, sleutelstatus en de exacte
+bron-/doel-/voorstelbindingen. Daarna kunnen **de originele bytes**
+van `proposal.json`, `receipt-a.json` en `receipt-b.json` samen
+met een canoniek `manifest.json` lokaal worden gecommitteerd.
+Het manifest bindt alle SHA-256-hashes, bytegroottes, beide
+ontvangeridentiteiten en receipt-ID's, voorstel-ID, doelarchief en
+voorgestelde registerkop.
+
+Een per-archiefroot exclusieve lock, hercontrole van eerder opgeslagen
+records, een afzonderlijke voorbereidingsmap, exclusieve bestandscreatie,
+`fsync`, en een rename op hetzelfde bestandssysteem voorkomen
+stille overschrijvingen en zichtbare halfgeschreven archiefmappen.
+Onvolledige voorbereidingsmappen worden **niet** automatisch hersteld.
+De archiefverificateur controleert exact vier bestanden, weigert
+extra/missende bestanden en symlinks, en controleert opnieuw de
+bronhandtekeningen én de volledige manifestbinding. Zes aanvullende
+Node-regressies bewaken dubbele opslag, manipulatie, onderbreking,
+exclusieve schrijvers en gefingeerde bewaring.
+
+**Begrenzing:** het betreft alleen een **lokaal** archiefprotocol,
+geen onafhankelijk extern ontvangstbewijs of live netwerkoverdracht.
+Zelfs bij een geslaagde controle blijft
+`remote_custody_proven:false`, `decision:HOLD`,
+`publication:DENY` en `release_approved:false`.
+De cryptografische vertrouwenankers, externe intrekkingsinformatie,
+de betrouwbare klok en de duurzame, onafhankelijk beschermde
+registratie van verbruikte ontvangst-ID's zijn nog niet operationeel
+aangesloten. Geen automatische synchronisatie, merge, EDTR of uitrol.
