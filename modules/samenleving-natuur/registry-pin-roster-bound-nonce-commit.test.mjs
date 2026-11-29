@@ -109,3 +109,45 @@ test('unexpected symbol and accessor injection cannot be used',()=>{
  Object.defineProperty(x.roster.envelope,'claim',{get(){called++;throw Error('accessor');}});
  denied(x,'KEY_ROSTER_INVALID_KEY_ROSTER');assert.equal(called,0);
 });
+
+
+test('verified roster-bound nonce commit remains immutable and DENY-only',()=>{
+ const out=inspect(setup());
+ assert.equal(out.verified,true,JSON.stringify(out));
+ assert.equal(Object.isFrozen(out),true);
+ assert.equal(Object.isFrozen(out.unresolvedGates),true);
+ assert.throws(()=>{out.authorization='ALLOW';},TypeError);
+ assert.throws(()=>{out.executionAllowed=true;},TypeError);
+ assert.throws(()=>{out.rosterGeneration=999;},TypeError);
+ assert.throws(()=>{out.unresolvedGates.pop();},TypeError);
+ assert.equal(out.authorization,'DENY');
+ assert.equal(out.executionAllowed,false);
+ assert.equal(out.rosterGeneration,12);
+ assert.equal(out.unresolvedGates.length,5);
+});
+
+test('invalid roster-bound nonce commit denial cannot be mutated into approval',()=>{
+ const x=setup();
+ x.reconciliation.expectedStoreId='different-store';
+ const out=inspect(x);
+ assert.equal(out.reason,'INACTIVE_STORAGE_SIGNER');
+ assert.equal(Object.isFrozen(out),true);
+ assert.throws(()=>{out.verified=true;},TypeError);
+ assert.throws(()=>{out.authorization='ALLOW';},TypeError);
+ assert.throws(()=>{out.releaseAllowed=true;},TypeError);
+ assert.equal(out.verified,false);
+ assert.equal(out.authorization,'DENY');
+ assert.equal(out.releaseAllowed,false);
+});
+
+test('roster-bound nonce commit does not need to read unused claim getter',()=>{
+ const x=setup();let reads=0;
+ Object.defineProperty(x.roster.envelope,'claim',{get(){
+  reads++;throw Error('caller claim accessor must not execute');
+ }});
+ const out=inspect(x);
+ assert.equal(reads,0);
+ assert.equal(out.verified,false);
+ assert.equal(out.reason,'KEY_ROSTER_INVALID_KEY_ROSTER');
+ assert.equal(out.authorization,'DENY');
+});
