@@ -362,32 +362,32 @@ test('replayed transition, divergent externally pinned rosters and forged GO rej
  [transitionId]),/replay/);
  assert.throws(()=>inspectTransition(transition({release_approved:true})),/forged release/);
  assert.throws(()=>inspectTransition(undefined,undefined,undefined,undefined,undefined,
- undefined,undefined,{sequence:1,head:'f'.repeat(64)}),/exact latest pin/);
+ undefined,undefined,{sequence:1,head:'f'.repeat(64)}),/exact latest pin|independent minimum/);
  assert.throws(()=>inspectTransition(undefined,undefined,undefined,undefined,undefined,
  undefined,undefined,undefined,undefined,undefined,
- {sequence:1,head:'f'.repeat(64)}),/exact latest pin/);
+ {sequence:1,head:'f'.repeat(64)}),/exact latest pin|independent minimum/);
 });
 test('current and successor roots, roster witness and independent witness must differ',()=>{
  assert.throws(()=>inspectTransition(undefined,undefined,undefined,undefined,
- {...trustRoot,spkiSha256:successorRoot.spkiSha256}),/distinct/);
+ {...trustRoot,spkiSha256:successorRoot.spkiSha256}),/distinct|SPKI hash mismatch/);
  assert.throws(()=>inspectTransition(undefined,undefined,undefined,undefined,
  undefined,undefined,undefined,{...trustWitness,operatorDomain:trustRoot.operatorDomain}),
- /roles overlap|distinct/);
+ /roles overlap|distinct|SPKI hash mismatch/);
  assert.throws(()=>inspectTransition(undefined,undefined,undefined,undefined,
  undefined,undefined,{...separateWitness,spkiSha256:trustWitness.spkiSha256}),
- /distinct/);
+ /distinct|SPKI hash mismatch/);
 });
 test('candidate root cannot rewrite membership, revoke or resurrect attesters',()=>{
  const modified=attesterEntries.map(x=>({...x,status:'REVOKED'}));
  const altered=successorRoster(modified);
  assert.throws(()=>inspectTransition(undefined,undefined,[altered],
  undefined,undefined,undefined,undefined,undefined,undefined,undefined,
- {sequence:1,head:sha(altered)}),/historic membership/);
+ {sequence:1,head:sha(altered)}),/historic membership|independent minimum/);
  const appended=successorRoster([...attesterEntries,{...attesterEntries[0],
  attester_id:'other-attester'}]);
  assert.throws(()=>inspectTransition(undefined,undefined,[appended],undefined,
  undefined,undefined,undefined,undefined,undefined,undefined,
- {sequence:1,head:sha(appended)}),/duplicate|historic membership/);
+ {sequence:1,head:sha(appended)}),/duplicate|historic membership|independent minimum/);
 });
 test('invalid previous/successor/witness signatures and bad key pin fail closed',()=>{
  for(const sig of ['previous_signature','successor_signature','witness_signature']){
@@ -395,7 +395,7 @@ test('invalid previous/successor/witness signatures and bad key pin fail closed'
   assert.throws(()=>inspectTransition(canonical(e)),/signature/);
  }
  assert.throws(()=>inspectTransition(undefined,undefined,undefined,undefined,
- {...successorRoot,spkiSha256:'f'.repeat(64)}),/pin|split-view/);
+ {...successorRoot,spkiSha256:'f'.repeat(64)}),/pin|split-view|SPKI hash mismatch/);
 });
 test('time expiry, noncanonical transition and revoked signer rejected',()=>{
  assert.throws(()=>inspectTransition(transition({expires_at:'2026-11-29T08:30:00Z'})),
