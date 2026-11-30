@@ -135,6 +135,10 @@ jobs:
         env:
           CITADEL_EPHEMERAL_CI_ONLY: '1'
         run: bash modules/samenleving-natuur/reviewer-roster-authenticated-reader-ci.sh
+      - name: Monotonic witnessed roster checkpoint floor CAS and concurrency QA
+        env:
+          CITADEL_EPHEMERAL_CI_ONLY: '1'
+        run: bash modules/samenleving-natuur/reviewer-roster-checkpoint-floor-cas-ci.sh
       - name: Ephemeral issuer rotation atomicity and stale replay QA
         env:
           CITADEL_EPHEMERAL_CI_ONLY: '1'
