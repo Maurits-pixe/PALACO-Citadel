@@ -185,6 +185,10 @@ if(process.env.CITADEL_EPHEMERAL_CI_ONLY==='1'){
     "THEN 'PRIVILEGED' ELSE 'UNPRIVILEGED' END "+
     "FROM pg_roles WHERE rolname=current_user;");
    assert.equal(identity,role+'|'+role+'|UNPRIVILEGED');
+   const badLogin=spawnSync('psql',['-X','-qAt','-v','ON_ERROR_STOP=1','-c','SELECT 1'],
+    {encoding:'utf8',timeout:15000,
+     env:{...process.env,PGUSER:role,PGPASSWORD:'intentionally-wrong-password'}});
+   assert.notEqual(badLogin.status,0,'invalid reader password authenticated');
    readerSql('UPDATE '+schema+'.floor SET revision=99;',true);
    readerSql("INSERT INTO "+schema+".floor VALUES ('foreign-registry',1,1,repeat('a',64),1);",true);
    readerSql('DELETE FROM '+schema+'.floor;',true);
