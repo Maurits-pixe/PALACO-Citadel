@@ -21,6 +21,7 @@ function exact(x,fields){
 }
 const id=x=>typeof x==='string'&&/^[a-z0-9-]{3,80}$/.test(x);
 const hex=x=>typeof x==='string'&&HEX.test(x);
+const postgresRole=x=>typeof x==='string'&&/^[a-z_][a-z0-9_]{2,79}$/.test(x);
 const positive=x=>Number.isSafeInteger(x)&&x>0;
 /** Inspects a signed CLAIM of an authenticated floor readback. It cannot
  * authenticate a PostgreSQL session, signer custody, or independent storage.
@@ -36,10 +37,10 @@ export function inspectSignedCheckpointFloorReader(input={}){
   const readback=binding&&exact(binding.floorReadback,ROW);
   const jwk=att&&exact(att.readerPublicJwk,['kty','crv','x','y']);
   if(!x||!binding||!att||!claim||!row||!readback||!jwk||
-   !id(x.expectedReaderId)||!id(x.expectedDatabaseRole)||
+   !id(x.expectedReaderId)||!postgresRole(x.expectedDatabaseRole)||
    !hex(x.expectedReaderFingerprint)||!hex(att.readerFingerprint)||
    claim.schema!==SIGNED_FLOOR_READER_SCHEMA||!id(claim.readerId)||
-   !id(claim.databaseRole)||claim.authMode!=='postgres-password-login'||
+   !postgresRole(claim.databaseRole)||claim.authMode!=='postgres-password-login'||
    !id(row.registryKey)||!positive(row.checkpointSequence)||
    !positive(row.rosterGeneration)||!positive(row.revision)||!hex(row.rosterSha256)||
    jwk.kty!=='EC'||jwk.crv!=='P-256'||
