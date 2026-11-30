@@ -371,7 +371,7 @@ test('current and successor roots, roster witness and independent witness must d
  assert.throws(()=>inspectTransition(undefined,undefined,undefined,undefined,
  {...trustRoot,spkiSha256:successorRoot.spkiSha256}),/distinct|SPKI hash mismatch/);
  assert.throws(()=>inspectTransition(undefined,undefined,undefined,undefined,
- undefined,undefined,undefined,{...trustWitness,operatorDomain:trustRoot.operatorDomain}),
+ undefined,{...trustWitness,operatorDomain:trustRoot.operatorDomain}),
  /roles overlap|distinct|SPKI hash mismatch/);
  assert.throws(()=>inspectTransition(undefined,undefined,undefined,undefined,
  undefined,undefined,{...separateWitness,spkiSha256:trustWitness.spkiSha256}),
