@@ -325,7 +325,8 @@ test('clock rollback, invalid signed evidence and noncanonical history refused',
  const modified=JSON.parse(attestationB);
  modified.payload.observed_at='2026-11-29T08:59:45Z';
  const doctored=canonical(modified);
- const second={...successionB,attestation_sha256:sha(doctored)};
+ const second={...successionB,attestation_sha256:sha(doctored),
+  observed_at:'2026-11-29T08:59:45Z'};
  second.entry_sha256=successionHash(second);
  assert.throws(()=>checkSuccession([successionA,second],
   [successionContexts[0],successionContext(doctored)]),/signature/);
