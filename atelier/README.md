@@ -2079,3 +2079,38 @@ met `root_activated:false`,
 `remote_custody_proven:false`, `decision:HOLD`,
 `publication:DENY`, `release_approved:false`.
 Geen merge, EDTR-uitgifte, rootactivatie of publieke uitrol.
+
+
+### v7.34 — Attester Trust Transition Evidence (DRAFT/HOLD/DENY)
+`github-attester-root-transition.cjs` verifieert een nieuwe
+**alleen-lezen kandidaat** voor overdracht van de v7.33-attestatievertrouwensroot.
+De originele door vorige en kandidaat-root dubbel ondertekende
+registerketens worden afzonderlijk gecontroleerd tegen hun externe
+minimum- en exacte laatste SHA-256-checkpoints. De kandidaat-root
+begint verplicht met een nieuw genesisregister van hoogte 1,
+met **identieke** attestatie-identiteiten, publieke sleutels,
+operator-bindingen en intrekkingsstatussen als de laatste vorige
+registerstand: geen verborgen toevoeging, verwijdering, herroeping
+of heractivering.
+
+De overgangsverklaring bindt de volledige vorige en volgende
+registerkoppen, root-SPKI-fingerprints, afzonderlijk gepinde
+getuigenidentiteit, overgangs-ID en beperkt tijdvenster.
+Drie domeingescheiden Ed25519-handtekeningen zijn vereist:
+vorige root, voorgestelde nieuwe root en onafhankelijke
+overgangsgetuige. De vier rollen inclusief registergetuige
+moeten verschillende sleutels en opgegeven operator-domeinen
+hebben. Verbruikte transitie-ID's, afwijkende externe koppen,
+veranderde intrekkingen, ongeldige handtekeningen, verlopen
+bewijzen en vervalste GO-bevoegdheid worden geweigerd.
+Zes beveiligingsregressies zijn verplicht in Atelier DRAFT CI.
+
+Dit contract verleent **geen** bevoegdheid aan de nieuwe root
+en wijzigt geen actuele vertrouwensankers. De aanlevering en
+onafhankelijke publicatie van nieuwe trust pins, actuele
+intrekkingsstatus, organisatorische onafhankelijkheid en
+externe bewaring blijven operationele voorwaarden.
+Bij succes blijven `successor_root_activated:false`,
+`transition_authorized:false`, `decision:HOLD`,
+`publication:DENY`, `release_approved:false`.
+Geen merge, EDTR-uitgifte, rootactivatie of publieke uitrol.
