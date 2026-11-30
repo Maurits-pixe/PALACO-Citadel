@@ -1782,3 +1782,33 @@ Extern beheer van tijd, sleutelintrekking, anti-replayregister,
 archiefkoppen en institutionele onafhankelijkheid blijft nodig;
 dit is geen automatische getuigenpublicatie of operationele
 bewaringsdienst. Geen merge, rootactivatie, EDTR of publieke uitrol.
+
+
+### v7.25 — continuïteitscontrole voor ondertekende opvolgingsledger-getuigen (DRAFT/HOLD/DENY)
+`github-succession-witness-continuity.cjs` valideert een canonieke
+reeks van ondertekende v7.24-getuigenverklaringen. Elke regel bindt
+de oorspronkelijke getuigenenvelop (SHA-256), observatie-ID, extern
+gepinde getuigensleutel, ledgerbytes, ledgerhoogte, ledgerkop,
+volgnummer en hash van het vorige record. De volledige v7.23-ledger
+en de oorspronkelijke driedubbel ondertekende root-overgangsbewijzen
+worden voor iedere verklaring opnieuw geverifieerd. Ook moet de
+bijbehorende ledgerhistorie exact gelijk blijven of strikt append-only
+groeien; oudere records mogen niet worden herschreven.
+
+Herhaalde observatie-ID's of envelophashes, een teruglopende
+waarnemingstijd, een ingetrokken getuige, een stilzwijgende
+sleutelwissel van dezelfde getuigenidentiteit, gesplitste ledgerkoppen
+en een ontbrekende of afwijkende onafhankelijk gepinde
+checkpoint-minimumkop blokkeren de controle. Zes regressies toetsen
+positieve continuïteit, replay, rollback, handtekening-/inhoudswijziging,
+chronologie en sleutelstatus.
+
+**Beperkingen:** de offline verifier ontvangt vertrouwensankers,
+sleutelstatus, tijd en externe reeds-verbruikte observatie-ID's van
+buiten de code. Zij bewijst noch feitelijke institutionele
+onafhankelijkheid, noch externe langdurige bewaring, noch dat eerdere
+intrekkingshistorie actueel is. Een geslaagde controle leidt uitsluitend
+tot `PINNED_SUCCESSION_WITNESS_CONTINUITY_VERIFIED_FOR_REVIEW_ONLY`,
+met `root_activated:false`, `decision:HOLD`,
+`publication:DENY` en `release_approved:false`.
+Geen merge, rootactivatie, EDTR-uitgifte of publieke uitrol.
