@@ -7,6 +7,26 @@ const ROW=['registryKey','checkpointSequence','rosterGeneration','rosterSha256',
 const CLAIM=['schema','floorReadback','readerId','databaseRole','authMode'];
 const ENVELOPE=['claim','readerPublicJwk','readerFingerprint','signatureBase64Url'];
 const HEX=/^[0-9a-f]{64}$/;
+const P256_ORDER=BigInt('0xffffffff00000000ffffffffffffffffbce6faada7179e84f3b9cac2fc632551');
+// Reject noncanonical DER and ECDSA r/s outside the valid P-256 group range.
+function canonicalReaderSignature(bytes){
+ if(bytes.length<8||bytes.length>72||bytes[0]!==0x30||
+    bytes[1]!==bytes.length-2)return false;
+ let offset=2;
+ for(let part=0;part<2;part++){
+  if(offset+2>bytes.length||bytes[offset]!==0x02)return false;
+  const length=bytes[offset+1];offset+=2;
+  if(length<1||length>33||offset+length>bytes.length)return false;
+  const first=bytes[offset],next=length>1?bytes[offset+1]:0;
+  if((first&0x80)||(length>1&&first===0&&!(next&0x80))||
+     (length===33&&first!==0)||(length===1&&first===0))return false;
+  let scalar=0n;
+  for(let i=0;i<length;i++)scalar=(scalar<<8n)|BigInt(bytes[offset+i]);
+  if(scalar===0n||scalar>=P256_ORDER)return false;
+  offset+=length;
+ }
+ return offset===bytes.length;
+}
 const deny=reason=>Object.freeze({schema:SIGNED_FLOOR_READER_SCHEMA,
  readerEvidenceValid:false,reason,trust:'NOT_ESTABLISHED',authorization:'DENY',
  executionAllowed:false,releaseAllowed:false,stateChanged:false});
@@ -47,7 +67,7 @@ export function inspectSignedCheckpointFloorReader(input={}){
    typeof jwk.x!=='string'||typeof jwk.y!=='string'||
    !/^[A-Za-z0-9_-]{43}$/.test(jwk.x)||!/^[A-Za-z0-9_-]{43}$/.test(jwk.y)||
    typeof att.signatureBase64Url!=='string'||
-   !/^[A-Za-z0-9_-]{11,107}$/.test(att.signatureBase64Url))
+   !/^[A-Za-z0-9_-]{11,96}$/.test(att.signatureBase64Url))
    return deny('INVALID_READER_ATTESTATION');
   if(claim.readerId!==x.expectedReaderId||claim.databaseRole!==x.expectedDatabaseRole||
    att.readerFingerprint!==x.expectedReaderFingerprint)
@@ -59,14 +79,16 @@ export function inspectSignedCheckpointFloorReader(input={}){
   const occupied=[witness?.expectedWitnessFingerprint,roster?.expectedGovernorFingerprint,
    reconciliation?.expectedStoreFingerprint,reconciliation?.signedReceipt?.expectedSignerFingerprint];
   if(occupied.includes(x.expectedReaderFingerprint))return deny('REUSED_READER_SIGNING_KEY');
+  // Transport, DER structure, and P-256 scalar validity must pass before
+  // importing the claimed reader key or spending work on key fingerprints.
+  const signature=Buffer.from(att.signatureBase64Url,'base64url');
+  if(signature.toString('base64url')!==att.signatureBase64Url||
+     !canonicalReaderSignature(signature))
+   return deny('INVALID_READER_SIGNATURE_ENCODING');
   const key=createPublicKey({format:'jwk',key:jwk});
   if(key.asymmetricKeyType!=='ec'||key.asymmetricKeyDetails?.namedCurve!=='prime256v1'||
    createHash('sha256').update(key.export({format:'der',type:'spki'})).digest('hex')!==
    x.expectedReaderFingerprint)return deny('READER_KEY_SUBSTITUTION');
-  const signature=Buffer.from(att.signatureBase64Url,'base64url');
-  if(signature.length<8||signature.length>80||
-   signature.toString('base64url')!==att.signatureBase64Url)
-   return deny('INVALID_READER_SIGNATURE_ENCODING');
   if(!verify('sha256',Buffer.concat([DOMAIN,Buffer.from(JSON.stringify(claim))]),key,signature))
    return deny('INVALID_READER_SIGNATURE');
   const result=inspectCheckpointFloorBinding(binding);
