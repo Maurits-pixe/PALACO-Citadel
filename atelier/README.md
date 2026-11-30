@@ -1844,3 +1844,35 @@ offline-verificatiecontract. Bij succes blijven
 `remote_custody_proven:false`, `decision:HOLD`,
 `publication:DENY`, `release_approved:false`.
 Geen merge, EDTR, synchronisatie of publieke uitrol.
+
+
+### v7.27 — afzonderlijk ondertekende getuige van de intrekkingskop (DRAFT/HOLD/DENY)
+`github-revocation-head-witness.cjs` controleert eerst opnieuw de
+volledige v7.26-getuigenhistorie, onderliggende cryptografische
+overgangsbewijzen, v7.21-registerhistorie en de **exacte extern
+gepinde laatste registerkop**. Daarna vereist het een aparte,
+domeingescheiden Ed25519-handtekening over de laatste
+registervolgorde en SHA-256, de volledige continuïteitskop,
+het aantal ingetrokken sleutels en de SHA-256 van een canoniek
+gesorteerde lijst van ingetrokken getuigenidentiteiten en
+SPKI-hashes.
+
+De getuige vereist een afzonderlijk extern gepinde sleutel,
+actieve status en een opgegeven operatorrol die verschilt van
+het archiefbeheer. Hergebruik van observatie-ID's, een afgekorte
+of afwijkende intrekkingsregisterkop, gesplitste bewijsgeschiedenis,
+vervalste autorisatie, ongeldige handtekening en een oude of
+toekomstige observatie worden geweigerd. De observatietijd mag
+maximaal 24 uur ouder zijn dan de vertrouwde controletijd.
+Zes aanvullende regressies zijn verplicht in de Atelier DRAFT CI.
+
+**Begrenzing:** dit protocol bewijst alleen een geldige ondertekende
+verklaring over exact de aangeleverde, onafhankelijk gepinde
+intrekkingskop; geen feitelijke organisatorische onafhankelijkheid,
+actuele externe sleutelintrekking, off-site custody of uitgifte
+van vertrouwensankers. De uitkomst blijft uitsluitend
+`PINNED_REVOCATION_HEAD_WITNESS_VERIFIED_FOR_MANUAL_REVIEW_ONLY`,
+met `actual_independence_proven:false`,
+`remote_custody_proven:false`, `root_activated:false`,
+`decision:HOLD`, `publication:DENY`,
+`release_approved:false`. Geen merge, EDTR, sync of uitrol.
