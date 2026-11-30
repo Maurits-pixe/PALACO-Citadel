@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import {createHash,generateKeyPairSync,sign} from 'node:crypto';
+import {createHash,generateKeyPairSync,sign,verify} from 'node:crypto';
 import {spawnSync} from 'node:child_process';
 import {SIGNED_NONCE_RECEIPT_SCHEMA as RECEIPT,computeNonceRecoveryReceiptDigest} from './registry-pin-signed-nonce-recovery-receipt.mjs';
 import {NONCE_STORAGE_ATTESTATION_SCHEMA as STORAGE} from './registry-pin-nonce-commit-reconciliation.mjs';
@@ -223,6 +223,14 @@ if(process.env.CITADEL_EPHEMERAL_CI_ONLY==='1'){
      // Domain separator is one newline byte, not a literal backslash plus n.
      Buffer.from('PALACO-CITADEL-SIGNED-FLOOR-READER-V1\n'),
      Buffer.from(JSON.stringify(claim))]),signedReader.privateKey).toString('base64url');
+    const signedBytes=Buffer.concat([
+     Buffer.from('PALACO-CITADEL-SIGNED-FLOOR-READER-V1\n'),
+     Buffer.from(JSON.stringify(claim))]);
+    assert.equal(signedBytes['PALACO-CITADEL-SIGNED-FLOOR-READER-V1'.length],10,
+     'signed-reader domain separator must contain a newline byte');
+    assert.equal(verify('sha256',signedBytes,signedReader.publicKey,
+     Buffer.from(signatureBase64Url,'base64url')),true,
+     'database readback fixture must validate against its own signed bytes');
     return {checkpointBinding:evidence,readerAttestation:{
      claim,readerPublicJwk:jwk(signedReader),
      readerFingerprint,signatureBase64Url},
