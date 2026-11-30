@@ -17,6 +17,14 @@ function exact(o,fields){
  }
  return result;
 }
+// Read only own data descriptors; never invoke getters embedded in untrusted
+// storage attestations or signed receipt wrappers.
+function ownData(o,name){
+ if(!o||typeof o!=='object'||Array.isArray(o)||
+    Object.getPrototypeOf(o)!==Object.prototype)return undefined;
+ const descriptor=Object.getOwnPropertyDescriptor(o,name);
+ return descriptor&&Object.hasOwn(descriptor,'value')?descriptor.value:undefined;
+}
 /** Composes two read-only checks, never an authorization to release or write. */
 export function inspectRosterBoundNonceCommit(input={}){
  try{
@@ -29,13 +37,14 @@ export function inspectRosterBoundNonceCommit(input={}){
   if(!c||!r)return deny('INVALID_INPUT');
   const roster=inspectDetachedKeyRoster(r);
   if(!roster.rosterValid)return deny('KEY_ROSTER_'+roster.reason);
-  const snapshot=c.storageAttestation?.snapshot;
   // A valid roster is not interchangeable with an unrelated storage signer.
   if(c.expectedStoreId!==roster.activeSignerId||
    c.expectedStoreFingerprint!==roster.activeSignerFingerprint)
    return deny('INACTIVE_STORAGE_SIGNER');
-  if(snapshot?.registryKey!==r.expectedRegistryKey||
-   c.signedReceipt?.expectedReceipt?.registryKey!==r.expectedRegistryKey)
+  const snapshot=ownData(c.storageAttestation,'snapshot');
+  const expectedReceipt=ownData(c.signedReceipt,'expectedReceipt');
+  if(ownData(snapshot,'registryKey')!==r.expectedRegistryKey||
+     ownData(expectedReceipt,'registryKey')!==r.expectedRegistryKey)
    return deny('REGISTRY_BOUNDARY_MISMATCH');
   if(roster.revokedSignerFingerprints.includes(c.expectedStoreFingerprint))
    return deny('REVOKED_STORAGE_SIGNER');
