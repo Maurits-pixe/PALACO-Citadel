@@ -1941,3 +1941,34 @@ ondertekenaar. Ook bij succes blijven
 `decision:HOLD`, `publication:DENY`,
 `release_approved:false`. Geen merge, rootactivatie,
 EDTR-uitgifte, automatische synchronisatie of publieke uitrol.
+
+
+### v7.30 — Checkpoint Witness Continuity (DRAFT/HOLD/DENY)
+`github-revocation-checkpoint-continuity.cjs` verifieert een
+append-only, canonieke SHA-256-recordketen over opeenvolgende
+v7.29-checkpointgetuigen. Iedere recordhash bindt het volgnummer,
+de vorige recordhash, de complete oorspronkelijke ondertekende
+getuigenenvelop, de observatie-ID, de afzonderlijke SPKI-pin, de
+v7.28-lineagebytes/-kop/-hoogte, de registerkop/-hoogte en de
+waarnemingstijd. Voor **iedere** verklaring worden v7.29,
+v7.28 en alle onderliggende archief-/overgangsbewijzen opnieuw
+geverifieerd. Historische lineage- en registergegevens moeten
+exacte ongewijzigde prefixes behouden.
+
+De controle weigert dubbele/verbruikte observatie-ID's,
+dubbele enveloppen, teruglopende waarnemingstijden,
+stilzwijgende sleutelvervanging, conflicterende koppen,
+historische herschrijving, niet-canonieke bytes en vervalste
+vrijgave. Er zijn drie afzonderlijke **extern beschermde**
+vertrouwensinvoeren verplicht: een niet-nul continuïteitsvloer
+met exacte recordhash, een exact gepinde actuele v7.28-lineagekop
+en een exact gepinde actuele intrekkingsregisterkop. Zes
+regressies zijn verplicht in Atelier DRAFT CI.
+
+Deze offline module publiceert geen koppen, beheert geen
+cryptografische sleutels en bewijst geen daadwerkelijk
+onafhankelijke organisatie of externe duurzame bewaring.
+Bij succes blijven `root_activated:false`,
+`remote_custody_proven:false`, `decision:HOLD`,
+`publication:DENY`, `release_approved:false`.
+Geen merge, EDTR, rootactivatie, automatische sync of uitrol.
