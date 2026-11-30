@@ -327,3 +327,42 @@ test('signed challenge remains DENY-only after deferred signer key inspection',(
  assert.equal(out.stateChanged,false);
  assert.equal(Object.isFrozen(out),true);
 });
+
+
+function aliasedCoordinate(coordinate){
+ const alphabet='ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789-_';
+ const last=alphabet.indexOf(coordinate.at(-1));
+ assert.equal(coordinate.length,43);
+ assert.ok(last>=0);
+ assert.equal(last%4,0,'canonical 32-byte coordinate must end on a 4-bit boundary');
+ const alternate=coordinate.slice(0,-1)+alphabet[last+1];
+ assert.deepEqual(Buffer.from(alternate,'base64url'),Buffer.from(coordinate,'base64url'));
+ assert.notEqual(alternate,coordinate);
+ return alternate;
+}
+
+test('challenge signer JWK x trailing-bit alias is rejected before key import',()=>{
+ const x=challenged();
+ const original=x.challengeAttestation.signerPublicJwk.x;
+ x.challengeAttestation.signerPublicJwk.x=aliasedCoordinate(original);
+ denied(x,'INVALID_CHALLENGE');
+});
+
+test('challenge signer JWK y trailing-bit alias is rejected before key import',()=>{
+ const x=challenged();
+ const original=x.challengeAttestation.signerPublicJwk.y;
+ x.challengeAttestation.signerPublicJwk.y=aliasedCoordinate(original);
+ denied(x,'INVALID_CHALLENGE');
+});
+
+test('canonical signer JWK coordinates remain valid and DENY-only',()=>{
+ const x=challenged();
+ const key=x.challengeAttestation.signerPublicJwk;
+ assert.equal(Buffer.from(key.x,'base64url').toString('base64url'),key.x);
+ assert.equal(Buffer.from(key.y,'base64url').toString('base64url'),key.y);
+ const out=inspect(x);
+ assert.equal(out.challengeMatched,true,JSON.stringify(out));
+ assert.equal(out.authorization,'DENY');
+ assert.equal(out.executionAllowed,false);
+ assert.equal(out.releaseAllowed,false);
+});
