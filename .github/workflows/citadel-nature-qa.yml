@@ -151,6 +151,10 @@ jobs:
         env:
           CITADEL_EPHEMERAL_CI_ONLY: '1'
         run: node --test modules/samenleving-natuur/registry-pin-verified-nonce-consumption.test.mjs
+      - name: Authenticated EXECUTE-only nonce writer privileges and commit evidence QA
+        env:
+          CITADEL_EPHEMERAL_CI_ONLY: '1'
+        run: bash modules/samenleving-natuur/registry-pin-nonce-execute-only-writer-ci.sh
       - name: Ephemeral issuer rotation atomicity and stale replay QA
         env:
           CITADEL_EPHEMERAL_CI_ONLY: '1'
