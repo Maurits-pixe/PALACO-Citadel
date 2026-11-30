@@ -143,6 +143,10 @@ jobs:
         env:
           CITADEL_EPHEMERAL_CI_ONLY: '1'
         run: node --test modules/samenleving-natuur/registry-pin-checkpoint-floor-binding.test.mjs
+      - name: Atomic challenge nonce consumption and replay denial QA
+        env:
+          CITADEL_EPHEMERAL_CI_ONLY: '1'
+        run: bash modules/samenleving-natuur/registry-pin-floor-reader-nonce-consumption-ci.sh
       - name: Ephemeral issuer rotation atomicity and stale replay QA
         env:
           CITADEL_EPHEMERAL_CI_ONLY: '1'
