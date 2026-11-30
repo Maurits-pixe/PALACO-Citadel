@@ -147,6 +147,18 @@ if(process.env.CITADEL_EPHEMERAL_CI_ONLY==='1'){
   assert.equal(process.env.PGDATABASE,'postgres');
   assert.equal(process.env.PGUSER,'postgres');
   const schema='citadel_floor_binding_ci';
+  const role='citadel_floor_reader_ci_role';
+  const disposablePassword='citadel_disposable_floor_reader_qa';
+  let roleCreated=false;
+  // Separate TCP-authenticated database user: never SET ROLE in admin session.
+  function readerSql(statement,expectFailure=false){
+   const env={...process.env,PGUSER:role,PGPASSWORD:disposablePassword};
+   const result=spawnSync('psql',['-X','-qAt','-v','ON_ERROR_STOP=1'],
+    {input:statement,encoding:'utf8',timeout:15000,env});
+   if(expectFailure){assert.notEqual(result.status,0,'reduced role accepted forbidden operation');return null;}
+   assert.equal(result.status,0,result.stderr);
+   return result.stdout.trim();
+  }
   function sql(statement){
    const result=spawnSync('psql',['-X','-qAt','-v','ON_ERROR_STOP=1'],
     {input:statement,encoding:'utf8',timeout:15000});
@@ -162,10 +174,28 @@ if(process.env.CITADEL_EPHEMERAL_CI_ONLY==='1'){
     'registry_key text PRIMARY KEY,checkpoint_sequence bigint NOT NULL,'+
     'roster_generation bigint NOT NULL,roster_sha256 char(64) NOT NULL,'+
     'revision bigint NOT NULL);');
+   sql("CREATE ROLE "+role+" LOGIN NOINHERIT NOSUPERUSER NOCREATEDB NOCREATEROLE "+
+    "NOREPLICATION PASSWORD '"+disposablePassword+"';");
+   roleCreated=true;
+   sql('REVOKE ALL ON SCHEMA '+schema+' FROM PUBLIC; REVOKE ALL ON ALL TABLES IN SCHEMA '+
+    schema+' FROM PUBLIC; GRANT USAGE ON SCHEMA '+schema+' TO '+role+
+    '; GRANT SELECT ON '+schema+'.floor TO '+role+';');
+   const identity=readerSql("SELECT session_user||'|'||current_user||'|'||"+
+    "CASE WHEN rolsuper OR rolcreatedb OR rolcreaterole OR rolreplication "+
+    "THEN 'PRIVILEGED' ELSE 'UNPRIVILEGED' END "+
+    "FROM pg_roles WHERE rolname=current_user;");
+   assert.equal(identity,role+'|'+role+'|UNPRIVILEGED');
+   readerSql('UPDATE '+schema+'.floor SET revision=99;',true);
+   readerSql("INSERT INTO "+schema+".floor VALUES ('foreign-registry',1,1,repeat('a',64),1);",true);
+   readerSql('DELETE FROM '+schema+'.floor;',true);
+   readerSql('TRUNCATE '+schema+'.floor;',true);
+   readerSql('CREATE TABLE '+schema+'.forgery(x integer);',true);
+   readerSql('SET ROLE postgres;',true);
+   readerSql('ALTER ROLE '+role+' SUPERUSER;',true);
    sql('BEGIN; INSERT INTO '+schema+'.floor VALUES ('+
     "'citadel-draft',44,12,'"+floor.rosterSha256+"',7); COMMIT;");
    function readback(){
-    const raw=sql('BEGIN READ ONLY; SELECT row_to_json(f)::text FROM ('+
+    const raw=readerSql('BEGIN READ ONLY; SELECT row_to_json(f)::text FROM ('+
      'SELECT registry_key AS "registryKey",checkpoint_sequence AS "checkpointSequence",'+
      'roster_generation AS "rosterGeneration",roster_sha256 AS "rosterSha256",'+
      'revision FROM '+schema+".floor WHERE registry_key='citadel-draft'"+
@@ -191,6 +221,7 @@ if(process.env.CITADEL_EPHEMERAL_CI_ONLY==='1'){
    assert.equal(count,'1');
   }finally{
    sql('DROP SCHEMA IF EXISTS '+schema+' CASCADE;');
+   if(roleCreated)sql('DROP ROLE IF EXISTS '+role+';');
   }
  });
 }
