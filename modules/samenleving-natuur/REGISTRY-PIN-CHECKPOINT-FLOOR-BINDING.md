@@ -21,9 +21,12 @@ committed floor rows. GitHub Actions runs offline tests and the
 conditional integration test in separate jobs.
 
 **Critical limitations:** the readback is not authenticated by a
-production read-only service. The PostgreSQL integration test runs as
-a disposable administrator on the same server and uses synthetic
-prevalidated witness evidence. The library itself accepts caller-supplied
+production read-only service. The PostgreSQL integration test uses a disposable administrator to create
+synthetic prevalidated witness evidence and a separate, authenticated
+nonprivileged PostgreSQL LOGIN for every floor readback. The reader is
+restricted to schema USAGE and table SELECT; CI denies INSERT, UPDATE,
+DELETE, TRUNCATE, CREATE TABLE, privilege escalation, and invalid
+credentials. Both sessions still connect to the same disposable server. The library itself accepts caller-supplied
 readback data; it has no trusted database connector. The minimum
 version, floor revision and cryptographic key pins must be protected
 externally from caller tampering. No independent external witness
