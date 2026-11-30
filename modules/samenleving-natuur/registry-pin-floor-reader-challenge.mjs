@@ -6,6 +6,26 @@ const DOMAIN=Buffer.from('PALACO-CITADEL-FLOOR-READER-CHALLENGE-V1\n');
 const CLAIM=['schema','registryKey','requestNonceSha256','floorRevision','floorRosterSha256','readerId','databaseRole','signedFloorReaderFingerprint'];
 const EVIDENCE=['claim','signerPublicJwk','signerFingerprint','signatureBase64Url'];
 const HEX=/^[0-9a-f]{64}$/;
+const P256_ORDER=BigInt('0xffffffff00000000ffffffffffffffffbce6faada7179e84f3b9cac2fc632551');
+// Validate canonical DER SEQUENCE of two minimal P-256 ECDSA scalars.
+function canonicalChallengeSignature(bytes){
+ if(bytes.length<8||bytes.length>72||bytes[0]!==0x30||
+    bytes[1]!==bytes.length-2)return false;
+ let offset=2;
+ for(let i=0;i<2;i++){
+  if(offset+2>bytes.length||bytes[offset]!==0x02)return false;
+  const length=bytes[offset+1];offset+=2;
+  if(length<1||length>33||offset+length>bytes.length)return false;
+  const first=bytes[offset],second=length>1?bytes[offset+1]:0;
+  if((first&0x80)||(length>1&&first===0&&!(second&0x80))||
+     (length===33&&first!==0)||(length===1&&first===0))return false;
+  let scalar=0n;
+  for(let j=0;j<length;j++)scalar=(scalar<<8n)|BigInt(bytes[offset+j]);
+  if(scalar===0n||scalar>=P256_ORDER)return false;
+  offset+=length;
+ }
+ return offset===bytes.length;
+}
 const deny=reason=>Object.freeze({schema:FLOOR_READER_CHALLENGE_SCHEMA,
  challengeMatched:false,reason,authorization:'DENY',trust:'NOT_ESTABLISHED',
  stateChanged:false,executionAllowed:false,releaseAllowed:false});
@@ -42,7 +62,7 @@ export function inspectChallengeBoundFloorReader(input={}){
    typeof jwk.y!=='string'||!/^[A-Za-z0-9_-]{43}$/.test(jwk.x)||
    !/^[A-Za-z0-9_-]{43}$/.test(jwk.y)||
    typeof e.signatureBase64Url!=='string'||
-   !/^[A-Za-z0-9_-]{11,107}$/.test(e.signatureBase64Url))
+   !/^[A-Za-z0-9_-]{11,96}$/.test(e.signatureBase64Url))
    return deny('INVALID_CHALLENGE');
   if(c.requestNonceSha256!==x.expectedRequestNonceSha256)
    return deny('CHALLENGE_NONCE_MISMATCH');
@@ -57,14 +77,15 @@ export function inspectChallengeBoundFloorReader(input={}){
    c.databaseRole!==reader?.expectedDatabaseRole||
    c.signedFloorReaderFingerprint!==reader?.expectedReaderFingerprint)
    return deny('CHALLENGE_READER_EVIDENCE_CONFLICT');
+  // Reject malformed signed challenges before public-key import.
+  const bytes=Buffer.from(e.signatureBase64Url,'base64url');
+  if(bytes.toString('base64url')!==e.signatureBase64Url||
+     !canonicalChallengeSignature(bytes))
+   return deny('INVALID_CHALLENGE_SIGNATURE_ENCODING');
   const key=createPublicKey({format:'jwk',key:jwk});
   if(key.asymmetricKeyType!=='ec'||key.asymmetricKeyDetails?.namedCurve!=='prime256v1'||
    createHash('sha256').update(key.export({format:'der',type:'spki'})).digest('hex')!==
     x.expectedChallengeSignerFingerprint)return deny('CHALLENGE_KEY_SUBSTITUTION');
-  const bytes=Buffer.from(e.signatureBase64Url,'base64url');
-  if(bytes.length<8||bytes.length>80||
-   bytes.toString('base64url')!==e.signatureBase64Url)
-   return deny('INVALID_CHALLENGE_SIGNATURE_ENCODING');
   if(!verify('sha256',Buffer.concat([DOMAIN,Buffer.from(JSON.stringify(c))]),key,bytes))
    return deny('INVALID_CHALLENGE_SIGNATURE');
   const verified=inspectSignedCheckpointFloorReader(reader);
