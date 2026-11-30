@@ -2004,3 +2004,37 @@ Bij succes blijven `root_activated:false`,
 `remote_custody_proven:false`, `decision:HOLD`,
 `publication:DENY` en `release_approved:false`.
 Geen merge, EDTR, automatische synchronisatie of publieke uitrol.
+
+
+### v7.32 — Attestation Succession Guard (DRAFT/HOLD/DENY)
+`github-attestation-succession-guard.cjs` verifieert een
+append-only, canonieke SHA-256-keten van oorspronkelijke,
+Ed25519-ondertekende v7.31-attestaties. Iedere regel bindt
+het oorspronkelijke attestatiebestand (exacte bytes plus SHA-256),
+unieke attestatie-ID, de extern gepinde attestatiesleutel,
+de laatste v7.30-continuïteitskop en -hoogte, v7.28-lineagekop,
+intrekkingsregisterkop, volgnummer, observatietijd en vorige
+recordhash. Alle onderliggende v7.31-, v7.30- en eerdere
+cryptografische bewijscontroles worden bij een audit opnieuw
+uitgevoerd; de historische continuïteitsrecords mogen uitsluitend
+append-only groeien zonder wijziging van eerdere records.
+
+De verifier weigert dubbele attestatie-ID's en ondertekende
+enveloppen, verlopen of teruglopende observatietijden,
+stilzwijgende sleutelvervanging, herschreven bewijsafstamming,
+gesplitste actuele ankers, niet-canonieke bytes, gemanipuleerde
+handtekeningen en vervalste GO-bevoegdheid.
+Vier **extern beschermde** vertrouwensinvoeren zijn vereist:
+een niet-nul historische opvolgingsvloer met exact recordhash,
+de exacte nieuwste checkpoint-continuïteitskop, de nieuwste
+lineagekop en de nieuwste intrekkingsregisterkop.
+Zes nieuwe regressies zijn verplicht in Atelier DRAFT CI.
+
+Dit is uitsluitend offline, read-only bewijsverificatie. Werkelijk
+onafhankelijke sleutelbewaring, duurzame externe ankerpublicatie,
+vertrouwde tijd, intrekkingsactualiteit en externe archiefbewaring
+worden niet bewezen. Iedere geslaagde uitkomst behoudt
+`root_activated:false`, `remote_custody_proven:false`,
+`decision:HOLD`, `publication:DENY`,
+`release_approved:false`. Geen merge, EDTR-uitgifte,
+automatische synchronisatie of publieke uitrol.
