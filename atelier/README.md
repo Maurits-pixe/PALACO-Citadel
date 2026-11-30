@@ -1907,3 +1907,37 @@ duurzame externe bewaring niet bewijzen. Het resultaat blijft uitsluitend
 met `root_activated:false`, `remote_custody_proven:false`,
 `decision:HOLD`, `publication:DENY`, `release_approved:false`.
 Geen merge, EDTR-uitgifte, automatische synchronisatie of uitrol.
+
+
+### v7.29 — tweede, afzonderlijk gepinde checkpointgetuige van intrekkingshistorie (DRAFT/HOLD/DENY)
+`github-revocation-lineage-checkpoint.cjs` verifieert eerst opnieuw
+de volledige v7.28-keten van Ed25519-ondertekende intrekkingsgetuigen,
+met de oorspronkelijke register- en opvolgingsbewijzen. Twee
+onafhankelijk van dit bestand aangeleverde controleankers blijven
+verplicht: een niet-nul historische minimumhoogte plus exacte
+recordhash en een exacte meest recente intrekkingsregisterhoogte
+plus registerhash. Een aanvullende Ed25519-getuige ondertekent
+domeingescheiden de SHA-256 van de **complete oorspronkelijke
+v7.28-lineagebytes**, het actuele volgnummer en de recordkop,
+de nieuwste registerhoogte en -kop en het aantal historische
+intrekkingsobservaties.
+
+De tweede getuige heeft een extern vastgelegde actieve
+SPKI-vingerafdruk. Zijn sleutel en opgegeven operator-domein
+moeten verschillen van de oorspronkelijke v7.27-getuige(n);
+de sleutel mag ook niet gelijk zijn aan de registerroot.
+Ongeldige handtekeningen, afwijkende koppen of bytes,
+opnieuw gebruikte observatie-ID's, terugrol, verouderde of
+toekomstgedateerde observaties en beweerde vrijgave worden
+geweigerd. Zes nieuwe regressies zijn verplicht in de
+Atelier DRAFT-workflow.
+
+De controle bewaart of publiceert zelf geen externe checkpoints
+en bewijst geen feitelijke institutionele onafhankelijkheid,
+duurzame externe bewaring of actuele intrekking van de
+ondertekenaar. Ook bij succes blijven
+`externally_independent_witness_proven:false`,
+`remote_custody_proven:false`, `root_activated:false`,
+`decision:HOLD`, `publication:DENY`,
+`release_approved:false`. Geen merge, rootactivatie,
+EDTR-uitgifte, automatische synchronisatie of publieke uitrol.
