@@ -1812,3 +1812,35 @@ tot `PINNED_SUCCESSION_WITNESS_CONTINUITY_VERIFIED_FOR_REVIEW_ONLY`,
 met `root_activated:false`, `decision:HOLD`,
 `publication:DENY` en `release_approved:false`.
 Geen merge, rootactivatie, EDTR-uitgifte of publieke uitrol.
+
+
+### v7.26 — herroepingscontinuïteit van getuigensleutels (DRAFT/HOLD/DENY)
+`github-witness-revocation-continuity.cjs` controleert eerst opnieuw
+de volledige v7.25-getuigenhistorie, inclusief de originele
+v7.24-observatiehandtekeningen en v7.23-ledgerbewijzen. Vervolgens
+wordt de complete v7.21-Ed25519-ondertekende getuigenregisterketen
+geverifieerd, met een afzonderlijk extern aangeleverde **exacte
+laatste registerkop én hoogte**. Een oude, intern consistente
+registerversie kan dus niet als actuele status worden geaccepteerd
+wanneer die externe kop nieuwer is.
+
+Elke historische observatie moet gebonden blijven aan dezelfde
+getuigenidentiteit, SPKI-vingerafdruk, publieke sleutel en
+operatorverklaring in het actuele register. De registerketen
+verhindert historische sleutel-/operatorvervanging en heractivering
+van ingetrokken sleutels. **Conservatieve beleidskeuze:** zodra een
+getuige in de nieuwste geverifieerde registerstand `REVOKED` is,
+worden ook eerder geldige verklaringen van die getuige voor
+verdere review afgewezen; historische bewijzen blijven bestaan,
+maar worden niet stilzwijgend als huidig betrouwbaar beschouwd.
+Zes nieuwe regressies bewaken geldige status, herroeping, rollback,
+sleutelbinding, handtekeningmanipulatie en vervalste autorisatie.
+
+De werkelijk onafhankelijke publicatie en versheid van de registerkop,
+operationele sleutelintrekking, duurzame replaystatus, historische
+ondertekeningstijden en externe bewaring vallen **buiten** dit
+offline-verificatiecontract. Bij succes blijven
+`root_activated:false`, `actual_independence_proven:false`,
+`remote_custody_proven:false`, `decision:HOLD`,
+`publication:DENY`, `release_approved:false`.
+Geen merge, EDTR, synchronisatie of publieke uitrol.
