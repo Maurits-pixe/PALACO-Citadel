@@ -225,3 +225,58 @@ test('valid challenge remains verifiable with no execution or release authority'
  assert.equal(out.releaseAllowed,false);
  assert.equal(Object.isFrozen(out.unresolvedGates),true);
 });
+
+
+test('challenge binding does not invoke reader checkpointBinding getter',()=>{
+ const x=challenged();let calls=0;
+ Object.defineProperty(x.signedFloorReader,'checkpointBinding',{get(){
+  calls++;throw Error('untrusted reader binding getter');
+ }});
+ denied(x,'CHALLENGE_READER_EVIDENCE_CONFLICT');
+ assert.equal(calls,0);
+});
+
+test('challenge binding does not invoke nested floorReadback getter',()=>{
+ const x=challenged();let calls=0;
+ Object.defineProperty(x.signedFloorReader.checkpointBinding,'floorReadback',{get(){
+  calls++;throw Error('untrusted floor readback getter');
+ }});
+ denied(x,'CHALLENGE_READER_EVIDENCE_CONFLICT');
+ assert.equal(calls,0);
+});
+
+test('challenge binding does not invoke nested floor registry getter',()=>{
+ const x=challenged();let calls=0;
+ Object.defineProperty(x.signedFloorReader.checkpointBinding.floorReadback,'registryKey',{get(){
+  calls++;throw Error('untrusted registry key getter');
+ }});
+ denied(x,'CHALLENGE_READER_EVIDENCE_CONFLICT');
+ assert.equal(calls,0);
+});
+
+test('challenge binding does not invoke expected reader identity getter',()=>{
+ const x=challenged();let calls=0;
+ Object.defineProperty(x.signedFloorReader,'expectedReaderId',{get(){
+  calls++;throw Error('untrusted reader identity getter');
+ }});
+ denied(x,'CHALLENGE_READER_EVIDENCE_CONFLICT');
+ assert.equal(calls,0);
+});
+
+test('challenge binding rejects inherited floor registry property',()=>{
+ const x=challenged();
+ const floor=x.signedFloorReader.checkpointBinding.floorReadback;
+ const registryKey=floor.registryKey;
+ delete floor.registryKey;
+ Object.setPrototypeOf(floor,{registryKey});
+ denied(x,'CHALLENGE_READER_EVIDENCE_CONFLICT');
+});
+
+test('valid challenge retains DENY-only result after descriptor-only reader binding',()=>{
+ const out=inspect(challenged());
+ assert.equal(out.challengeMatched,true,JSON.stringify(out));
+ assert.equal(out.authorization,'DENY');
+ assert.equal(out.executionAllowed,false);
+ assert.equal(out.releaseAllowed,false);
+ assert.equal(Object.isFrozen(out),true);
+});
