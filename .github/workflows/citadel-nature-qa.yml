@@ -139,6 +139,10 @@ jobs:
         env:
           CITADEL_EPHEMERAL_CI_ONLY: '1'
         run: bash modules/samenleving-natuur/reviewer-roster-checkpoint-floor-cas-ci.sh
+      - name: Committed PostgreSQL checkpoint floor and signed witness binding QA
+        env:
+          CITADEL_EPHEMERAL_CI_ONLY: '1'
+        run: node --test modules/samenleving-natuur/registry-pin-checkpoint-floor-binding.test.mjs
       - name: Ephemeral issuer rotation atomicity and stale replay QA
         env:
           CITADEL_EPHEMERAL_CI_ONLY: '1'
@@ -286,6 +290,8 @@ jobs:
         run: node --test modules/samenleving-natuur/registry-pin-roster-bound-nonce-commit.test.mjs
       - name: Witnessed key roster checkpoint anti-rollback regressions
         run: node --test modules/samenleving-natuur/registry-pin-witnessed-roster-checkpoint.test.mjs
+      - name: Witness-to-committed-floor binding read-only regressions
+        run: node --test modules/samenleving-natuur/registry-pin-checkpoint-floor-binding.test.mjs
       - name: Install dependencies
         run: npm ci --ignore-scripts
       - name: Install Chromium
