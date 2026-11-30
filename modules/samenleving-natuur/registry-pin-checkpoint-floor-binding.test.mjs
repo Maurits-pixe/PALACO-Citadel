@@ -1,6 +1,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import {createHash,generateKeyPairSync,sign} from 'node:crypto';
+import {spawnSync} from 'node:child_process';
 import {SIGNED_NONCE_RECEIPT_SCHEMA as RECEIPT,computeNonceRecoveryReceiptDigest} from './registry-pin-signed-nonce-recovery-receipt.mjs';
 import {NONCE_STORAGE_ATTESTATION_SCHEMA as STORAGE} from './registry-pin-nonce-commit-reconciliation.mjs';
 import {DETACHED_KEY_ROSTER_SCHEMA as ROSTER} from './registry-pin-detached-key-roster.mjs';
@@ -138,3 +139,58 @@ test('symbol injection is refused',()=>{
  const x=setupBinding();x[Symbol('extra')]=true;
  denied(x,'INVALID_FLOOR_EVIDENCE');
 });
+
+if(process.env.CITADEL_EPHEMERAL_CI_ONLY==='1'){
+ test('isolated PostgreSQL committed floor readback matches witness and rejects stale/forked readbacks',()=>{
+  assert.equal(process.env.PGHOST,'127.0.0.1');
+  assert.equal(process.env.PGPORT,'5432');
+  assert.equal(process.env.PGDATABASE,'postgres');
+  assert.equal(process.env.PGUSER,'postgres');
+  const schema='citadel_floor_binding_ci';
+  function sql(statement){
+   const result=spawnSync('psql',['-X','-qAt','-v','ON_ERROR_STOP=1'],
+    {input:statement,encoding:'utf8',timeout:15000});
+   assert.equal(result.status,0,result.stderr);
+   return result.stdout.trim();
+  }
+  const evidence=setupBinding();
+  const floor=evidence.floorReadback;
+  // This fixture commits a synthetic, preverified witness checkpoint.
+  // The database is disposable, not an independent trust anchor.
+  try{
+   sql('CREATE SCHEMA '+schema+'; CREATE TABLE '+schema+'.floor ('+
+    'registry_key text PRIMARY KEY,checkpoint_sequence bigint NOT NULL,'+
+    'roster_generation bigint NOT NULL,roster_sha256 char(64) NOT NULL,'+
+    'revision bigint NOT NULL);');
+   sql('BEGIN; INSERT INTO '+schema+'.floor VALUES ('+
+    "'citadel-draft',44,12,'"+floor.rosterSha256+"',7); COMMIT;");
+   function readback(){
+    const raw=sql('BEGIN READ ONLY; SELECT row_to_json(f)::text FROM ('+
+     'SELECT registry_key AS "registryKey",checkpoint_sequence AS "checkpointSequence",'+
+     'roster_generation AS "rosterGeneration",roster_sha256 AS "rosterSha256",'+
+     'revision FROM '+schema+".floor WHERE registry_key='citadel-draft'"+
+     ') f; COMMIT;');
+    assert.ok(raw,'no committed floor readback');
+    return JSON.parse(raw);
+   }
+   evidence.floorReadback=readback();
+   assert.equal(inspect(evidence).matched,true);
+   // The same signed witness cannot validate a conflicting committed floor.
+   sql('BEGIN; UPDATE '+schema+".floor SET roster_sha256=repeat('f',64)"+
+    " WHERE registry_key='citadel-draft'; COMMIT;");
+   evidence.floorReadback=readback();
+   denied(evidence,'FLOOR_ROSTER_FORK');
+   // An existing lower witness is stale after a higher floor commit.
+   sql('BEGIN; UPDATE '+schema+'.floor SET checkpoint_sequence=45,'+
+    "roster_sha256='"+floor.rosterSha256+"',revision=8"+
+    " WHERE registry_key='citadel-draft'; COMMIT;");
+   evidence.expectedFloorRevision=8;
+   evidence.floorReadback=readback();
+   denied(evidence,'STALE_WITNESS_CHECKPOINT');
+   const count=sql('BEGIN READ ONLY; SELECT count(*) FROM '+schema+'.floor; COMMIT;');
+   assert.equal(count,'1');
+  }finally{
+   sql('DROP SCHEMA IF EXISTS '+schema+' CASCADE;');
+  }
+ });
+}
