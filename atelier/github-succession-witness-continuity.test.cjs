@@ -99,8 +99,8 @@ const continuities=(entries)=>canonical({schema:'palaco.citadel.atelier.successi
 const base=(raw)=>({observationBytes:raw,ledgerBytes:ledger([first]),transitionContexts:[previousContext],
  ledgerFloor:floor,witnessTrust});
 const contexts=[base(firstWitness),base(secondObservation)];
-const pin={sequence:1,head:entryA.entry_sha256};
-const run=(entries=[entryA,entryB],ctx=contexts,external=pin,spent=[])=>
+const continuityFloor={sequence:1,head:entryA.entry_sha256};
+const run=(entries=[entryA,entryB],ctx=contexts,external=continuityFloor,spent=[])=>
  verifyContinuity(continuities(entries),ctx,external,now,spent);
 test('two exact signed observations preserve continuous history and HOLD',()=>{
  const r=run();assert.equal(r.sequence,2);assert.equal(r.observation_count,2);
@@ -122,9 +122,9 @@ test('modified signed witness bytes, malformed continuity and forged GO refused'
  bad.entry_sha256=continuityHash(bad);
  assert.throws(()=>run([entryA,bad]),/Missing signed/);
  const extra=Buffer.concat([continuities([entryA,entryB]),Buffer.from(' ')]);
- assert.throws(()=>verifyContinuity(extra,contexts,pin,now),/Invalid or unauthorized/);
+ assert.throws(()=>verifyContinuity(extra,contexts,continuityFloor,now),/Invalid or unauthorized/);
  const grant=JSON.parse(continuities([entryA,entryB]));grant.release_approved=true;
- assert.throws(()=>verifyContinuity(canonical(grant),contexts,pin,now),/Invalid or unauthorized/);
+ assert.throws(()=>verifyContinuity(canonical(grant),contexts,continuityFloor,now),/Invalid or unauthorized/);
 });
 test('observation chronology, same identity changed key and revoked trust refused',()=>{
  const earlier=observation({observation_id:secondId,observed_at:'2026-11-29T08:20:00Z'});
