@@ -42,6 +42,14 @@ const hex=x=>typeof x==='string'&&HEX.test(x);
 const id=x=>typeof x==='string'&&/^[a-z0-9-]{3,80}$/.test(x);
 const role=x=>typeof x==='string'&&/^[a-z_][a-z0-9_]{2,79}$/.test(x);
 const positive=x=>Number.isSafeInteger(x)&&x>0;
+// Read only own plain-object data properties from caller-supplied nested reader.
+// Never invoke accessor methods while evaluating challenge-to-reader binding.
+function ownData(o,name){
+ if(!o||typeof o!=='object'||Array.isArray(o)||
+    Object.getPrototypeOf(o)!==Object.prototype)return undefined;
+ const descriptor=Object.getOwnPropertyDescriptor(o,name);
+ return descriptor&&Object.hasOwn(descriptor,'value')?descriptor.value:undefined;
+}
 /** The signed challenge is a REQUEST binding, not a persisted replay guard.
  * Caller supplies expected nonce, trust pin and signed reader claim.
  */
@@ -69,13 +77,14 @@ export function inspectChallengeBoundFloorReader(input={}){
   if(e.signerFingerprint!==x.expectedChallengeSignerFingerprint)
    return deny('CHALLENGE_SIGNER_PIN_MISMATCH');
   const reader=x.signedFloorReader;
-  const floor=reader?.checkpointBinding?.floorReadback;
-  if(c.registryKey!==floor?.registryKey||
-   c.floorRevision!==floor?.revision||
-   c.floorRosterSha256!==floor?.rosterSha256||
-   c.readerId!==reader?.expectedReaderId||
-   c.databaseRole!==reader?.expectedDatabaseRole||
-   c.signedFloorReaderFingerprint!==reader?.expectedReaderFingerprint)
+  const binding=ownData(reader,'checkpointBinding');
+  const floor=ownData(binding,'floorReadback');
+  if(c.registryKey!==ownData(floor,'registryKey')||
+   c.floorRevision!==ownData(floor,'revision')||
+   c.floorRosterSha256!==ownData(floor,'rosterSha256')||
+   c.readerId!==ownData(reader,'expectedReaderId')||
+   c.databaseRole!==ownData(reader,'expectedDatabaseRole')||
+   c.signedFloorReaderFingerprint!==ownData(reader,'expectedReaderFingerprint'))
    return deny('CHALLENGE_READER_EVIDENCE_CONFLICT');
   // Reject malformed signed challenges before public-key import.
   const bytes=Buffer.from(e.signatureBase64Url,'base64url');
