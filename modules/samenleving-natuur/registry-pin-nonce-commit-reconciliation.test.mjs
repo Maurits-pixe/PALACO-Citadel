@@ -100,3 +100,43 @@ test('getter-bearing evidence and symbol injection fail closed',()=>{
  denied(x,'INVALID_EVIDENCE');assert.equal(calls,0);
  denied({...fixture(),[Symbol('extra')]:true},'INVALID_INPUT');
 });
+
+
+test('reconciled storage and receipt evidence yields immutable DENY-only decision',()=>{
+ const out=inspect(fixture());
+ assert.equal(out.reconciled,true,JSON.stringify(out));
+ assert.equal(Object.isFrozen(out),true);
+ assert.equal(Object.isFrozen(out.unresolvedGates),true);
+ assert.throws(()=>{out.authorization='ALLOW';},TypeError);
+ assert.throws(()=>{out.executionAllowed=true;},TypeError);
+ assert.throws(()=>{out.observedStoreVersion=1000;},TypeError);
+ assert.throws(()=>{out.unresolvedGates.pop();},TypeError);
+ assert.equal(out.authorization,'DENY');
+ assert.equal(out.releaseAllowed,false);
+ assert.equal(out.observedStoreVersion,15);
+ assert.equal(out.unresolvedGates.length,5);
+});
+
+test('rejected storage evidence cannot mutate denial into authorization',()=>{
+ const x=fixture();
+ x.minimumStoreVersion=16;
+ const out=inspect(x);
+ assert.equal(out.reason,'STALE_STORE_VERSION');
+ assert.equal(Object.isFrozen(out),true);
+ assert.throws(()=>{out.reconciled=true;},TypeError);
+ assert.throws(()=>{out.authorization='ALLOW';},TypeError);
+ assert.throws(()=>{out.releaseAllowed=true;},TypeError);
+ assert.throws(()=>{out.reason='AUTHORIZED';},TypeError);
+ assert.equal(out.reconciled,false);
+ assert.equal(out.authorization,'DENY');
+ assert.equal(out.releaseAllowed,false);
+});
+
+test('malformed nonce reconciliation input returns immutable fail-closed decision',()=>{
+ const out=inspect({signedReceipt:{}});
+ assert.equal(out.reason,'INVALID_INPUT');
+ assert.equal(Object.isFrozen(out),true);
+ assert.throws(()=>{out.executionAllowed=true;},TypeError);
+ assert.equal(out.executionAllowed,false);
+ assert.equal(out.stateChanged,false);
+});
