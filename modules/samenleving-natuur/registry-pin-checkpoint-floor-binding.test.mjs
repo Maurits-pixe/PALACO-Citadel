@@ -7,6 +7,7 @@ import {NONCE_STORAGE_ATTESTATION_SCHEMA as STORAGE} from './registry-pin-nonce-
 import {DETACHED_KEY_ROSTER_SCHEMA as ROSTER} from './registry-pin-detached-key-roster.mjs';
 import {inspectRosterBoundNonceCommit} from './registry-pin-roster-bound-nonce-commit.mjs';
 import {inspectCheckpointFloorBinding as inspect} from './registry-pin-checkpoint-floor-binding.mjs';
+import {inspectSignedCheckpointFloorReader as inspectSignedReader,SIGNED_FLOOR_READER_SCHEMA} from './registry-pin-signed-checkpoint-floor-reader.mjs';
 const signKey=generateKeyPairSync('ec',{namedCurve:'prime256v1'});
 const storeKey=generateKeyPairSync('ec',{namedCurve:'prime256v1'});
 const attacker=generateKeyPairSync('ec',{namedCurve:'prime256v1'});
@@ -209,6 +210,37 @@ if(process.env.CITADEL_EPHEMERAL_CI_ONLY==='1'){
    }
    evidence.floorReadback=readback();
    assert.equal(inspect(evidence).matched,true);
+   // Synthetic signing key is deliberately separate from DB credential,
+   // but its custody and session identity are not externally attested.
+   const signedReader=generateKeyPairSync('ec',{namedCurve:'prime256v1'});
+   const readerFingerprint=fp(signedReader);
+   const readerId='floor-reader-ci';
+   function signedReadback(){
+    const claim={schema:SIGNED_FLOOR_READER_SCHEMA,
+     floorReadback:{...evidence.floorReadback},readerId,
+     databaseRole:role,authMode:'postgres-password-login'};
+    const signatureBase64Url=sign('sha256',Buffer.concat([
+     Buffer.from('PALACO-CITADEL-SIGNED-FLOOR-READER-V1\\n'),
+     Buffer.from(JSON.stringify(claim))]),signedReader.privateKey).toString('base64url');
+    return {checkpointBinding:evidence,readerAttestation:{
+     claim,readerPublicJwk:jwk(signedReader),
+     readerFingerprint,signatureBase64Url},
+     expectedReaderId:readerId,expectedReaderFingerprint:readerFingerprint,
+     expectedDatabaseRole:role};
+   }
+   const signedEvidence=signedReadback();
+   const signedResult=inspectSignedReader(signedEvidence);
+   assert.equal(signedResult.readerEvidenceValid,true,JSON.stringify(signedResult));
+   assert.equal(signedResult.authorization,'DENY');
+   assert.equal(signedResult.trust,'NOT_ESTABLISHED');
+   // Another user-provided role or forged signature cannot bind to the readback.
+   const fakeRole=structuredClone(signedEvidence);
+   fakeRole.expectedDatabaseRole='other_floor_role';
+   assert.equal(inspectSignedReader(fakeRole).reason,'READER_IDENTITY_PIN_MISMATCH');
+   const forgedSignature=structuredClone(signedEvidence);
+   forgedSignature.readerAttestation.signatureBase64Url=sign(
+    'sha256',Buffer.from('fake'),attacker.privateKey).toString('base64url');
+   assert.equal(inspectSignedReader(forgedSignature).reason,'INVALID_READER_SIGNATURE');
    // The same signed witness cannot validate a conflicting committed floor.
    sql('BEGIN; UPDATE '+schema+".floor SET roster_sha256=repeat('f',64)"+
     " WHERE registry_key='citadel-draft'; COMMIT;");
