@@ -1,0 +1,162 @@
+import test from 'node:test';
+import assert from 'node:assert/strict';
+import {createHash,generateKeyPairSync,sign} from 'node:crypto';
+import {spawnSync} from 'node:child_process';
+import {SIGNED_NONCE_RECEIPT_SCHEMA as RECEIPT,computeNonceRecoveryReceiptDigest} from './registry-pin-signed-nonce-recovery-receipt.mjs';
+import {NONCE_STORAGE_ATTESTATION_SCHEMA as STORAGE} from './registry-pin-nonce-commit-reconciliation.mjs';
+import {DETACHED_KEY_ROSTER_SCHEMA as ROSTER} from './registry-pin-detached-key-roster.mjs';
+import {inspectRosterBoundNonceCommit} from './registry-pin-roster-bound-nonce-commit.mjs';
+import {inspectSignedCheckpointFloorReader as inspect,SIGNED_FLOOR_READER_SCHEMA as SCHEMA} from './registry-pin-signed-checkpoint-floor-reader.mjs';
+const signKey=generateKeyPairSync('ec',{namedCurve:'prime256v1'});
+const storeKey=generateKeyPairSync('ec',{namedCurve:'prime256v1'});
+const attacker=generateKeyPairSync('ec',{namedCurve:'prime256v1'});
+const governor=generateKeyPairSync('ec',{namedCurve:'prime256v1'});
+const fp=k=>createHash('sha256').update(k.publicKey.export({format:'der',type:'spki'})).digest('hex');
+const jwk=k=>{const j=k.publicKey.export({format:'jwk'});return {kty:'EC',crv:'P-256',x:j.x,y:j.y};};
+function fixture(){
+ const receipt={schema:RECEIPT,registryKey:'citadel-draft',nonceSha256:'a'.repeat(64),
+  readerId:'reader-east',epoch:8,anchorSha256:'b'.repeat(64),
+  evidenceSha256:'c'.repeat(64),receiptSha256:'0'.repeat(64)};
+ receipt.receiptSha256=computeNonceRecoveryReceiptDigest(receipt);
+ const signerId='receipt-signer';
+ const receiptSignature=sign('sha256',Buffer.concat([Buffer.from('PALACO-CITADEL-SIGNED-NONCE-RECOVERY-RECEIPT-V1\n'),
+  Buffer.from(JSON.stringify({receipt,signerId}))]),signKey.privateKey).toString('base64url');
+ const expectedReceipt={registryKey:receipt.registryKey,nonceSha256:receipt.nonceSha256,
+  readerId:receipt.readerId,epoch:receipt.epoch,anchorSha256:receipt.anchorSha256,
+  evidenceSha256:receipt.evidenceSha256};
+ const snapshot={schema:STORAGE,registryKey:receipt.registryKey,nonceSha256:receipt.nonceSha256,
+  readerId:receipt.readerId,epoch:receipt.epoch,anchorSha256:receipt.anchorSha256,
+  evidenceSha256:receipt.evidenceSha256,receiptSha256:receipt.receiptSha256,
+  transactionSha256:'d'.repeat(64),storeVersion:15,commitState:'COMMITTED'};
+ const storeId='storage-one';
+ const storageSignature=sign('sha256',Buffer.concat([
+  Buffer.from('PALACO-CITADEL-NONCE-STORAGE-ATTESTATION-V1\n'),
+  Buffer.from(JSON.stringify({snapshot,storeId}))]),storeKey.privateKey).toString('base64url');
+ return {signedReceipt:{envelope:{receipt,signerId,signerPublicJwk:jwk(signKey),
+    expectedSignerFingerprint:fp(signKey),signatureBase64Url:receiptSignature},
+   expectedReceipt,expectedSignerId:signerId,expectedSignerFingerprint:fp(signKey)},
+  storageAttestation:{snapshot,storeId,storePublicJwk:jwk(storeKey),
+   expectedStoreFingerprint:fp(storeKey),signatureBase64Url:storageSignature},
+  expectedStoreId:storeId,expectedStoreFingerprint:fp(storeKey),
+  minimumStoreVersion:15,expectedTransactionSha256:'d'.repeat(64)};
+}
+function setup(){
+ const reconciliation=fixture();
+ const claim={schema:ROSTER,registryKey:'citadel-draft',generation:12,
+  previousRosterSha256:'1'.repeat(64),activeSignerId:'storage-one',
+  activeSignerFingerprint:fp(storeKey),revokedSignerFingerprints:[fp(attacker)]};
+ const signatureBase64Url=sign('sha256',Buffer.concat([
+  Buffer.from('PALACO-CITADEL-DETACHED-READER-KEY-ROSTER-V1\n'),
+  Buffer.from(JSON.stringify(claim))]),governor.privateKey).toString('base64url');
+ return {reconciliation,roster:{envelope:{claim,
+  governorPublicJwk:jwk(governor),governorFingerprint:fp(governor),signatureBase64Url},
+  expectedGovernorFingerprint:fp(governor),expectedRegistryKey:'citadel-draft',
+  expectedGeneration:12,expectedPreviousRosterSha256:'1'.repeat(64),
+  priorRevokedSignerFingerprints:[fp(attacker)]}};
+}
+const witness=generateKeyPairSync('ec',{namedCurve:'prime256v1'});
+function witnessed(){
+ const rosterBoundCommit=setup();
+ const bound=inspectRosterBoundNonceCommit(rosterBoundCommit);
+ assert.equal(bound.verified,true);
+ const checkpoint={registryKey:'citadel-draft',generation:12,
+  rosterSha256:bound.rosterSha256,checkpointSequence:44};
+ const witnessId='witness-east';
+ const signatureBase64Url=sign('sha256',Buffer.concat([
+  Buffer.from('PALACO-CITADEL-ROSTER-CHECKPOINT-WITNESS-V1\n'),
+  Buffer.from(JSON.stringify({checkpoint,witnessId}))]),witness.privateKey).toString('base64url');
+ return {rosterBoundCommit,checkpointEnvelope:{checkpoint,witnessId,
+  witnessPublicJwk:jwk(witness),witnessFingerprint:fp(witness),signatureBase64Url},
+  expectedWitnessId:witnessId,expectedWitnessFingerprint:fp(witness),
+  minimumCheckpointSequence:44};
+}
+function setupBinding(){
+ const witnessedCheckpoint=witnessed();
+ const checkpoint=witnessedCheckpoint.checkpointEnvelope.checkpoint;
+ return {witnessedCheckpoint,floorReadback:{
+  registryKey:checkpoint.registryKey,checkpointSequence:44,
+  rosterGeneration:checkpoint.generation,rosterSha256:checkpoint.rosterSha256,revision:7},
+  expectedFloorRevision:7};
+}
+const readerKey=generateKeyPairSync('ec',{namedCurve:'prime256v1'});
+const readerId='floor-reader-east',databaseRole='citadel-floor-reader';
+function signed(){
+ const checkpointBinding=setupBinding();
+ const claim={schema:SCHEMA,floorReadback:{...checkpointBinding.floorReadback},
+  readerId,databaseRole,authMode:'postgres-password-login'};
+ const signatureBase64Url=sign('sha256',Buffer.concat([
+  Buffer.from('PALACO-CITADEL-SIGNED-FLOOR-READER-V1\n'),
+  Buffer.from(JSON.stringify(claim))]),readerKey.privateKey).toString('base64url');
+ return {checkpointBinding,readerAttestation:{claim,
+  readerPublicJwk:jwk(readerKey),readerFingerprint:fp(readerKey),signatureBase64Url},
+  expectedReaderId:readerId,expectedReaderFingerprint:fp(readerKey),
+  expectedDatabaseRole:databaseRole};
+}
+function denied(input,reason){
+ const out=inspect(input);assert.equal(out.readerEvidenceValid,false,JSON.stringify(out));
+ assert.equal(out.reason,reason);assert.equal(out.authorization,'DENY');
+ assert.equal(out.stateChanged,false);assert.equal(out.executionAllowed,false);
+}
+test('matching signed reader claim and witness floor remain DENY',()=>{
+ const out=inspect(signed());assert.equal(out.readerEvidenceValid,true,JSON.stringify(out));
+ assert.equal(out.floorRevision,7);assert.equal(out.checkpointSequence,44);
+ assert.equal(out.trust,'NOT_ESTABLISHED');assert.equal(out.releaseAllowed,false);
+});
+test('wrong reader identity rejected',()=>{
+ const x=signed();x.expectedReaderId='other-reader';denied(x,'READER_IDENTITY_PIN_MISMATCH');
+});
+test('wrong database role rejected',()=>{
+ const x=signed();x.expectedDatabaseRole='some-other-role';
+ denied(x,'READER_IDENTITY_PIN_MISMATCH');
+});
+test('substituted caller key pin rejected',()=>{
+ const x=signed();x.expectedReaderFingerprint=fp(attacker);
+ denied(x,'READER_IDENTITY_PIN_MISMATCH');
+});
+test('substituted public signing key rejected',()=>{
+ const x=signed();x.readerAttestation.readerPublicJwk=jwk(attacker);
+ denied(x,'READER_KEY_SUBSTITUTION');
+});
+test('forged reader signature rejected',()=>{
+ const x=signed();x.readerAttestation.signatureBase64Url=
+ sign('sha256',Buffer.from('forged'),attacker.privateKey).toString('base64url');
+ denied(x,'INVALID_READER_SIGNATURE');
+});
+test('tampered signed floor row differs from provided readback',()=>{
+ const x=signed();x.readerAttestation.claim.floorReadback.rosterSha256='f'.repeat(64);
+ denied(x,'SIGNED_READBACK_MISMATCH');
+});
+test('matching mutated signed claim without re-signing fails',()=>{
+ const x=signed();x.readerAttestation.claim.readerId='another-reader';
+ x.expectedReaderId='another-reader';denied(x,'INVALID_READER_SIGNATURE');
+});
+test('invalid authentication mode is refused',()=>{
+ const x=signed();x.readerAttestation.claim.authMode='set-role';
+ denied(x,'INVALID_READER_ATTESTATION');
+});
+test('reused witness signing key is refused',()=>{
+ const x=signed();
+ x.expectedReaderFingerprint=x.checkpointBinding.witnessedCheckpoint.expectedWitnessFingerprint;
+ x.readerAttestation.readerFingerprint=x.expectedReaderFingerprint;
+ denied(x,'REUSED_READER_SIGNING_KEY');
+});
+test('underlying stale witness cannot be masked by signed reader claim',()=>{
+ const x=signed();x.checkpointBinding.floorReadback.checkpointSequence=45;
+ x.readerAttestation.claim.floorReadback.checkpointSequence=45;
+ denied(x,'INVALID_READER_SIGNATURE');
+});
+test('underlying floor mismatch fails even if signed claim matches old data',()=>{
+ const x=signed();x.checkpointBinding.expectedFloorRevision=8;
+ denied(x,'FLOOR_FLOOR_REVISION_MISMATCH');
+});
+test('missing signature or extra keys fail closed',()=>{
+ const x=signed();x.readerAttestation.signatureBase64Url='';
+ denied(x,'INVALID_READER_ATTESTATION');
+ denied({...signed(),unexpected:1},'MALFORMED_UNTRUSTED_READER_ATTESTATION');
+});
+test('accessor is not invoked on untrusted signed row',()=>{
+ const x=signed();let reads=0;
+ Object.defineProperty(x.readerAttestation.claim.floorReadback,'revision',{
+  get(){reads++;throw Error('getter');}});
+ denied(x,'INVALID_READER_ATTESTATION');assert.equal(reads,0);
+});
