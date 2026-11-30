@@ -176,3 +176,52 @@ test('getter injection not invoked',()=>{
  Object.defineProperty(x.challengeAttestation.claim,'floorRevision',{get(){readCount++;throw Error('trap');}});
  denied(x,'INVALID_CHALLENGE');assert.equal(readCount,0);
 });
+
+
+test('challenge DER tag mismatch is rejected before substituted key import',()=>{
+ const x=challenged();
+ x.challengeAttestation.signerPublicJwk=jwk(attacker);
+ const bytes=Buffer.from(x.challengeAttestation.signatureBase64Url,'base64url');
+ assert.equal(bytes[2],0x02);
+ bytes[2]=0x03;
+ x.challengeAttestation.signatureBase64Url=bytes.toString('base64url');
+ denied(x,'INVALID_CHALLENGE_SIGNATURE_ENCODING');
+});
+
+test('challenge DER zero ECDSA scalar is refused',()=>{
+ const x=challenged();
+ x.challengeAttestation.signatureBase64Url=
+  Buffer.from([0x30,0x06,0x02,0x01,0x00,0x02,0x01,0x01]).toString('base64url');
+ denied(x,'INVALID_CHALLENGE_SIGNATURE_ENCODING');
+});
+
+test('challenge DER redundant leading zero is refused',()=>{
+ const x=challenged();
+ x.challengeAttestation.signatureBase64Url=
+  Buffer.from([0x30,0x07,0x02,0x02,0x00,0x01,0x02,0x01,0x01]).toString('base64url');
+ denied(x,'INVALID_CHALLENGE_SIGNATURE_ENCODING');
+});
+
+test('challenge ECDSA scalar at group order is refused',()=>{
+ const x=challenged();
+ const n=Buffer.from('ffffffff00000000ffffffffffffffffbce6faada7179e84f3b9cac2fc632551','hex');
+ const der=Buffer.concat([Buffer.from([0x30,0x26,0x02,0x21,0x00]),n,
+  Buffer.from([0x02,0x01,0x01])]);
+ assert.equal(der[1],der.length-2);
+ x.challengeAttestation.signatureBase64Url=der.toString('base64url');
+ denied(x,'INVALID_CHALLENGE_SIGNATURE_ENCODING');
+});
+
+test('oversized challenge DER transport is refused at envelope boundary',()=>{
+ const x=challenged();
+ x.challengeAttestation.signatureBase64Url='A'.repeat(97);
+ denied(x,'INVALID_CHALLENGE');
+});
+
+test('valid challenge remains verifiable with no execution or release authority',()=>{
+ const out=inspect(challenged());
+ assert.equal(out.challengeMatched,true,JSON.stringify(out));
+ assert.equal(out.authorization,'DENY');
+ assert.equal(out.releaseAllowed,false);
+ assert.equal(Object.isFrozen(out.unresolvedGates),true);
+});
