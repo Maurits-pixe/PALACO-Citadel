@@ -2038,3 +2038,44 @@ worden niet bewezen. Iedere geslaagde uitkomst behoudt
 `decision:HOLD`, `publication:DENY`,
 `release_approved:false`. Geen merge, EDTR-uitgifte,
 automatische synchronisatie of publieke uitrol.
+
+
+### v7.33 — Attestation Trust Succession (DRAFT/HOLD/DENY)
+`github-attester-trust-succession.cjs` beheert **geen** sleutels;
+het controleert een canonieke, alleen-lezen keten van
+Ed25519-ondertekende attestatiesleutelregisters. Ieder register
+moet over hetzelfde exacte payload twee domeingescheiden,
+cryptografisch geldige handtekeningen bevatten: één van de
+extern gepinde registerroot en één van een afzonderlijk
+extern gepinde getuige met ander sleutel- en operator-domein.
+Attestatie-identiteit, SPKI-hash, publieke sleutel en
+opgegeven operator-domein blijven historisch onveranderlijk.
+Een intrekking `ACTIVE → REVOKED` is permanent en kan niet
+via een later register ongedaan worden gemaakt. Het register
+kan nieuwe identiteiten uitsluitend append-only toevoegen.
+
+De verifier vereist zowel een extern beschermde niet-nul
+minimumregisterhoogte met exacte recordhash als een apart
+**exacte actuele laatste registerhoogte en -kop**. De volledige
+v7.32-attestatie-opvolgingsketen en originele handtekeningen
+worden opnieuw gecontroleerd. De huidige registerstatus van
+iedere historische attestatieondertekenaar moet `ACTIVE` zijn,
+en sleutel, PEM, identiteit en operator-binding moeten exact
+overeenkomen. Bij actuele intrekking worden ook oudere,
+voorheen cryptografisch geldige attestaties voor verdere review
+in quarantaine gehouden; de originele bewijsbytes blijven
+behouden. Een overstap naar een nieuwe sleutel vereist een
+nieuwe unieke identiteit en een onafhankelijk ondertekende
+registerupdate; er vindt geen automatische sleutelwisseling
+of bevoegdheidsoverdracht plaats. Zes regressies worden
+verplicht uitgevoerd door Atelier DRAFT CI.
+
+Extern blijven noodzakelijk: feitelijk onafhankelijke
+register- en getuigenorganisaties, betrouwbare actuele
+intrekkingsdistributie, beschermde ankerpublicatie en
+duurzame archiefbewaring. Succes levert uitsluitend
+`PINNED_COSIGNED_ATTESTER_TRUST_VERIFIED_FOR_MANUAL_REVIEW_ONLY`
+met `root_activated:false`,
+`remote_custody_proven:false`, `decision:HOLD`,
+`publication:DENY`, `release_approved:false`.
+Geen merge, EDTR-uitgifte, rootactivatie of publieke uitrol.
