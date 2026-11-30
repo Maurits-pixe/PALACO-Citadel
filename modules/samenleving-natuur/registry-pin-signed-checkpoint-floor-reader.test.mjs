@@ -79,7 +79,7 @@ function setupBinding(){
   expectedFloorRevision:7};
 }
 const readerKey=generateKeyPairSync('ec',{namedCurve:'prime256v1'});
-const readerId='floor-reader-east',databaseRole='citadel-floor-reader';
+const readerId='floor-reader-east',databaseRole='citadel_floor_reader';
 function signed(){
  const checkpointBinding=setupBinding();
  const claim={schema:SCHEMA,floorReadback:{...checkpointBinding.floorReadback},
@@ -106,7 +106,7 @@ test('wrong reader identity rejected',()=>{
  const x=signed();x.expectedReaderId='other-reader';denied(x,'READER_IDENTITY_PIN_MISMATCH');
 });
 test('wrong database role rejected',()=>{
- const x=signed();x.expectedDatabaseRole='some-other-role';
+ const x=signed();x.expectedDatabaseRole='some_other_role';
  denied(x,'READER_IDENTITY_PIN_MISMATCH');
 });
 test('substituted caller key pin rejected',()=>{
