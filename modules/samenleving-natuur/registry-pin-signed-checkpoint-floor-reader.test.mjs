@@ -152,7 +152,7 @@ test('underlying floor mismatch fails even if signed claim matches old data',()=
 test('missing signature or extra keys fail closed',()=>{
  const x=signed();x.readerAttestation.signatureBase64Url='';
  denied(x,'INVALID_READER_ATTESTATION');
- denied({...signed(),unexpected:1},'MALFORMED_UNTRUSTED_READER_ATTESTATION');
+ denied({...signed(),unexpected:1},'INVALID_READER_ATTESTATION');
 });
 test('accessor is not invoked on untrusted signed row',()=>{
  const x=signed();let reads=0;
