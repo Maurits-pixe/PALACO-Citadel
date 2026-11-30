@@ -147,6 +147,10 @@ jobs:
         env:
           CITADEL_EPHEMERAL_CI_ONLY: '1'
         run: bash modules/samenleving-natuur/registry-pin-floor-reader-nonce-consumption-ci.sh
+      - name: Verified challenge to atomic PostgreSQL nonce consumer integration
+        env:
+          CITADEL_EPHEMERAL_CI_ONLY: '1'
+        run: node --test modules/samenleving-natuur/registry-pin-verified-nonce-consumption.test.mjs
       - name: Ephemeral issuer rotation atomicity and stale replay QA
         env:
           CITADEL_EPHEMERAL_CI_ONLY: '1'
@@ -300,6 +304,8 @@ jobs:
         run: node --test modules/samenleving-natuur/registry-pin-signed-checkpoint-floor-reader.test.mjs
       - name: Challenge-bound checkpoint reader replay and signature regressions
         run: node --test modules/samenleving-natuur/registry-pin-floor-reader-challenge.test.mjs
+      - name: Verified challenge nonce consumption fail-closed unit tests
+        run: node --test modules/samenleving-natuur/registry-pin-verified-nonce-consumption.test.mjs
       - name: Install dependencies
         run: npm ci --ignore-scripts
       - name: Install Chromium
