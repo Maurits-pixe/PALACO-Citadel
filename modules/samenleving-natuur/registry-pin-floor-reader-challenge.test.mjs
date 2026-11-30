@@ -166,7 +166,7 @@ test('mismatched reader signer denied',()=>{
 });
 test('invalid signed floor cannot be disguised by valid challenge',()=>{
  const x=challenged();x.signedFloorReader.expectedDatabaseRole='other_reader';
- denied(x,'SIGNED_READER_READER_IDENTITY_PIN_MISMATCH');
+ denied(x,'CHALLENGE_READER_EVIDENCE_CONFLICT');
 });
 test('extra keys fail closed',()=>{
  denied({...challenged(),unexpected:1},'INVALID_CHALLENGE');
