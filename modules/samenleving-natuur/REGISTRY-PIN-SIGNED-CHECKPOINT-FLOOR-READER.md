@@ -24,10 +24,13 @@ prove PostgreSQL authenticated that identity. The signer key and
 fingerprint are not independently provisioned or trusted in this
 module. The checkpoint floor is caller-supplied to this offline
 verifier; there is no independent database I/O, channel binding,
-HSM-backed signing, or external anti-rollback witness. The separate
-disposable PostgreSQL integration fixture proves login and SELECT-only
-enforcement, but it does not cryptographically join the PostgreSQL
-backend session to this signing key. That production trust boundary
+HSM-backed signing, or external anti-rollback witness. The disposable PostgreSQL integration fixture authenticates a
+SELECT-only login, reads the committed checkpoint floor, and signs
+that exact returned row with a temporary CI key before verifying
+it against the witness. This proves the tested ordering and binding,
+**not** cryptographic attestation of the PostgreSQL backend session.
+The signer key has no independently protected custody or pre-provisioned
+identity; a compromised CI administrator could fabricate both claims. That production trust boundary
 remains unresolved.
 
 Run:
