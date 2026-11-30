@@ -50,8 +50,8 @@ function verifyTransition(previousBytes,successorBytes,previousRoot,successorRoo
  if(keys.some(x=>!HASH.test(x||''))||new Set(keys).size!==4||
  domains.some(x=>!ID.test(x||''))||new Set(domains).size!==4||
  previousRoot.archiveOperatorDomain!==successorRoot.archiveOperatorDomain||
- previousRoot.archiveOperatorDomain!==rosterWitness.archiveOperatorDomain &&
- rosterWitness.archiveOperatorDomain!==undefined||
+ (rosterWitness.archiveOperatorDomain!==undefined&&
+ rosterWitness.archiveOperatorDomain!==previousRoot.archiveOperatorDomain)||
  [previousRoot.archiveOperatorDomain].some(x=>domains.includes(x))||
  !Number.isSafeInteger(now)||now<0||
  !Array.isArray(spent)||spent.some(x=>!HASH.test(x))||
