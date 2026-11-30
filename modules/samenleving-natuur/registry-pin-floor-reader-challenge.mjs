@@ -59,16 +59,12 @@ export function inspectChallengeBoundFloorReader(input={}){
    'expectedRequestNonceSha256','expectedChallengeSignerFingerprint']);
   const e=x&&record(x.challengeAttestation,EVIDENCE);
   const c=e&&record(e.claim,CLAIM);
-  const jwk=e&&record(e.signerPublicJwk,['kty','crv','x','y']);
-  if(!x||!e||!c||!jwk||!hex(x.expectedRequestNonceSha256)||
+  if(!x||!e||!c||!hex(x.expectedRequestNonceSha256)||
    !hex(x.expectedChallengeSignerFingerprint)||
    c.schema!==FLOOR_READER_CHALLENGE_SCHEMA||
    !id(c.registryKey)||!hex(c.requestNonceSha256)||!positive(c.floorRevision)||
    !hex(c.floorRosterSha256)||!id(c.readerId)||!role(c.databaseRole)||
    !hex(c.signedFloorReaderFingerprint)||!hex(e.signerFingerprint)||
-   jwk.kty!=='EC'||jwk.crv!=='P-256'||typeof jwk.x!=='string'||
-   typeof jwk.y!=='string'||!/^[A-Za-z0-9_-]{43}$/.test(jwk.x)||
-   !/^[A-Za-z0-9_-]{43}$/.test(jwk.y)||
    typeof e.signatureBase64Url!=='string'||
    !/^[A-Za-z0-9_-]{11,96}$/.test(e.signatureBase64Url))
    return deny('INVALID_CHALLENGE');
@@ -91,6 +87,14 @@ export function inspectChallengeBoundFloorReader(input={}){
   if(bytes.toString('base64url')!==e.signatureBase64Url||
      !canonicalChallengeSignature(bytes))
    return deny('INVALID_CHALLENGE_SIGNATURE_ENCODING');
+  // Do not enumerate or inspect untrusted signer key objects before the
+  // signed challenge has passed its bounded DER transport preflight.
+  const jwk=record(e.signerPublicJwk,['kty','crv','x','y']);
+  if(!jwk||jwk.kty!=='EC'||jwk.crv!=='P-256'||
+     typeof jwk.x!=='string'||typeof jwk.y!=='string'||
+     !/^[A-Za-z0-9_-]{43}$/.test(jwk.x)||
+     !/^[A-Za-z0-9_-]{43}$/.test(jwk.y))
+   return deny('INVALID_CHALLENGE');
   const key=createPublicKey({format:'jwk',key:jwk});
   if(key.asymmetricKeyType!=='ec'||key.asymmetricKeyDetails?.namedCurve!=='prime256v1'||
    createHash('sha256').update(key.export({format:'der',type:'spki'})).digest('hex')!==
