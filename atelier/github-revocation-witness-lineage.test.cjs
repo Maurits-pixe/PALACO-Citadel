@@ -169,43 +169,43 @@ const makeContext=(observationBytes)=>({observationBytes,continuityBytes:continu
  witnessTrust:revocationTrust,spentContinuityIds:[]});
 const proofs=[makeContext(firstSigned),makeContext(secondSigned)];
 const lineageFloor={sequence:1,head:l1.entry_sha256};
-const verify=(items=[l1,l2],ctx=proofs,lFloor=lineageFloor,rFloor=rosterPin,spent=[])=>
+const verifyLineageFixture=(items=[l1,l2],ctx=proofs,lFloor=lineageFloor,rFloor=rosterPin,spent=[])=>
  verifyLineage(lineage(items),ctx,lFloor,rFloor,now,spent);
 test('two signed observations preserve exact roster and immutable HOLD lineage',()=>{
- const x=verify();
+ const x=verifyLineageFixture();
  assert.equal(x.sequence,2);assert.equal(x.observation_count,2);
  assert.equal(x.root_activated,false);assert.equal(x.release_approved,false);
  assert.equal(x.roster_sha256,sha(signed1));
 });
 test('replayed signed observation and external spent list refused',()=>{
  const duplicate=lineageEntry(firstVerified,firstSigned,revocationTrust,2,l1.entry_sha256);
- assert.throws(()=>verify([l1,duplicate],[proofs[0],proofs[0]]),/Replayed/);
- assert.throws(()=>verify(undefined,undefined,undefined,undefined,['e'.repeat(64)]),/spent/);
+ assert.throws(()=>verifyLineageFixture([l1,duplicate],[proofs[0],proofs[0]]),/Replayed/);
+ assert.throws(()=>verifyLineageFixture(undefined,undefined,undefined,undefined,['e'.repeat(64)]),/spent/);
 });
 test('independently pinned lineage floor rejects rollback and divergent histories',()=>{
- assert.throws(()=>verify([l1],[proofs[0]],{sequence:2,head:l2.entry_sha256}),/rollback/);
- assert.throws(()=>verify(undefined,undefined,{sequence:1,head:'f'.repeat(64)}),/divergent/);
- assert.throws(()=>verify(undefined,undefined,{sequence:0,head:null}),/nonzero/);
+ assert.throws(()=>verifyLineageFixture([l1],[proofs[0]],{sequence:2,head:l2.entry_sha256}),/rollback/);
+ assert.throws(()=>verifyLineageFixture(undefined,undefined,{sequence:1,head:'f'.repeat(64)}),/divergent/);
+ assert.throws(()=>verifyLineageFixture(undefined,undefined,{sequence:0,head:null}),/nonzero/);
 });
 test('independently pinned exact latest roster denies stale signed head',()=>{
- assert.throws(()=>verify(undefined,undefined,undefined,{sequence:2,head:'f'.repeat(64)}),/latest roster/);
- assert.throws(()=>verify(undefined,undefined,undefined,{sequence:1,head:'f'.repeat(64)}),/latest roster/);
+ assert.throws(()=>verifyLineageFixture(undefined,undefined,undefined,{sequence:2,head:'f'.repeat(64)}),/latest roster/);
+ assert.throws(()=>verifyLineageFixture(undefined,undefined,undefined,{sequence:1,head:'f'.repeat(64)}),/latest roster/);
 });
 test('reordered observations, forged GO and altered evidence bytes fail closed',()=>{
  const reversed={...l2,sequence:1,previous_sha256:null};
  reversed.entry_sha256=lineageHash(reversed);
- assert.throws(()=>verify([reversed,l1],[proofs[1],proofs[0]],
+ assert.throws(()=>verifyLineageFixture([reversed,l1],[proofs[1],proofs[0]],
  {sequence:1,head:reversed.entry_sha256}),/chronology|lineage|entry/);
  const forged=JSON.parse(lineage([l1,l2]));forged.release_approved=true;
  assert.throws(()=>verifyLineage(canonical(forged),proofs,lineageFloor,rosterPin,now),/unauthorized/);
  const bad={...proofs[1],observationBytes:Buffer.concat([secondSigned,Buffer.from(' ')])};
- assert.throws(()=>verify(undefined,[proofs[0],bad]),/Missing original/);
+ assert.throws(()=>verifyLineageFixture(undefined,[proofs[0],bad]),/Missing original/);
 });
 test('different witness signing key and noncanonical history rejected',()=>{
  const altered={...l2,witness_spki_sha256:'f'.repeat(64)};
  altered.entry_sha256=lineageHash(altered);
  const fake={...proofs[1],witnessTrust:{...revocationTrust,spkiSha256:'f'.repeat(64)}};
- assert.throws(()=>verify([l1,altered],[proofs[0],fake]),/re-key/);
+ assert.throws(()=>verifyLineageFixture([l1,altered],[proofs[0],fake]),/re-key/);
  assert.throws(()=>verifyLineage(Buffer.concat([lineage([l1,l2]),Buffer.from(' ')]),
  proofs,lineageFloor,rosterPin,now),/unauthorized/);
 });
