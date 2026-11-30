@@ -151,3 +151,59 @@ test('roster-bound nonce commit does not need to read unused claim getter',()=>{
  assert.equal(out.reason,'KEY_ROSTER_INVALID_KEY_ROSTER');
  assert.equal(out.authorization,'DENY');
 });
+
+
+test('storage snapshot getter is never executed at roster registry boundary',()=>{
+ const x=setup();let calls=0;
+ Object.defineProperty(x.reconciliation.storageAttestation,'snapshot',{get(){
+  calls++;throw Error('untrusted snapshot getter');
+ }});
+ const out=inspect(x);
+ assert.equal(calls,0);
+ assert.equal(out.verified,false);
+ assert.equal(out.reason,'REGISTRY_BOUNDARY_MISMATCH');
+ assert.equal(out.authorization,'DENY');
+});
+
+test('signed expectedReceipt getter is never executed at roster registry boundary',()=>{
+ const x=setup();let calls=0;
+ Object.defineProperty(x.reconciliation.signedReceipt,'expectedReceipt',{get(){
+  calls++;throw Error('untrusted receipt getter');
+ }});
+ const out=inspect(x);
+ assert.equal(calls,0);
+ assert.equal(out.verified,false);
+ assert.equal(out.reason,'REGISTRY_BOUNDARY_MISMATCH');
+ assert.equal(out.releaseAllowed,false);
+});
+
+test('storage registryKey getter cannot be invoked during roster comparison',()=>{
+ const x=setup();let calls=0;
+ Object.defineProperty(x.reconciliation.storageAttestation.snapshot,'registryKey',{get(){
+  calls++;throw Error('untrusted registry getter');
+ }});
+ const out=inspect(x);
+ assert.equal(calls,0);
+ assert.equal(out.verified,false);
+ assert.equal(out.reason,'REGISTRY_BOUNDARY_MISMATCH');
+});
+
+test('expected receipt registryKey getter cannot bypass roster binding',()=>{
+ const x=setup();let calls=0;
+ Object.defineProperty(x.reconciliation.signedReceipt.expectedReceipt,'registryKey',{get(){
+  calls++;throw Error('untrusted receipt registry getter');
+ }});
+ const out=inspect(x);
+ assert.equal(calls,0);
+ assert.equal(out.verified,false);
+ assert.equal(out.reason,'REGISTRY_BOUNDARY_MISMATCH');
+});
+
+test('ordinary signed roster and storage receipts remain read-only inspection',()=>{
+ const out=inspect(setup());
+ assert.equal(out.verified,true,JSON.stringify(out));
+ assert.equal(out.authorization,'DENY');
+ assert.equal(out.trust,'NOT_ESTABLISHED');
+ assert.equal(out.stateChanged,false);
+ assert.equal(Object.isFrozen(out),true);
+});
