@@ -140,3 +140,44 @@ test('malformed nonce reconciliation input returns immutable fail-closed decisio
  assert.equal(out.executionAllowed,false);
  assert.equal(out.stateChanged,false);
 });
+
+
+test('noncanonical storage DER tag is rejected before substituted key import',()=>{
+ const x=fixture();
+ x.storageAttestation.storePublicJwk=jwk(attacker);
+ const der=Buffer.from(x.storageAttestation.signatureBase64Url,'base64url');
+ assert.equal(der[2],0x02);
+ der[2]=0x03;
+ x.storageAttestation.signatureBase64Url=der.toString('base64url');
+ denied(x,'INVALID_STORAGE_SIGNATURE_ENCODING');
+});
+
+test('storage ECDSA zero scalar fails canonical DER preflight',()=>{
+ const x=fixture();
+ // DER SEQUENCE of two INTEGERs, with forbidden zero r.
+ const der=Buffer.from([0x30,0x06,0x02,0x01,0x00,0x02,0x01,0x01]);
+ x.storageAttestation.signatureBase64Url=der.toString('base64url');
+ denied(x,'INVALID_STORAGE_SIGNATURE_ENCODING');
+});
+
+test('storage ECDSA nonminimal positive INTEGER is rejected',()=>{
+ const x=fixture();
+ const der=Buffer.from([0x30,0x07,0x02,0x02,0x00,0x01,0x02,0x01,0x01]);
+ x.storageAttestation.signatureBase64Url=der.toString('base64url');
+ denied(x,'INVALID_STORAGE_SIGNATURE_ENCODING');
+});
+
+test('storage signature exceeding canonical P-256 DER limit fails envelope gate',()=>{
+ const x=fixture();
+ x.storageAttestation.signatureBase64Url='A'.repeat(97);
+ denied(x,'INVALID_STORAGE_ATTESTATION');
+});
+
+test('canonical storage signature remains valid but authorization stays denied',()=>{
+ const out=inspect(fixture());
+ assert.equal(out.reconciled,true,JSON.stringify(out));
+ assert.equal(out.authorization,'DENY');
+ assert.equal(out.executionAllowed,false);
+ assert.equal(out.releaseAllowed,false);
+ assert.equal(Object.isFrozen(out.unresolvedGates),true);
+});
