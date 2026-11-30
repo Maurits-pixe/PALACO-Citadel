@@ -44,7 +44,7 @@ function verifyContinuity(raw,contexts,floor,now,externallySpent=[]){
  doc.publication!=='DENY'||doc.release_approved!==false)
  throw Error('Invalid or unauthorized witness continuity history');
  let lastHash=null,lastLedger=null,lastTime=-1;
- const seenIds=new Set(),seenEnvelope=new Set(),pins=new Set();
+ const seenIds=new Set(),seenEnvelope=new Set(),pins=new Set(),identities=new Map();
  for(let i=0;i<doc.entries.length;i++){
   const e=doc.entries[i],c=contexts[i];
   if(!EXACT(e,FIELDS)||e.schema!=='palaco.citadel.atelier.succession-witness-continuity-entry/1'||
@@ -73,6 +73,9 @@ function verifyContinuity(raw,contexts,floor,now,externallySpent=[]){
   // an existing witness identity reused in later observations.
   const witnessKey=e.witness_id+'|'+e.witness_spki_sha256;
   if(c.witnessTrust.status!=='ACTIVE')throw Error('Revoked witness in continuity history');
+  if(identities.has(e.witness_id)&&identities.get(e.witness_id)!==e.witness_spki_sha256)
+   throw Error('Witness identity key changed without a verified transition');
+  identities.set(e.witness_id,e.witness_spki_sha256);
   if(lastLedger){
    const before=lastLedger.entries,after=JSON.parse(c.ledgerBytes.toString('utf8')).entries;
    if(after.length<before.length||before.some((v,j)=>JSON.stringify(v)!==JSON.stringify(after[j])))
