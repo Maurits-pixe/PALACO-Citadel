@@ -7,7 +7,7 @@ const DOMAIN=Buffer.from('PALACO-CITADEL-NONCE-STORAGE-ATTESTATION-V1\n');
 const ROW=['schema','registryKey','nonceSha256','readerId','epoch','anchorSha256','evidenceSha256','receiptSha256','transactionSha256','storeVersion','commitState'];
 const ENVELOPE=['snapshot','storeId','storePublicJwk','expectedStoreFingerprint','signatureBase64Url'];
 const HEX=/^[0-9a-f]{64}$/;
-const deny=reason=>({schema:NONCE_COMMIT_RECONCILIATION_SCHEMA,reconciled:false,reason,
+const deny=reason=>Object.freeze({schema:NONCE_COMMIT_RECONCILIATION_SCHEMA,reconciled:false,reason,
  trust:'NOT_ESTABLISHED',authorization:'DENY',stateChanged:false,executionAllowed:false,releaseAllowed:false});
 function exact(o,fields){
  if(!o||typeof o!=='object'||Array.isArray(o)||Object.getPrototypeOf(o)!==Object.prototype)return null;
@@ -70,13 +70,13 @@ export function inspectNonceCommitReconciliation(input={}){
   const signed=Buffer.from(JSON.stringify({snapshot:row,storeId:s.storeId}));
   if(!verify('sha256',Buffer.concat([DOMAIN,signed]),key,signature))
    return deny('INVALID_STORAGE_SIGNATURE');
-  return {schema:NONCE_COMMIT_RECONCILIATION_SCHEMA,reconciled:true,
+  return Object.freeze({schema:NONCE_COMMIT_RECONCILIATION_SCHEMA,reconciled:true,
    receiptSha256:row.receiptSha256,transactionSha256:row.transactionSha256,
    observedStoreVersion:row.storeVersion,
-   unresolvedGates:['AUTHENTICATED_INDEPENDENT_STORAGE_READ',
+   unresolvedGates:Object.freeze(['AUTHENTICATED_INDEPENDENT_STORAGE_READ',
     'PROOF_OF_SIGN_AFTER_DURABLE_COMMIT','TRUSTED_KEY_CUSTODY',
-    'EXTERNALLY_PROTECTED_STORE_VERSION','FRESH_REVOCATION'],
+    'EXTERNALLY_PROTECTED_STORE_VERSION','FRESH_REVOCATION']),
    trust:'NOT_ESTABLISHED',authorization:'DENY',stateChanged:false,
-   executionAllowed:false,releaseAllowed:false};
+   executionAllowed:false,releaseAllowed:false});
  }catch{return deny('MALFORMED_UNTRUSTED_COMMIT_EVIDENCE');}
 }
