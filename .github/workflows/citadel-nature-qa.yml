@@ -292,6 +292,8 @@ jobs:
         run: node --test modules/samenleving-natuur/registry-pin-witnessed-roster-checkpoint.test.mjs
       - name: Witness-to-committed-floor binding read-only regressions
         run: node --test modules/samenleving-natuur/registry-pin-checkpoint-floor-binding.test.mjs
+      - name: Signed checkpoint floor reader identity and witness binding regressions
+        run: node --test modules/samenleving-natuur/registry-pin-signed-checkpoint-floor-reader.test.mjs
       - name: Install dependencies
         run: npm ci --ignore-scripts
       - name: Install Chromium
