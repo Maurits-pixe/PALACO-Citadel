@@ -280,3 +280,50 @@ test('valid challenge retains DENY-only result after descriptor-only reader bind
  assert.equal(out.releaseAllowed,false);
  assert.equal(Object.isFrozen(out),true);
 });
+
+
+test('invalid challenge DER does not enumerate hostile signer JWK proxy',()=>{
+ const x=challenged();let enumerations=0;
+ x.challengeAttestation.signerPublicJwk=new Proxy(jwk(attacker),{
+  ownKeys(){enumerations++;throw Error('signer JWK enumeration denied');}
+ });
+ const der=Buffer.from(x.challengeAttestation.signatureBase64Url,'base64url');
+ der[2]=0x03;
+ x.challengeAttestation.signatureBase64Url=der.toString('base64url');
+ denied(x,'INVALID_CHALLENGE_SIGNATURE_ENCODING');
+ assert.equal(enumerations,0);
+});
+
+test('oversized challenge signature is denied without inspecting signer JWK',()=>{
+ const x=challenged();let enumerations=0;
+ x.challengeAttestation.signerPublicJwk=new Proxy(jwk(attacker),{
+  ownKeys(){enumerations++;throw Error('oversize signature must fail before JWK');}
+ });
+ x.challengeAttestation.signatureBase64Url='A'.repeat(97);
+ denied(x,'INVALID_CHALLENGE');
+ assert.equal(enumerations,0);
+});
+
+test('canonical DER still rejects malformed challenge signer JWK without accessors',()=>{
+ const x=challenged();let getterCalls=0;
+ Object.defineProperty(x.challengeAttestation.signerPublicJwk,'x',{get(){
+  getterCalls++;throw Error('JWK accessor should not execute');
+ }});
+ denied(x,'INVALID_CHALLENGE');
+ assert.equal(getterCalls,0);
+});
+
+test('canonical challenge with substituted signer remains pinned after deferred JWK check',()=>{
+ const x=challenged();
+ x.challengeAttestation.signerPublicJwk=jwk(attacker);
+ denied(x,'CHALLENGE_KEY_SUBSTITUTION');
+});
+
+test('signed challenge remains DENY-only after deferred signer key inspection',()=>{
+ const out=inspect(challenged());
+ assert.equal(out.challengeMatched,true,JSON.stringify(out));
+ assert.equal(out.authorization,'DENY');
+ assert.equal(out.trust,'NOT_ESTABLISHED');
+ assert.equal(out.stateChanged,false);
+ assert.equal(Object.isFrozen(out),true);
+});
