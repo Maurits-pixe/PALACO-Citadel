@@ -160,3 +160,42 @@ test('accessor is not invoked on untrusted signed row',()=>{
   get(){reads++;throw Error('getter');}});
  denied(x,'INVALID_READER_ATTESTATION');assert.equal(reads,0);
 });
+
+
+test('signed checkpoint floor reader fixture satisfies every attestation input invariant',()=>{
+ const x=signed(),att=x.readerAttestation,claim=att.claim,row=claim.floorReadback;
+ const valid=(o,fields)=>o&&typeof o==='object'&&!Array.isArray(o)&&
+  Object.getPrototypeOf(o)===Object.prototype&&
+  Reflect.ownKeys(o).length===fields.length&&
+  fields.every(k=>Object.hasOwn(o,k)&&Object.hasOwn(Object.getOwnPropertyDescriptor(o,k),'value'));
+ const hex=y=>typeof y==='string'&&/^[0-9a-f]{64}$/.test(y);
+ const goodRole=y=>typeof y==='string'&&/^[a-z_][a-z0-9_]{2,79}$/.test(y);
+ const goodId=y=>typeof y==='string'&&/^[a-z0-9-]{3,80}$/.test(y);
+ const checks={
+  input:valid(x,['checkpointBinding','readerAttestation','expectedReaderId','expectedReaderFingerprint','expectedDatabaseRole']),
+  binding:valid(x.checkpointBinding,['witnessedCheckpoint','floorReadback','expectedFloorRevision']),
+  attestation:valid(att,['claim','readerPublicJwk','readerFingerprint','signatureBase64Url']),
+  claim:valid(claim,['schema','floorReadback','readerId','databaseRole','authMode']),
+  row:valid(row,['registryKey','checkpointSequence','rosterGeneration','rosterSha256','revision']),
+  readback:valid(x.checkpointBinding.floorReadback,['registryKey','checkpointSequence','rosterGeneration','rosterSha256','revision']),
+  jwk:valid(att.readerPublicJwk,['kty','crv','x','y']),
+  expectedReaderId:goodId(x.expectedReaderId),
+  expectedDatabaseRole:goodRole(x.expectedDatabaseRole),
+  expectedReaderFingerprint:hex(x.expectedReaderFingerprint),
+  readerFingerprint:hex(att.readerFingerprint),
+  schema:claim.schema===SCHEMA,
+  readerId:goodId(claim.readerId),
+  databaseRole:goodRole(claim.databaseRole),
+  authMode:claim.authMode==='postgres-password-login',
+  registryKey:goodId(row.registryKey),
+  checkpointSequence:Number.isSafeInteger(row.checkpointSequence)&&row.checkpointSequence>0,
+  rosterGeneration:Number.isSafeInteger(row.rosterGeneration)&&row.rosterGeneration>0,
+  revision:Number.isSafeInteger(row.revision)&&row.revision>0,
+  rosterSha256:hex(row.rosterSha256),
+  jwkType:att.readerPublicJwk.kty==='EC'&&att.readerPublicJwk.crv==='P-256',
+  jwkX:typeof att.readerPublicJwk.x==='string'&&/^[A-Za-z0-9_-]{43}$/.test(att.readerPublicJwk.x),
+  jwkY:typeof att.readerPublicJwk.y==='string'&&/^[A-Za-z0-9_-]{43}$/.test(att.readerPublicJwk.y),
+  signature:typeof att.signatureBase64Url==='string'&&/^[A-Za-z0-9_-]{11,107}$/.test(att.signatureBase64Url)
+ };
+ assert.deepEqual(Object.entries(checks).filter(([,ok])=>!ok).map(([name])=>name),[]);
+});
