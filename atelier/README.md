@@ -1876,3 +1876,34 @@ met `actual_independence_proven:false`,
 `remote_custody_proven:false`, `root_activated:false`,
 `decision:HOLD`, `publication:DENY`,
 `release_approved:false`. Geen merge, EDTR, sync of uitrol.
+
+
+### v7.28 — continuïteitscontrole van ondertekende intrekkingsgetuigen (DRAFT/HOLD/DENY)
+`github-revocation-witness-lineage.cjs` controleert een canonieke,
+alleen-lezen opvolgingsketen van originele v7.27-intrekkingsverklaringen.
+Per ketenrecord worden de SHA-256 van de originele ondertekende envelop,
+observatie-ID, getuigenidentiteit en SPKI-sleutelhash,
+intrekkingsregisterhoogte/-kop, opvolgingsgetuigenhistorie,
+intrekkingsinventarishash, observatietijd en vorige recordhash gebonden.
+Iedere originele getuigenverklaring, v7.26-controlegeschiedenis,
+onderliggende registersignatuur en v7.23-overgang worden opnieuw
+geverifieerd. De volledige ondertekende registerhistorie moet van
+snapshot tot snapshot een identiek prefix behouden; terugrol,
+vervanging of forking van een eerder registerbestand wordt geweigerd.
+
+De module blokkeert dubbele observatie-ID's en exacte dubbele
+envelopbytes, teruglopende observatietijden, stilzwijgende sleutelwissel,
+vervalste vrijgave, onderbroken recordketens en uiteenlopende
+registerkoppen. Vereist zijn twee **afzonderlijk extern beheerde**
+vertrouwensinvoeren: een niet-nul minimumvolgnummer met exacte
+recordhash voor de getuigenhistorie, en de exact verwachte nieuwste
+intrekkingsregisterhoogte en -kop. Zes nieuwe regressietests maken
+deel uit van de verplichte Atelier DRAFT-workflow.
+
+**Beperking:** een GitHub-run kan onafhankelijk extern beheer,
+actuele intrekking, werkelijk onafhankelijke ondertekenaars en
+duurzame externe bewaring niet bewijzen. Het resultaat blijft uitsluitend
+`PINNED_REVOCATION_WITNESS_LINEAGE_VERIFIED_FOR_MANUAL_REVIEW_ONLY`,
+met `root_activated:false`, `remote_custody_proven:false`,
+`decision:HOLD`, `publication:DENY`, `release_approved:false`.
+Geen merge, EDTR-uitgifte, automatische synchronisatie of uitrol.
