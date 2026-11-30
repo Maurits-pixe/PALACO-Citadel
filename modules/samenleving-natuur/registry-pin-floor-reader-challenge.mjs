@@ -95,6 +95,14 @@ export function inspectChallengeBoundFloorReader(input={}){
      !/^[A-Za-z0-9_-]{43}$/.test(jwk.x)||
      !/^[A-Za-z0-9_-]{43}$/.test(jwk.y))
    return deny('INVALID_CHALLENGE');
+  // Each 32-byte coordinate has exactly one canonical 43-character base64url
+  // encoding. Reject unused trailing-bit aliases before key import/fingerprint.
+  const xBytes=Buffer.from(jwk.x,'base64url');
+  const yBytes=Buffer.from(jwk.y,'base64url');
+  if(xBytes.length!==32||yBytes.length!==32||
+     xBytes.toString('base64url')!==jwk.x||
+     yBytes.toString('base64url')!==jwk.y)
+   return deny('INVALID_CHALLENGE');
   const key=createPublicKey({format:'jwk',key:jwk});
   if(key.asymmetricKeyType!=='ec'||key.asymmetricKeyDetails?.namedCurve!=='prime256v1'||
    createHash('sha256').update(key.export({format:'der',type:'spki'})).digest('hex')!==
