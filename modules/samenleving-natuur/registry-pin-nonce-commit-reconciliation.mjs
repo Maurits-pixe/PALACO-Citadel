@@ -7,6 +7,26 @@ const DOMAIN=Buffer.from('PALACO-CITADEL-NONCE-STORAGE-ATTESTATION-V1\n');
 const ROW=['schema','registryKey','nonceSha256','readerId','epoch','anchorSha256','evidenceSha256','receiptSha256','transactionSha256','storeVersion','commitState'];
 const ENVELOPE=['snapshot','storeId','storePublicJwk','expectedStoreFingerprint','signatureBase64Url'];
 const HEX=/^[0-9a-f]{64}$/;
+const P256_ORDER=BigInt('0xffffffff00000000ffffffffffffffffbce6faada7179e84f3b9cac2fc632551');
+// Require minimal, positive, nonzero, in-range P-256 DER INTEGERs.
+function canonicalStorageSignature(signature){
+ if(signature.length<8||signature.length>72||
+    signature[0]!==0x30||signature[1]!==signature.length-2)return false;
+ let offset=2;
+ for(let part=0;part<2;part++){
+  if(offset+2>signature.length||signature[offset]!==0x02)return false;
+  const length=signature[offset+1];offset+=2;
+  if(length<1||length>33||offset+length>signature.length)return false;
+  const first=signature[offset],second=length>1?signature[offset+1]:0;
+  if((first&0x80)||(length>1&&first===0&&!(second&0x80))||
+     (length===33&&first!==0)||(length===1&&first===0))return false;
+  let scalar=0n;
+  for(let i=0;i<length;i++)scalar=(scalar<<8n)|BigInt(signature[offset+i]);
+  if(scalar===0n||scalar>=P256_ORDER)return false;
+  offset+=length;
+ }
+ return offset===signature.length;
+}
 const deny=reason=>Object.freeze({schema:NONCE_COMMIT_RECONCILIATION_SCHEMA,reconciled:false,reason,
  trust:'NOT_ESTABLISHED',authorization:'DENY',stateChanged:false,executionAllowed:false,releaseAllowed:false});
 function exact(o,fields){
@@ -44,7 +64,7 @@ export function inspectNonceCommitReconciliation(input={}){
    !Number.isSafeInteger(row.epoch)||row.epoch<1||
    !Number.isSafeInteger(row.storeVersion)||row.storeVersion<1||
    !hex(s.expectedStoreFingerprint)||
-   typeof s.signatureBase64Url!=='string'||!/^[A-Za-z0-9_-]{11,107}$/.test(s.signatureBase64Url)||
+   typeof s.signatureBase64Url!=='string'||!/^[A-Za-z0-9_-]{11,96}$/.test(s.signatureBase64Url)||
    jwk.kty!=='EC'||jwk.crv!=='P-256'||
    typeof jwk.x!=='string'||typeof jwk.y!=='string'||
    !/^[A-Za-z0-9_-]{43}$/.test(jwk.x)||!/^[A-Za-z0-9_-]{43}$/.test(jwk.y))
@@ -59,14 +79,15 @@ export function inspectNonceCommitReconciliation(input={}){
   if(['registryKey','nonceSha256','readerId','epoch','anchorSha256',
    'evidenceSha256','receiptSha256'].some(k=>row[k]!==receipt[k]))
    return deny('SIGNED_STORAGE_RECEIPT_CONFLICT');
+  // Malformed or aliased signature transport must fail before key import.
+  const signature=Buffer.from(s.signatureBase64Url,'base64url');
+  if(signature.toString('base64url')!==s.signatureBase64Url||
+     !canonicalStorageSignature(signature))
+   return deny('INVALID_STORAGE_SIGNATURE_ENCODING');
   const key=createPublicKey({format:'jwk',key:jwk});
   const fingerprint=createHash('sha256').update(key.export({format:'der',type:'spki'})).digest('hex');
   if(key.asymmetricKeyType!=='ec'||key.asymmetricKeyDetails?.namedCurve!=='prime256v1'||
    fingerprint!==x.expectedStoreFingerprint)return deny('STORAGE_KEY_SUBSTITUTION');
-  const signature=Buffer.from(s.signatureBase64Url,'base64url');
-  if(signature.length<8||signature.length>80||
-   signature.toString('base64url')!==s.signatureBase64Url)
-   return deny('INVALID_STORAGE_SIGNATURE_ENCODING');
   const signed=Buffer.from(JSON.stringify({snapshot:row,storeId:s.storeId}));
   if(!verify('sha256',Buffer.concat([DOMAIN,signed]),key,signature))
    return deny('INVALID_STORAGE_SIGNATURE');
