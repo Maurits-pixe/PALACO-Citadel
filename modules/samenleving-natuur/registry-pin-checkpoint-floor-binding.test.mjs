@@ -220,7 +220,8 @@ if(process.env.CITADEL_EPHEMERAL_CI_ONLY==='1'){
      floorReadback:{...evidence.floorReadback},readerId,
      databaseRole:role,authMode:'postgres-password-login'};
     const signatureBase64Url=sign('sha256',Buffer.concat([
-     Buffer.from('PALACO-CITADEL-SIGNED-FLOOR-READER-V1\\n'),
+     // Domain separator is one newline byte, not a literal backslash plus n.
+     Buffer.from('PALACO-CITADEL-SIGNED-FLOOR-READER-V1\n'),
      Buffer.from(JSON.stringify(claim))]),signedReader.privateKey).toString('base64url');
     return {checkpointBinding:evidence,readerAttestation:{
      claim,readerPublicJwk:jwk(signedReader),
