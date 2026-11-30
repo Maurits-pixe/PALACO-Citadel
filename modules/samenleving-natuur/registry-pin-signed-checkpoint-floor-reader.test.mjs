@@ -199,3 +199,52 @@ test('signed checkpoint floor reader fixture satisfies every attestation input i
  };
  assert.deepEqual(Object.entries(checks).filter(([,ok])=>!ok).map(([name])=>name),[]);
 });
+
+
+test('malformed floor reader DER tag is rejected before substituted key import',()=>{
+ const x=signed();
+ x.readerAttestation.readerPublicJwk=jwk(attacker);
+ const bytes=Buffer.from(x.readerAttestation.signatureBase64Url,'base64url');
+ assert.equal(bytes[2],0x02);
+ bytes[2]=0x03;
+ x.readerAttestation.signatureBase64Url=bytes.toString('base64url');
+ denied(x,'INVALID_READER_SIGNATURE_ENCODING');
+});
+
+test('floor reader zero ECDSA r scalar is rejected',()=>{
+ const x=signed();
+ x.readerAttestation.signatureBase64Url=
+  Buffer.from([0x30,0x06,0x02,0x01,0x00,0x02,0x01,0x01]).toString('base64url');
+ denied(x,'INVALID_READER_SIGNATURE_ENCODING');
+});
+
+test('floor reader redundant DER integer leading zero is rejected',()=>{
+ const x=signed();
+ x.readerAttestation.signatureBase64Url=
+  Buffer.from([0x30,0x07,0x02,0x02,0x00,0x01,0x02,0x01,0x01]).toString('base64url');
+ denied(x,'INVALID_READER_SIGNATURE_ENCODING');
+});
+
+test('floor reader ECDSA r at P-256 group order is rejected',()=>{
+ const x=signed();
+ const n=Buffer.from('ffffffff00000000ffffffffffffffffbce6faada7179e84f3b9cac2fc632551','hex');
+ const der=Buffer.concat([Buffer.from([0x30,0x26,0x02,0x21,0x00]),n,
+  Buffer.from([0x02,0x01,0x01])]);
+ assert.equal(der[1],der.length-2);
+ x.readerAttestation.signatureBase64Url=der.toString('base64url');
+ denied(x,'INVALID_READER_SIGNATURE_ENCODING');
+});
+
+test('oversized signed floor reader signature fails input envelope',()=>{
+ const x=signed();
+ x.readerAttestation.signatureBase64Url='A'.repeat(97);
+ denied(x,'INVALID_READER_ATTESTATION');
+});
+
+test('authentic floor reader signature remains DENY-only after DER preflight',()=>{
+ const out=inspect(signed());
+ assert.equal(out.readerEvidenceValid,true,JSON.stringify(out));
+ assert.equal(out.authorization,'DENY');
+ assert.equal(out.releaseAllowed,false);
+ assert.equal(Object.isFrozen(out.unresolvedGates),true);
+});
