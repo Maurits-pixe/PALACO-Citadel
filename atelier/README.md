@@ -1972,3 +1972,35 @@ Bij succes blijven `root_activated:false`,
 `remote_custody_proven:false`, `decision:HOLD`,
 `publication:DENY`, `release_approved:false`.
 Geen merge, EDTR, rootactivatie, automatische sync of uitrol.
+
+
+### v7.31 — Checkpoint Continuity Attestation (DRAFT/HOLD/DENY)
+`github-checkpoint-continuity-attestation.cjs` herverifieert eerst
+de volledige v7.30-historie, inclusief alle oorspronkelijke
+v7.29-getuigenhandtekeningen, v7.28-intrekkingsverklaringen en
+onderliggende register- en overgangsbewijzen. Een nieuwe,
+afzonderlijk extern gepinde actieve Ed25519-attestor ondertekent
+domeingescheiden de SHA-256 van de **exacte originele v7.30-bytes**,
+de actuele recordhoogte en recordkop, de buiten het bestand vastgelegde
+minimumhoogte plus hash, de laatste lineage- en registerkoppen
+en het aantal checkpointobservaties.
+
+De attestor moet een unieke sleutel en een andere opgegeven
+operatorrol hebben dan alle eerdere checkpointgetuigen,
+intrekkingsgetuigen, registerroots en archiefbeheer.
+Het contract weigert hergebruikte attestation-ID's, afgekapte of
+afwijkende externe bewijsankers, ongeldige handtekeningen,
+sleutelverwisseling, verlopen of toekomstgedateerde bewijzen,
+niet-canonieke bytes en fictieve vrijgave. Zes regressies zijn
+opgenomen in de verplichte Atelier DRAFT-validatie.
+
+**Externe vertrouwensgrens:** deze verifier ontvangt sleutelstatus,
+betrouwbare tijd, gebruikte attestation-ID's en minimumankers als
+externe invoer. De werkelijke organisatorische onafhankelijkheid,
+duurzame externe opslag, actualiteit van intrekkingen en
+publicatie van de ankers worden niet door de code bewezen.
+Bij succes blijven `root_activated:false`,
+`externally_independent_attester_proven:false`,
+`remote_custody_proven:false`, `decision:HOLD`,
+`publication:DENY` en `release_approved:false`.
+Geen merge, EDTR, automatische synchronisatie of publieke uitrol.
