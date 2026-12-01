@@ -314,6 +314,8 @@ jobs:
         run: node --test modules/samenleving-natuur/registry-pin-floor-reader-challenge.test.mjs
       - name: Verified challenge nonce consumption fail-closed unit tests
         run: node --test modules/samenleving-natuur/registry-pin-verified-nonce-consumption.test.mjs
+      - name: Signature-first challenge issuance and writer denial regressions
+        run: node --test modules/samenleving-natuur/registry-pin-verified-issuance-gate.test.mjs
       - name: Install dependencies
         run: npm ci --ignore-scripts
       - name: Install Chromium
