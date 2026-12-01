@@ -58,11 +58,16 @@ export function inspectNonceCommitReconciliation(input={}){
   const s=exact(x.storageAttestation,ENVELOPE);
   const row=s&&exact(s.snapshot,ROW);
   if(!receiptInput||!receiptEnvelope||!s||!row)return deny('INVALID_EVIDENCE');
-  const verified=inspectSignedNonceRecoveryReceipt(receiptInput);
-  if(!verified.receiptValid)return deny('SIGNED_RECEIPT_'+verified.reason);
+  // Take one exact, plain-data snapshot of the receipt before verification.
+  // The verifier and the storage reconciliation MUST consume identical fields,
+  // even when caller-owned evidence is a stateful Proxy.
   const receipt=exact(receiptEnvelope.receipt,['schema','registryKey','nonceSha256','readerId',
    'epoch','anchorSha256','evidenceSha256','receiptSha256']);
   if(!receipt||receipt.schema!==SIGNED_NONCE_RECEIPT_SCHEMA)return deny('INVALID_RECEIPT');
+  const verified=inspectSignedNonceRecoveryReceipt({
+   ...receiptInput,envelope:{...receiptEnvelope,receipt}
+  });
+  if(!verified.receiptValid)return deny('SIGNED_RECEIPT_'+verified.reason);
   if(row.schema!==NONCE_STORAGE_ATTESTATION_SCHEMA||
    !id(row.registryKey)||!id(row.readerId)||!id(s.storeId)||
    ![row.nonceSha256,row.anchorSha256,row.evidenceSha256,row.receiptSha256,
