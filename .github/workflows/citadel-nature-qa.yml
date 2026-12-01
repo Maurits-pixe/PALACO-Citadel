@@ -348,6 +348,8 @@ jobs:
         run: node --test modules/samenleving-natuur/registry-pin-verified-attestation-floor-advance.test.mjs
       - name: Verify P-256 attestation before CAS MAC issuer and writer
         run: node --test modules/samenleving-natuur/registry-pin-verified-attestation-cas-proof-issuance.test.mjs
+      - name: Issuer-side P-256 re-verification before CAS proof mint and TOCTOU regressions
+        run: node --test modules/samenleving-natuur/registry-pin-issuer-reverified-cas-proof.test.mjs
       - name: Install dependencies
         run: npm ci --ignore-scripts
       - name: Install Chromium
