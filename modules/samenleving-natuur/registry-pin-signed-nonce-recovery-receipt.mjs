@@ -4,6 +4,9 @@ export const SIGNED_NONCE_RECEIPT_SCHEMA='palaco-citadel-signed-nonce-recovery-r
 const DOMAIN=Buffer.from('PALACO-CITADEL-SIGNED-NONCE-RECOVERY-RECEIPT-V1\n');
 const HEX=/^[0-9a-f]{64}$/;
 const P256_ORDER=BigInt('0xffffffff00000000ffffffffffffffffbce6faada7179e84f3b9cac2fc632551');
+const P256_FIELD=BigInt('0xffffffff00000001000000000000000000000000ffffffffffffffffffffffff');
+const P256_B=BigInt('0x5ac635d8aa3a93e7b3ebbd55769886bc651d06b0cc53b0f63bce3c3e27d2604b');
+const modField=value=>((value%P256_FIELD)+P256_FIELD)%P256_FIELD;
 // Require exact DER SEQUENCE containing two minimally encoded positive P-256 scalars.
 function canonicalReceiptSignature(bytes){
  if(bytes.length<8||bytes.length>72||bytes[0]!==0x30||
@@ -88,6 +91,14 @@ export function inspectSignedNonceRecoveryReceipt(input={}){
   if(xBytes.length!==32||yBytes.length!==32||
      xBytes.toString('base64url')!==key.x||
      yBytes.toString('base64url')!==key.y)
+   return deny('INVALID_RECEIPT_EVIDENCE');
+  // Canonical encoding is insufficient: reject off-curve or out-of-field
+  // public signer points before importing the untrusted JWK.
+  const pointX=BigInt('0x'+xBytes.toString('hex'));
+  const pointY=BigInt('0x'+yBytes.toString('hex'));
+  if(pointX>=P256_FIELD||pointY>=P256_FIELD||
+     modField(pointY*pointY)!==
+       modField(pointX*pointX*pointX-3n*pointX+P256_B))
    return deny('INVALID_RECEIPT_EVIDENCE');
   const publicKey=createPublicKey({format:'jwk',key});
   if(publicKey.asymmetricKeyType!=='ec'||
