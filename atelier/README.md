@@ -2290,3 +2290,38 @@ onbewezen. Een geslaagde uitkomst houdt
 `remote_custody_proven:false`, `decision:HOLD`,
 `publication:DENY`, `release_approved:false`.
 Geen merge, EDTR-uitgifte, rootactivatie of publieke uitrol.
+
+
+### v7.40 — Checkpoint Succession Witness (DRAFT/HOLD/DENY)
+`github-transition-checkpoint-succession-witness.cjs` voert
+read-only verificatie uit van de volledige canonieke v7.39-
+checkpoint-opvolgingshistorie, alle originele v7.38-Ed25519-
+checkpointenveloppen, eerdere getuigenverklaringen en
+driedubbel ondertekende root-overgangsbewijzen met hun
+registerhandtekeningen. Een afzonderlijk extern gepinde
+actieve Ed25519-getuige ondertekent domeingescheiden de
+SHA-256 van de **exacte originele opvolgingsbytes**, de
+eindhoogte en eindhash, het historische minimumanker, de
+actuele continuïteits- en overgangsledgerhoogten en -koppen,
+de nieuwste kandidaatroot-SPKI en het aantal checkpoints.
+
+De sleutel en de opgegeven operatororganisatie van de nieuwe
+getuige moeten verschillen van **alle** eerdere checkpoint-,
+continuïteits-, transitie-, register- en rootondertekenaars
+en het archiefbeheer. Een buiten het bewijs beheerde lijst
+van gebruikte observatie-ID's is vereist voor duurzame
+replaycontrole. Verlopen of toekomstige verklaringen,
+afwijkende historische en laatste koppen, niet-canonieke
+enveloppen, vervalste handtekeningen en GO-claims worden
+geweigerd. Zes regressies zijn verplicht in Atelier DRAFT CI.
+
+Extern blijven onbewezen: feitelijke onafhankelijkheid van
+de sleutelbeheerder, actuele intrekkingsstatus, betrouwbare
+tijd, beschermde publicatie van minimumankers en off-site
+bewijscustody. Bij succes blijven
+`successor_root_activated:false`,
+`transition_authorized:false`,
+`actual_independence_proven:false`,
+`remote_custody_proven:false`, `decision:HOLD`,
+`publication:DENY`, `release_approved:false`.
+Geen merge, EDTR-uitgifte, rootactivatie of publieke uitrol.
