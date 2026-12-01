@@ -50,8 +50,7 @@ export function inspectNonceCommitReconciliation(input={}){
   const receiptInput=exact(x.signedReceipt,['envelope','expectedReceipt','expectedSignerId','expectedSignerFingerprint']);
   const s=exact(x.storageAttestation,ENVELOPE);
   const row=s&&exact(s.snapshot,ROW);
-  const jwk=s&&exact(s.storePublicJwk,['kty','crv','x','y']);
-  if(!receiptInput||!s||!row||!jwk)return deny('INVALID_EVIDENCE');
+  if(!receiptInput||!s||!row)return deny('INVALID_EVIDENCE');
   const verified=inspectSignedNonceRecoveryReceipt(receiptInput);
   if(!verified.receiptValid)return deny('SIGNED_RECEIPT_'+verified.reason);
   const receipt=exact(receiptInput.envelope.receipt,['schema','registryKey','nonceSha256','readerId',
@@ -64,10 +63,7 @@ export function inspectNonceCommitReconciliation(input={}){
    !Number.isSafeInteger(row.epoch)||row.epoch<1||
    !Number.isSafeInteger(row.storeVersion)||row.storeVersion<1||
    !hex(s.expectedStoreFingerprint)||
-   typeof s.signatureBase64Url!=='string'||!/^[A-Za-z0-9_-]{11,96}$/.test(s.signatureBase64Url)||
-   jwk.kty!=='EC'||jwk.crv!=='P-256'||
-   typeof jwk.x!=='string'||typeof jwk.y!=='string'||
-   !/^[A-Za-z0-9_-]{43}$/.test(jwk.x)||!/^[A-Za-z0-9_-]{43}$/.test(jwk.y))
+   typeof s.signatureBase64Url!=='string'||!/^[A-Za-z0-9_-]{11,96}$/.test(s.signatureBase64Url))
    return deny('INVALID_STORAGE_ATTESTATION');
   if(s.storeId!==x.expectedStoreId||s.expectedStoreFingerprint!==x.expectedStoreFingerprint)
    return deny('STORAGE_PIN_MISMATCH');
@@ -84,6 +80,19 @@ export function inspectNonceCommitReconciliation(input={}){
   if(signature.toString('base64url')!==s.signatureBase64Url||
      !canonicalStorageSignature(signature))
    return deny('INVALID_STORAGE_SIGNATURE_ENCODING');
+  // Never enumerate a caller-owned storage signer JWK before checking signature transport.
+  const jwk=exact(s.storePublicJwk,['kty','crv','x','y']);
+  if(!jwk||jwk.kty!=='EC'||jwk.crv!=='P-256'||
+     typeof jwk.x!=='string'||typeof jwk.y!=='string'||
+     !/^[A-Za-z0-9_-]{43}$/.test(jwk.x)||
+     !/^[A-Za-z0-9_-]{43}$/.test(jwk.y))
+   return deny('INVALID_STORAGE_ATTESTATION');
+  const xBytes=Buffer.from(jwk.x,'base64url');
+  const yBytes=Buffer.from(jwk.y,'base64url');
+  if(xBytes.length!==32||yBytes.length!==32||
+     xBytes.toString('base64url')!==jwk.x||
+     yBytes.toString('base64url')!==jwk.y)
+   return deny('INVALID_STORAGE_ATTESTATION');
   const key=createPublicKey({format:'jwk',key:jwk});
   const fingerprint=createHash('sha256').update(key.export({format:'der',type:'spki'})).digest('hex');
   if(key.asymmetricKeyType!=='ec'||key.asymmetricKeyDetails?.namedCurve!=='prime256v1'||
