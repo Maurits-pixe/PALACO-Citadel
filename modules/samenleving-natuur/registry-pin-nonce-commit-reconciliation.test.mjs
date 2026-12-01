@@ -390,3 +390,64 @@ test('single signed receipt snapshot preserves immutable DENY-only result',()=>{
  assert.equal(Object.isFrozen(result),true);
  assert.equal(Object.isFrozen(result.unresolvedGates),true);
 });
+
+
+test('nonce reconciliation snapshots expected receipt fields once',()=>{
+ const x=fixture();const expected=x.signedReceipt.expectedReceipt;
+ const reads=new Map();
+ x.signedReceipt.expectedReceipt=new Proxy(expected,{
+  getOwnPropertyDescriptor(target,property){
+   reads.set(property,(reads.get(property)||0)+1);
+   return Reflect.getOwnPropertyDescriptor(target,property);
+  }
+ });
+ const out=inspect(x);
+ assert.equal(out.reconciled,true,JSON.stringify(out));
+ for(const field of Object.keys(expected))
+  assert.equal(reads.get(field),1,'expected receipt field reread: '+field);
+ assert.equal(out.authorization,'DENY');
+});
+
+test('nonce reconciliation denies changing expected receipt descriptor on first read',()=>{
+ const x=fixture();const expected=x.signedReceipt.expectedReceipt;
+ let nonceReads=0;
+ x.signedReceipt.expectedReceipt=new Proxy(expected,{
+  getOwnPropertyDescriptor(target,property){
+   const descriptor=Reflect.getOwnPropertyDescriptor(target,property);
+   if(property==='nonceSha256'){
+    nonceReads++;
+    return {...descriptor,value:nonceReads===1?'e'.repeat(64):descriptor.value};
+   }
+   return descriptor;
+  }
+ });
+ denied(x,'SIGNED_RECEIPT_RECEIPT_EXPECTATION_MISMATCH');
+ assert.equal(nonceReads,1);
+});
+
+test('nonce reconciliation never invokes expected nonce getter',()=>{
+ const x=fixture();let calls=0;
+ Object.defineProperty(x.signedReceipt.expectedReceipt,'nonceSha256',{get(){
+  calls++;throw Error('untrusted expectation getter');
+ }});
+ denied(x,'SIGNED_RECEIPT_INVALID_RECEIPT_EVIDENCE');
+ assert.equal(calls,0);
+});
+
+test('nonce reconciliation rejects inherited expected receipt fields',()=>{
+ const x=fixture();const expected=x.signedReceipt.expectedReceipt;
+ const nonceSha256=expected.nonceSha256;
+ delete expected.nonceSha256;
+ Object.setPrototypeOf(expected,{nonceSha256});
+ denied(x,'SIGNED_RECEIPT_INVALID_RECEIPT_EVIDENCE');
+});
+
+test('valid expected receipt snapshot preserves immutable DENY-only result',()=>{
+ const out=inspect(fixture());
+ assert.equal(out.reconciled,true,JSON.stringify(out));
+ assert.equal(out.authorization,'DENY');
+ assert.equal(out.trust,'NOT_ESTABLISHED');
+ assert.equal(out.releaseAllowed,false);
+ assert.equal(Object.isFrozen(out),true);
+ assert.equal(Object.isFrozen(out.unresolvedGates),true);
+});
