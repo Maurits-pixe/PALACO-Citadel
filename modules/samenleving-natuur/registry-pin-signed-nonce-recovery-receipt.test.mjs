@@ -89,3 +89,91 @@ test('getter injection is not invoked',()=>{
  Object.defineProperty(x.envelope.receipt,'nonceSha256',{get(){calls++;throw Error('getter');}});
  denied(x,'INVALID_RECEIPT_EVIDENCE');assert.equal(calls,0);
 });
+
+
+test('nonce receipt malformed DER rejected before hostile signer JWK enumeration',()=>{
+ const x=fixture();let calls=0;
+ x.envelope.signerPublicJwk=new Proxy(jwk(attacker),{
+  ownKeys(){calls++;throw Error('hostile JWK proxy');}
+ });
+ const der=Buffer.from(x.envelope.signatureBase64Url,'base64url');
+ assert.equal(der[2],0x02);
+ der[2]=0x03;
+ x.envelope.signatureBase64Url=der.toString('base64url');
+ denied(x,'INVALID_SIGNATURE_ENCODING');
+ assert.equal(calls,0);
+});
+
+test('nonce receipt zero ECDSA scalar rejected by canonical DER',()=>{
+ const x=fixture();
+ x.envelope.signatureBase64Url=
+  Buffer.from([0x30,0x06,0x02,0x01,0x00,0x02,0x01,0x01]).toString('base64url');
+ denied(x,'INVALID_SIGNATURE_ENCODING');
+});
+
+test('nonce receipt nonminimal integer rejected by canonical DER',()=>{
+ const x=fixture();
+ x.envelope.signatureBase64Url=
+  Buffer.from([0x30,0x07,0x02,0x02,0x00,0x01,0x02,0x01,0x01]).toString('base64url');
+ denied(x,'INVALID_SIGNATURE_ENCODING');
+});
+
+test('oversized nonce receipt signature fails without enumerating hostile JWK',()=>{
+ const x=fixture();let calls=0;
+ x.envelope.signerPublicJwk=new Proxy(jwk(attacker),{
+  ownKeys(){calls++;throw Error('oversize signature must short circuit');}
+ });
+ x.envelope.signatureBase64Url='A'.repeat(97);
+ denied(x,'INVALID_RECEIPT_EVIDENCE');
+ assert.equal(calls,0);
+});
+
+test('nonce receipt rejects JWK accessor without invoking it',()=>{
+ const x=fixture();let calls=0;
+ Object.defineProperty(x.envelope.signerPublicJwk,'x',{get(){
+  calls++;throw Error('JWK accessor should not execute');
+ }});
+ denied(x,'INVALID_RECEIPT_EVIDENCE');
+ assert.equal(calls,0);
+});
+
+function noncanonicalNonceJwkCoordinate(coordinate){
+ const alphabet='ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789-_';
+ const last=alphabet.indexOf(coordinate.at(-1));
+ assert.equal(coordinate.length,43);
+ assert.ok(last>=0&&last%4===0);
+ const alias=coordinate.slice(0,-1)+alphabet[last+1];
+ assert.deepEqual(Buffer.from(alias,'base64url'),Buffer.from(coordinate,'base64url'));
+ return alias;
+}
+
+test('nonce receipt rejects trailing-bit JWK coordinate aliases',()=>{
+ for(const coordinate of ['x','y']){
+  const x=fixture();
+  x.envelope.signerPublicJwk[coordinate]=noncanonicalNonceJwkCoordinate(
+   x.envelope.signerPublicJwk[coordinate]);
+  denied(x,'INVALID_RECEIPT_EVIDENCE');
+ }
+});
+
+test('valid nonce receipt remains immutable DENY-only evidence',()=>{
+ const out=inspect(fixture());
+ assert.equal(out.receiptValid,true,JSON.stringify(out));
+ assert.equal(Object.isFrozen(out),true);
+ assert.equal(Object.isFrozen(out.unresolvedGates),true);
+ assert.throws(()=>{out.authorization='ALLOW';},TypeError);
+ assert.throws(()=>{out.executionAllowed=true;},TypeError);
+ assert.throws(()=>{out.unresolvedGates.push('AUTHORIZED');},TypeError);
+ assert.equal(out.authorization,'DENY');
+ assert.equal(out.releaseAllowed,false);
+});
+
+test('invalid nonce receipt evidence returns immutable denial',()=>{
+ const x=fixture();
+ x.expectedSignerId='untrusted-signer';
+ const out=inspect(x);
+ assert.equal(out.receiptValid,false);
+ assert.equal(Object.isFrozen(out),true);
+ assert.throws(()=>{out.authorization='ALLOW';},TypeError);
+ assert.equal(out.authorization,'DENY');
+});
