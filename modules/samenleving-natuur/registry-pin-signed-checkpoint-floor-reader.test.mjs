@@ -316,3 +316,44 @@ test('canonical floor reader coordinates remain verifiable but DENY-only',()=>{
  assert.equal(out.releaseAllowed,false);
  assert.equal(Object.isFrozen(out),true);
 });
+
+
+test('floor reader off-curve zero point is rejected before JWK import',()=>{
+ const x=signed();
+ x.readerAttestation.readerPublicJwk.x=Buffer.alloc(32).toString('base64url');
+ x.readerAttestation.readerPublicJwk.y=Buffer.alloc(32).toString('base64url');
+ denied(x,'INVALID_READER_ATTESTATION');
+});
+
+test('floor reader P-256 x coordinate equal to field prime is rejected',()=>{
+ const x=signed();
+ const prime=Buffer.from('ffffffff00000001000000000000000000000000ffffffffffffffffffffffff','hex');
+ assert.equal(prime.length,32);
+ x.readerAttestation.readerPublicJwk.x=prime.toString('base64url');
+ denied(x,'INVALID_READER_ATTESTATION');
+});
+
+test('floor reader P-256 y coordinate equal to field prime is rejected',()=>{
+ const x=signed();
+ const prime=Buffer.from('ffffffff00000001000000000000000000000000ffffffffffffffffffffffff','hex');
+ x.readerAttestation.readerPublicJwk.y=prime.toString('base64url');
+ denied(x,'INVALID_READER_ATTESTATION');
+});
+
+test('floor reader off-curve near-zero point is rejected',()=>{
+ const x=signed();
+ const y=Buffer.alloc(32);y[31]=1;
+ x.readerAttestation.readerPublicJwk.x=Buffer.alloc(32).toString('base64url');
+ x.readerAttestation.readerPublicJwk.y=y.toString('base64url');
+ denied(x,'INVALID_READER_ATTESTATION');
+});
+
+test('authentic signed floor reader point remains valid with DENY authorization',()=>{
+ const out=inspect(signed());
+ assert.equal(out.readerEvidenceValid,true,JSON.stringify(out));
+ assert.equal(out.authorization,'DENY');
+ assert.equal(out.trust,'NOT_ESTABLISHED');
+ assert.equal(out.executionAllowed,false);
+ assert.equal(out.releaseAllowed,false);
+ assert.equal(Object.isFrozen(out.unresolvedGates),true);
+});
