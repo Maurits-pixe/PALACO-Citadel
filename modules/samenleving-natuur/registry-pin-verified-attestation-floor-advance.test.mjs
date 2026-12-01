@@ -235,3 +235,67 @@ test('CAS rejects replay after one successful update',()=>{
  assert.equal(inspect(x,cas).floorAdvanced,true);
  denied(x,cas,'STALE_CONCURRENT_PREDECESSOR');
 });
+
+if(process.env.CITADEL_EPHEMERAL_CI_ONLY==='1'){
+ test('isolated PostgreSQL floor CAS is invoked only for verified P-256 attestation',()=>{
+  assert.equal(process.env.PGHOST,'127.0.0.1');
+  assert.equal(process.env.PGPORT,'5432');
+  assert.equal(process.env.PGDATABASE,'postgres');
+  assert.equal(process.env.PGUSER,'postgres');
+  const schema='citadel_verified_attest_floor_ci';
+  function sql(statement){
+   const r=spawnSync('psql',['-X','-qAt','-v','ON_ERROR_STOP=1'],
+    {input:statement,encoding:'utf8',timeout:15000});
+   assert.equal(r.status,0,r.stderr);return r.stdout.trim();
+  }
+  const input=advancing();
+  try{
+   sql('CREATE SCHEMA '+schema+'; CREATE TABLE '+schema+'.floor ('+
+    'registry_key text NOT NULL,attestor_fingerprint char(64) NOT NULL,'+
+    'sequence bigint NOT NULL,attestation_sha256 char(64) NOT NULL,'+
+    'revision bigint NOT NULL,PRIMARY KEY(registry_key,attestor_fingerprint));'+
+    'INSERT INTO '+schema+".floor VALUES ('citadel-draft','"+fp(attestKey)+"',18,'"+
+    'b'.repeat(64)+"',3);");
+   sql('CREATE FUNCTION '+schema+'.advance('+
+    'p_registry text,p_attestor text,p_prior_seq bigint,p_prior_hash text,'+
+    'p_expected_rev bigint,p_next_seq bigint,p_next_hash text) '+
+    'RETURNS text LANGUAGE plpgsql SET search_path=pg_catalog,pg_temp AS $fn$ '+
+    'DECLARE old_row '+schema+'.floor%ROWTYPE; BEGIN '+
+    'SELECT * INTO old_row FROM '+schema+'.floor WHERE registry_key=p_registry '+
+    'AND attestor_fingerprint=p_attestor FOR UPDATE; '+
+    "IF NOT FOUND THEN RETURN 'DENY_UNPINNED_ATTESTOR'; END IF; "+
+    'IF old_row.sequence<>p_prior_seq OR old_row.attestation_sha256<>p_prior_hash '+
+    "OR old_row.revision<>p_expected_rev THEN RETURN 'DENY_STALE_PREDECESSOR'; END IF; "+
+    'IF p_next_seq<>p_prior_seq+1 THEN RETURN '+
+    "'DENY_SEQUENCE_GAP'; END IF; "+
+    'UPDATE '+schema+'.floor SET sequence=p_next_seq,attestation_sha256=p_next_hash,'+
+    'revision=revision+1 WHERE registry_key=p_registry AND '+
+    "attestor_fingerprint=p_attestor; RETURN 'ADVANCED_EVIDENCE_ONLY'; END $fn$;");
+   let dbCalls=0;
+   const cas=q=>{
+    dbCalls++;
+    for(const v of [q.attestorFingerprint,q.priorAttestationSha256,q.nextAttestationSha256])
+     assert.match(v,/^[0-9a-f]{64}$/);
+    assert.match(q.registryKey,/^[a-z0-9-]{3,80}$/);
+    const result=sql('SELECT '+schema+".advance('"+q.registryKey+"','"+
+     q.attestorFingerprint+"',"+q.priorSequence+",'"+q.priorAttestationSha256+
+     "',"+q.expectedFloorRevision+','+q.nextSequence+",'"+
+     q.nextAttestationSha256+"');");
+    return result;
+   };
+   const forged=advancing();
+   forged.signedAttestation.attestation.signatureBase64Url=
+    sign('sha256',Buffer.from('forged'),attacker.privateKey).toString('base64url');
+   denied(forged,cas,'ATTESTATION_INVALID_ATTESTATION_SIGNATURE');
+   assert.equal(dbCalls,0,'forged evidence touched PostgreSQL');
+   const result=inspect(input,cas);
+   assert.equal(result.floorAdvanced,true,JSON.stringify(result));
+   assert.equal(dbCalls,1);
+   denied(input,cas,'STALE_CONCURRENT_PREDECESSOR');
+   assert.equal(dbCalls,2);
+   const persisted=sql('BEGIN READ ONLY; SELECT sequence||\\'|\\'||revision||\\'|\\''+
+    '||attestation_sha256 FROM '+schema+'.floor; COMMIT;');
+   assert.equal(persisted,'19|4|'+result.attestationSha256);
+  }finally{sql('DROP SCHEMA IF EXISTS '+schema+' CASCADE;');}
+ });
+}
