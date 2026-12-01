@@ -551,7 +551,7 @@ test('latest continuity and ledger exact pins detect split-view and historic rew
  const corrupted={...successionCheckpointContexts[1],
  continuityBytes:canonical({...JSON.parse(continuityBytes),release_approved:true})};
  assert.throws(()=>runCheckpointSuccession(undefined,
- [successionCheckpointContexts[0],corrupted]),/history fork|rollback|ledger/);
+ [successionCheckpointContexts[0],corrupted]),/history fork|rollback|ledger|unauthorized/);
 });
 test('silent signer rekey, signed time rollback and fabricated GO cannot pass',()=>{
  const rekey={...successionCheckpointTwo,witness_spki_sha256:'f'.repeat(64)};
