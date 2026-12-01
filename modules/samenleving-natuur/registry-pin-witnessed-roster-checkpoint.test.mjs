@@ -196,3 +196,45 @@ test('witness decisions and unresolved gate list are immutable DENY-only',()=>{
  assert.throws(()=>{deniedResult.authorization='ALLOW';},TypeError);
  assert.equal(deniedResult.releaseAllowed,false);
 });
+
+
+test('witness P-256 zero point is rejected before JWK import',()=>{
+ const x=witnessed();
+ x.checkpointEnvelope.witnessPublicJwk.x=Buffer.alloc(32).toString('base64url');
+ x.checkpointEnvelope.witnessPublicJwk.y=Buffer.alloc(32).toString('base64url');
+ denied(x,'INVALID_CHECKPOINT');
+});
+
+test('witness P-256 x coordinate equal to field prime is rejected',()=>{
+ const x=witnessed();
+ const prime=Buffer.from('ffffffff00000001000000000000000000000000ffffffffffffffffffffffff','hex');
+ assert.equal(prime.length,32);
+ x.checkpointEnvelope.witnessPublicJwk.x=prime.toString('base64url');
+ denied(x,'INVALID_CHECKPOINT');
+});
+
+test('witness P-256 y coordinate equal to field prime is rejected',()=>{
+ const x=witnessed();
+ const prime=Buffer.from('ffffffff00000001000000000000000000000000ffffffffffffffffffffffff','hex');
+ x.checkpointEnvelope.witnessPublicJwk.y=prime.toString('base64url');
+ denied(x,'INVALID_CHECKPOINT');
+});
+
+test('witness P-256 off-curve near-zero point is rejected',()=>{
+ const x=witnessed();
+ const y=Buffer.alloc(32);y[31]=1;
+ x.checkpointEnvelope.witnessPublicJwk.x=Buffer.alloc(32).toString('base64url');
+ x.checkpointEnvelope.witnessPublicJwk.y=y.toString('base64url');
+ denied(x,'INVALID_CHECKPOINT');
+});
+
+test('valid witnessed roster P-256 point remains immutable DENY-only',()=>{
+ const out=inspect(witnessed());
+ assert.equal(out.checkpointVerified,true,JSON.stringify(out));
+ assert.equal(out.authorization,'DENY');
+ assert.equal(out.trust,'NOT_ESTABLISHED');
+ assert.equal(out.executionAllowed,false);
+ assert.equal(out.releaseAllowed,false);
+ assert.equal(Object.isFrozen(out),true);
+ assert.equal(Object.isFrozen(out.unresolvedGates),true);
+});
