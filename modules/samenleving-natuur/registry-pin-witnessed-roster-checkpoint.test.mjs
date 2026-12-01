@@ -238,3 +238,66 @@ test('valid witnessed roster P-256 point remains immutable DENY-only',()=>{
  assert.equal(Object.isFrozen(out),true);
  assert.equal(Object.isFrozen(out.unresolvedGates),true);
 });
+
+
+test('witness never invokes nested roster registry pin getter',()=>{
+ const x=witnessed();let calls=0;
+ Object.defineProperty(x.rosterBoundCommit.roster,'expectedRegistryKey',{get(){
+  calls++;throw Error('hostile registry pin getter');
+ }});
+ denied(x,'INVALID_ROSTER_BOUND_INPUT');
+ assert.equal(calls,0);
+});
+
+test('witness never invokes nested reconciliation storage pin getter',()=>{
+ const x=witnessed();let calls=0;
+ Object.defineProperty(x.rosterBoundCommit.reconciliation,'expectedStoreFingerprint',{get(){
+  calls++;throw Error('hostile storage key pin getter');
+ }});
+ denied(x,'INVALID_ROSTER_BOUND_INPUT');
+ assert.equal(calls,0);
+});
+
+test('witness rejects inherited roster registry key without reading it',()=>{
+ const x=witnessed();const roster=x.rosterBoundCommit.roster;
+ const expectedRegistryKey=roster.expectedRegistryKey;
+ delete roster.expectedRegistryKey;
+ Object.setPrototypeOf(roster,{expectedRegistryKey});
+ denied(x,'INVALID_ROSTER_BOUND_INPUT');
+});
+
+test('witness snapshots roster pin exactly once across verification',()=>{
+ const x=witnessed(),original=x.rosterBoundCommit.roster;
+ const reads=new Map();
+ x.rosterBoundCommit.roster=new Proxy(original,{
+  getOwnPropertyDescriptor(target,property){
+   reads.set(property,(reads.get(property)||0)+1);
+   return Reflect.getOwnPropertyDescriptor(target,property);
+  }
+ });
+ const out=inspect(x);
+ assert.equal(out.checkpointVerified,true,JSON.stringify(out));
+ for(const field of Object.keys(original))
+  assert.equal(reads.get(field),1,'roster pin reread: '+field);
+ assert.equal(out.authorization,'DENY');
+});
+
+test('changing roster pin Proxy cannot alter verified checkpoint',()=>{
+ const x=witnessed(),original=x.rosterBoundCommit.roster;
+ let reads=0;
+ x.rosterBoundCommit.roster=new Proxy(original,{
+  getOwnPropertyDescriptor(target,property){
+   const descriptor=Reflect.getOwnPropertyDescriptor(target,property);
+   if(property==='expectedRegistryKey'){
+    reads++;
+    return {...descriptor,value:reads===1?'other-registry':descriptor.value};
+   }
+   return descriptor;
+  }
+ });
+ const out=inspect(x);
+ assert.equal(out.checkpointVerified,false,JSON.stringify(out));
+ assert.equal(out.authorization,'DENY');
+ assert.equal(out.releaseAllowed,false);
+ assert.equal(reads,1);
+});
