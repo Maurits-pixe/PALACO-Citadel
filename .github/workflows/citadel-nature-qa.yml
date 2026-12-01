@@ -167,6 +167,10 @@ jobs:
         env:
           CITADEL_EPHEMERAL_CI_ONLY: '1'
         run: node --test modules/samenleving-natuur/registry-pin-signed-nonce-commit-attestation.test.mjs
+      - name: Monotonic nonce commit attestation floor and fork-denial QA
+        env:
+          CITADEL_EPHEMERAL_CI_ONLY: '1'
+        run: bash modules/samenleving-natuur/registry-pin-attestation-monotonic-floor-ci.sh
       - name: Ephemeral issuer rotation atomicity and stale replay QA
         env:
           CITADEL_EPHEMERAL_CI_ONLY: '1'
