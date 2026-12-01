@@ -2149,3 +2149,36 @@ intrekkingsinformatie en off-site archivering. Bij succes:
 `remote_custody_proven:false`, `decision:HOLD`,
 `publication:DENY`, `release_approved:false`.
 Geen merge, EDTR-uitgifte, rootactivatie of publieke uitrol.
+
+
+### v7.36 — Attester Transition Ledger Witness (DRAFT/HOLD/DENY)
+`github-attester-transition-ledger-witness.cjs` verifieert de
+volledige oorspronkelijke v7.35-root-overgangshistorie opnieuw,
+inclusief iedere driedubbele Ed25519-handtekening, beide
+dubbelsignaturen van de attester-trust-registers en hun
+externe vertrouwensankers. Een afzonderlijk, extern gepinde
+actieve Ed25519-getuige ondertekent domeingescheiden de
+SHA-256 van de **exacte volledige ledgerbytes**, de hoogte
+en eindhash, de externe minimumhoogte en -recordhash,
+de oorspronkelijke root-SPKI, de nieuwste kandidaatroot-SPKI
+en het aantal ondertekende overgangsbewijzen.
+
+De externe getuigensleutel en het opgegeven operator-domein
+moeten verschillen van alle historische root-, register- en
+overgangsgetuigen en van het archiefbeheer. Een externe lijst
+van reeds verbruikte observatie-ID's is verplicht voor effectieve
+duurzame replaycontrole. Afwijkende koppen, oude of toekomstige
+waarnemingen, veranderde oorspronkelijke bewijzen, ongeldige
+signaturen, verkeerde sleutelvingerafdrukken en vervalste
+vrijgave worden geweigerd. Zes aanvullende regressies zijn
+verplicht in de Atelier DRAFT-validatie.
+
+De module geeft uitsluitend
+`PINNED_ATTESTER_TRANSITION_LEDGER_WITNESSED_FOR_REVIEW_ONLY`
+terug. De feitelijke onafhankelijkheid van de organisatie,
+actuele sleutelintrekkingen, duurzame externe ankerpublicatie
+en remote custody zijn hiermee **niet** aangetoond.
+`successor_root_activated:false`,
+`transition_authorized:false`, `decision:HOLD`,
+`publication:DENY`, `release_approved:false`.
+Geen merge, EDTR-uitgifte, rootactivatie of publieke uitrol.
