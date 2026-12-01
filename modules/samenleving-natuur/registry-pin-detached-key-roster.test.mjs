@@ -85,3 +85,66 @@ test('extra fields and accessor injection are rejected without invocation',()=>{
  deny(x,'INVALID_KEY_ROSTER');assert.equal(reads,0);
  deny({...fixture(),[Symbol('extra')]:true},'INVALID_KEY_ROSTER');
 });
+
+
+test('roster reads revocation indices once across verification and signature',()=>{
+ const x=fixture();const revocations=x.envelope.claim.revokedSignerFingerprints;
+ let reads=0;
+ x.envelope.claim.revokedSignerFingerprints=new Proxy(revocations,{
+  getOwnPropertyDescriptor(target,key){
+   if(key==='0')reads++;
+   return Reflect.getOwnPropertyDescriptor(target,key);
+  }
+ });
+ const result=inspect(x);
+ assert.equal(result.rosterValid,true,JSON.stringify(result));
+ assert.equal(result.authorization,'DENY');
+ assert.equal(reads,1);
+});
+
+test('roster never executes revoked fingerprint index getter',()=>{
+ const x=fixture();let calls=0;
+ Object.defineProperty(x.envelope.claim.revokedSignerFingerprints,'0',{get(){
+  calls++;throw Error('hostile revoked signer getter');
+ }});
+ deny(x,'INVALID_KEY_ROSTER');
+ assert.equal(calls,0);
+});
+
+test('roster never executes prior revocation index getter',()=>{
+ const x=fixture();let calls=0;
+ Object.defineProperty(x.priorRevokedSignerFingerprints,'0',{get(){
+  calls++;throw Error('hostile prior revocation getter');
+ }});
+ deny(x,'INVALID_KEY_ROSTER');
+ assert.equal(calls,0);
+});
+
+test('roster rejects sparse or custom-property revocation arrays',()=>{
+ const sparse=fixture();
+ delete sparse.envelope.claim.revokedSignerFingerprints[0];
+ deny(sparse,'INVALID_KEY_ROSTER');
+ const extra=fixture();
+ extra.envelope.claim.revokedSignerFingerprints.untrusted='shadow';
+ deny(extra,'INVALID_KEY_ROSTER');
+});
+
+test('changing revocation proxy cannot change claim after single snapshot',()=>{
+ const x=fixture();const originals=x.envelope.claim.revokedSignerFingerprints;
+ let reads=0;
+ x.envelope.claim.revokedSignerFingerprints=new Proxy(originals,{
+  getOwnPropertyDescriptor(target,key){
+   const desc=Reflect.getOwnPropertyDescriptor(target,key);
+   if(key==='0'){
+    reads++;
+    return {...desc,value:reads===1?'4'.repeat(64):desc.value};
+   }
+   return desc;
+  }
+ });
+ const out=inspect(x);
+ assert.equal(out.rosterValid,false,JSON.stringify(out));
+ assert.equal(out.authorization,'DENY');
+ assert.equal(out.releaseAllowed,false);
+ assert.equal(reads,1);
+});
