@@ -301,3 +301,72 @@ test('changing roster pin Proxy cannot alter verified checkpoint',()=>{
  assert.equal(out.releaseAllowed,false);
  assert.equal(reads,1);
 });
+
+
+test('witness reads nested receipt signer fingerprint exactly once',()=>{
+ const x=witnessed();
+ const receipt=x.rosterBoundCommit.reconciliation.signedReceipt;
+ const reads=new Map();
+ x.rosterBoundCommit.reconciliation.signedReceipt=new Proxy(receipt,{
+  getOwnPropertyDescriptor(target,property){
+   reads.set(property,(reads.get(property)||0)+1);
+   return Reflect.getOwnPropertyDescriptor(target,property);
+  }
+ });
+ const out=inspect(x);
+ assert.equal(out.checkpointVerified,true,JSON.stringify(out));
+ for(const field of Object.keys(receipt))
+  assert.equal(reads.get(field),1,'receipt identity field reread: '+field);
+ assert.equal(out.authorization,'DENY');
+});
+
+test('witness rejects changing nested signer fingerprint on first read',()=>{
+ const x=witnessed();
+ const receipt=x.rosterBoundCommit.reconciliation.signedReceipt;
+ let reads=0;
+ x.rosterBoundCommit.reconciliation.signedReceipt=new Proxy(receipt,{
+  getOwnPropertyDescriptor(target,property){
+   const descriptor=Reflect.getOwnPropertyDescriptor(target,property);
+   if(property==='expectedSignerFingerprint'){
+    reads++;
+    return {...descriptor,value:reads===1?'f'.repeat(64):descriptor.value};
+   }
+   return descriptor;
+  }
+ });
+ const out=inspect(x);
+ assert.equal(out.checkpointVerified,false,JSON.stringify(out));
+ assert.equal(out.authorization,'DENY');
+ assert.equal(out.releaseAllowed,false);
+ assert.equal(reads,1);
+});
+
+test('witness rejects receipt signer pin getter without invoking it',()=>{
+ const x=witnessed();let calls=0;
+ Object.defineProperty(x.rosterBoundCommit.reconciliation.signedReceipt,
+  'expectedSignerFingerprint',{get(){
+   calls++;throw Error('hostile receipt signer pin getter');
+  }});
+ denied(x,'INVALID_ROSTER_BOUND_INPUT');
+ assert.equal(calls,0);
+});
+
+test('witness rejects inherited nested signer pin',()=>{
+ const x=witnessed();
+ const receipt=x.rosterBoundCommit.reconciliation.signedReceipt;
+ const expectedSignerFingerprint=receipt.expectedSignerFingerprint;
+ delete receipt.expectedSignerFingerprint;
+ Object.setPrototypeOf(receipt,{expectedSignerFingerprint});
+ denied(x,'INVALID_ROSTER_BOUND_INPUT');
+});
+
+test('snapshot of authentic receipt signer stays verified without authorization',()=>{
+ const out=inspect(witnessed());
+ assert.equal(out.checkpointVerified,true,JSON.stringify(out));
+ assert.equal(out.authorization,'DENY');
+ assert.equal(out.trust,'NOT_ESTABLISHED');
+ assert.equal(out.executionAllowed,false);
+ assert.equal(out.releaseAllowed,false);
+ assert.equal(Object.isFrozen(out),true);
+ assert.equal(Object.isFrozen(out.unresolvedGates),true);
+});
