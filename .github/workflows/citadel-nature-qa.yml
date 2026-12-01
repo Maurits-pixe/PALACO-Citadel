@@ -183,6 +183,10 @@ jobs:
         env:
           CITADEL_EPHEMERAL_CI_ONLY: '1'
         run: bash modules/samenleving-natuur/registry-pin-attestation-cas-mac-proof-ci.sh
+      - name: Durable PostgreSQL isolated capsule replay and signer sequence fencing QA
+        env:
+          CITADEL_EPHEMERAL_CI_ONLY: '1'
+        run: bash modules/samenleving-natuur/registry-pin-durable-capsule-replay-ci.sh
       - name: Ephemeral issuer rotation atomicity and stale replay QA
         env:
           CITADEL_EPHEMERAL_CI_ONLY: '1'
