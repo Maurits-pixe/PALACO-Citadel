@@ -163,6 +163,10 @@ jobs:
         env:
           CITADEL_EPHEMERAL_CI_ONLY: '1'
         run: node --test modules/samenleving-natuur/registry-pin-nonce-commit-readback.test.mjs
+      - name: Signed attestor claim versus committed PostgreSQL receipt readback
+        env:
+          CITADEL_EPHEMERAL_CI_ONLY: '1'
+        run: node --test modules/samenleving-natuur/registry-pin-signed-nonce-commit-attestation.test.mjs
       - name: Ephemeral issuer rotation atomicity and stale replay QA
         env:
           CITADEL_EPHEMERAL_CI_ONLY: '1'
