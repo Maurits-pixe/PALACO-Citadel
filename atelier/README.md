@@ -2325,3 +2325,44 @@ bewijscustody. Bij succes blijven
 `remote_custody_proven:false`, `decision:HOLD`,
 `publication:DENY`, `release_approved:false`.
 Geen merge, EDTR-uitgifte, rootactivatie of publieke uitrol.
+
+
+### v7.41 — Checkpoint Succession Witness Lineage (DRAFT/HOLD/DENY)
+`github-checkpoint-succession-witness-lineage.cjs` verifieert
+een canonieke, append-only SHA-256-geschiedenis van originele,
+Ed25519-ondertekende v7.40-getuigenverklaringen. Elke record
+bindt de exacte SHA-256 van de oorspronkelijke getuigenenvelop,
+observatie-ID, de extern gepinde sleutelvingerafdruk,
+checkpoint-opvolgingshoogte en -kop, historische minimumkop,
+continuïteits- en overgangsledgerhoogten en -koppen,
+nieuwste kandidaatroot, ondertekend waarnemingstijdstip,
+volgnummer en vorige recordhash.
+
+De volledige originele v7.40-getuigenhandtekening, v7.39-
+checkpoint-opvolging en alle eerdere cryptografisch
+ondertekende overgangs- en registerbewijzen worden opnieuw
+gecontroleerd. De historische checkpointopvolging,
+witnesscontinuïteit en overgangsledger mogen alleen met
+identieke prefixes groeien. Dubbele observatie-ID's,
+dubbele enveloppen, extern verbruikte ID's, teruglopende
+ondertekende tijden, stilzwijgende getuigensleutelvervanging,
+historische herschrijving, conflicterende actuele koppen
+en gefingeerde GO-claims worden geweigerd.
+
+Vier **extern beheerde** bewijsankers zijn vereist: de
+niet-nul historische witness-lineagevloer met exacte hash,
+de nieuwste checkpointopvolging, de nieuwste
+witnesscontinuïteit en de nieuwste overgangsledger, alle
+met exacte hoogte en eindhash. Zes regressies zijn
+verplicht in de Atelier DRAFT-workflow.
+
+Werkelijk onafhankelijk sleutelbeheer, betrouwbare tijd,
+actuele intrekkingen en duurzame externe ankerpublicatie
+blijven buiten deze verifier onbewezen. Zelfs bij succes
+blijven `root_activated:false`,
+`transfer_performed:false`,
+`actual_independence_proven:false`,
+`remote_custody_proven:false`,
+`decision:HOLD`, `publication:DENY`,
+`release_approved:false`. Geen merge, EDTR-uitgifte,
+rootactivatie of publieke uitrol.
