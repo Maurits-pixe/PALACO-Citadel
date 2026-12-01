@@ -222,3 +222,48 @@ test('accessor-bearing input is rejected without running getter',()=>{
   get(){count++;throw Error('accessor');}});
  denied(x,'INVALID_ATTESTATION');assert.equal(count,0);
 });
+
+if(process.env.CITADEL_EPHEMERAL_CI_ONLY==='1'){
+ test('signed claim matches separately committed PostgreSQL receipt readback',()=>{
+  assert.equal(process.env.PGHOST,'127.0.0.1');
+  assert.equal(process.env.PGPORT,'5432');
+  assert.equal(process.env.PGDATABASE,'postgres');
+  assert.equal(process.env.PGUSER,'postgres');
+  const schema='citadel_signed_attest_ci';
+  function sql(statement){
+   const r=spawnSync('psql',['-X','-qAt','-v','ON_ERROR_STOP=1'],
+    {input:statement,encoding:'utf8',timeout:15000});
+   assert.equal(r.status,0,r.stderr);return r.stdout.trim();
+  }
+  const x=signedEvidence(),v=x.commitEvidence.committedReadback;
+  try{
+   sql('CREATE SCHEMA '+schema+'; CREATE TABLE '+schema+'.consumed ('+
+    'nonce_sha256 char(64) PRIMARY KEY,registry_key text NOT NULL,'+
+    'checkpoint_sequence bigint NOT NULL,floor_revision bigint NOT NULL,'+
+    'roster_sha256 char(64) NOT NULL,reader_fingerprint char(64) NOT NULL,'+
+    'challenge_digest char(64) NOT NULL,transaction_id bigint NOT NULL);');
+   sql('BEGIN; INSERT INTO '+schema+'.consumed VALUES ('+
+    "'"+v.nonceSha256+"','"+v.registryKey+"',"+v.checkpointSequence+','+
+    v.floorRevision+",'"+v.rosterSha256+"','"+v.readerFingerprint+"','"+
+    v.challengeDigest+"',"+v.transactionId+'); COMMIT;');
+   function committed(){
+    const raw=sql('BEGIN READ ONLY; SELECT row_to_json(f)::text FROM ('+
+     'SELECT nonce_sha256 AS "nonceSha256",registry_key AS "registryKey",'+
+     'checkpoint_sequence AS "checkpointSequence",floor_revision AS "floorRevision",'+
+     'roster_sha256 AS "rosterSha256",reader_fingerprint AS "readerFingerprint",'+
+     'challenge_digest AS "challengeDigest",transaction_id AS "transactionId"'+
+     ' FROM '+schema+".consumed WHERE nonce_sha256='"+nonce+"'"+
+     ') f; COMMIT;');
+    assert.ok(raw,'missing committed evidence');return JSON.parse(raw);
+   }
+   x.commitEvidence.committedReadback=committed();
+   assert.equal(inspect(x).attestationVerified,true);
+   sql('BEGIN; UPDATE '+schema+".consumed SET challenge_digest=repeat('e',64); COMMIT;");
+   x.commitEvidence.committedReadback=committed();
+   denied(x,'ATTESTED_COMMIT_EVIDENCE_MISMATCH');
+   sql('BEGIN; UPDATE '+schema+'.consumed SET transaction_id=222; COMMIT;');
+   x.commitEvidence.committedReadback=committed();
+   denied(x,'ATTESTED_COMMIT_EVIDENCE_MISMATCH');
+  }finally{sql('DROP SCHEMA IF EXISTS '+schema+' CASCADE;');}
+ });
+}
