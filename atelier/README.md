@@ -2469,3 +2469,42 @@ bewijsreview met `root_activated:false`,
 `remote_custody_proven:false`, `decision:HOLD`,
 `publication:DENY`, `release_approved:false`.
 Geen merge, EDTR-uitgifte, rootactivatie of publieke uitrol.
+
+
+### v7.45 — Checkpoint Attestation Witness Continuity (DRAFT/HOLD/DENY)
+`github-checkpoint-attestation-witness-continuity.cjs` verifieert
+een canonieke, append-only SHA-256-geschiedenis van originele
+v7.44 Ed25519-ondertekende getuigenverklaringen. Elke record
+bindt het volgnummer en de vorige recordhash, observatie-ID,
+de exacte oorspronkelijke ondertekende getuigenbytes, extern
+gepinde getuigensleutel, originele attestatie-opvolgingsbytes
+en -kop, historische minimumhoogte en -kop, nieuwste lineage-,
+checkpointopvolgings-, continuïteits- en overgangsledgerhoogten
+en -koppen, kandidaatroot-SPKI en ondertekende observatietijd.
+
+Elke originele v7.44-getuigenhandtekening en de volledige
+v7.43-attestatie-opvolging tot en met historische Ed25519-
+roottransities en registerhandtekeningen worden bij iedere
+controle opnieuw geverifieerd. De attestatie-opvolgingshistorie
+mag uitsluitend met identieke prefixes groeien. Dubbele
+observatie-ID's en envelopbytes, reeds extern verbruikte ID's,
+tijdsterugrol, stilzwijgende sleutelvervanging, herschreven
+attestaties, afwijkende eindkoppen, niet-canonieke bytes
+en vervalste GO-bevoegdheid worden geweigerd.
+
+Verplicht zijn een **extern beheerde minimumhoogte plus exacte
+hash** van de witnesscontinuïteitsgeschiedenis en vijf
+onafhankelijk beschermde actuele exacte hoogte/kop-ankers:
+attestatie-opvolging, lineage, checkpointopvolging,
+witnesscontinuïteit en root-overgangsledger. Zes regressies
+zijn opgenomen in Atelier DRAFT CI.
+
+Extern blijven onbewezen: feitelijke onafhankelijkheid van
+sleutelbeheerders, actuele intrekkingsstatus, betrouwbare tijd,
+duurzame publicatie van ankers en off-site bewijscustody.
+Succes blijft uitsluitend alleen-lezen met
+`root_activated:false`, `transfer_performed:false`,
+`actual_independence_proven:false`,
+`remote_custody_proven:false`, `decision:HOLD`,
+`publication:DENY`, `release_approved:false`.
+Geen merge, EDTR-uitgifte, rootactivatie of publieke uitrol.
