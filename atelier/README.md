@@ -2433,3 +2433,39 @@ bewaring en vrijgavebevoegdheid blijven onbewezen.
 `remote_custody_proven:false`, `decision:HOLD`,
 `publication:DENY`, `release_approved:false`.
 Geen merge, EDTR-uitgifte, rootactivatie of publieke uitrol.
+
+
+### v7.44 — Checkpoint Attestation Succession Witness (DRAFT/HOLD/DENY)
+`github-checkpoint-attestation-succession-witness.cjs` verifieert
+de exacte volledige v7.43-attestatie-opvolgingshistorie opnieuw:
+alle oorspronkelijke v7.42-Ed25519-attestaties, v7.41-
+getuigenlineage, checkpointopvolging en driedubbel getekende
+roottransities. Een **afzonderlijk extern gepinde actieve
+Ed25519-getuige** tekent in een nieuw, domeingescheiden
+handtekeningdomein over de SHA-256 van de exacte volledige
+v7.43-bytes, historische attestatie-opvolgingsvloer,
+eindhoogte en -kop, de nieuwste lineage-, checkpoint-,
+continuïteits- en overgangsledgerhoogten en -koppen, het
+aantal oorspronkelijke attestaties en kandidaatroot-SPKI.
+
+De nieuwe getuige moet een andere sleutel en opgegeven
+operatororganisatie hebben dan alle oudere attestor-,
+getuige-, checkpoint-, transitie-, register- en
+rootondertekenaars én het archiefbeheer. Een buiten het
+bewijs beheerde verbruikte-observatie-ID-lijst is nodig
+voor duurzaam replaybeheer. Afwijkende externe koppen,
+dubbele/verbruikte observaties, verkeerd gepinde sleutels,
+verlopen of toekomstige verklaringen, ongeldige Ed25519-
+handtekeningen, niet-canonieke bytes en gefingeerde GO
+worden geweigerd. Zes regressies zijn verplicht in CI.
+
+Werkelijke externe onafhankelijkheid van de sleutelbeheerder,
+actuele intrekkingsstatus, betrouwbare tijd, beschermde
+externe ankerpublicatie en off-site bewaring blijven
+onbewezen. Succes blijft een **uitsluitend alleen-lezen**
+bewijsreview met `root_activated:false`,
+`transfer_performed:false`,
+`actual_independence_proven:false`,
+`remote_custody_proven:false`, `decision:HOLD`,
+`publication:DENY`, `release_approved:false`.
+Geen merge, EDTR-uitgifte, rootactivatie of publieke uitrol.
