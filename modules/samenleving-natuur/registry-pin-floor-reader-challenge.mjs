@@ -7,6 +7,9 @@ const CLAIM=['schema','registryKey','requestNonceSha256','floorRevision','floorR
 const EVIDENCE=['claim','signerPublicJwk','signerFingerprint','signatureBase64Url'];
 const HEX=/^[0-9a-f]{64}$/;
 const P256_ORDER=BigInt('0xffffffff00000000ffffffffffffffffbce6faada7179e84f3b9cac2fc632551');
+const P256_FIELD=BigInt('0xffffffff00000001000000000000000000000000ffffffffffffffffffffffff');
+const P256_B=BigInt('0x5ac635d8aa3a93e7b3ebbd55769886bc651d06b0cc53b0f63bce3c3e27d2604b');
+const modField=v=>((v%P256_FIELD)+P256_FIELD)%P256_FIELD;
 // Validate canonical DER SEQUENCE of two minimal P-256 ECDSA scalars.
 function canonicalChallengeSignature(bytes){
  if(bytes.length<8||bytes.length>72||bytes[0]!==0x30||
@@ -102,6 +105,14 @@ export function inspectChallengeBoundFloorReader(input={}){
   if(xBytes.length!==32||yBytes.length!==32||
      xBytes.toString('base64url')!==jwk.x||
      yBytes.toString('base64url')!==jwk.y)
+   return deny('INVALID_CHALLENGE');
+  // Enforce affine P-256 field bounds and curve membership independently
+  // before handing a caller-supplied point to the crypto key importer.
+  const pointX=BigInt('0x'+xBytes.toString('hex'));
+  const pointY=BigInt('0x'+yBytes.toString('hex'));
+  if(pointX>=P256_FIELD||pointY>=P256_FIELD||
+     modField(pointY*pointY)!==
+       modField(pointX*pointX*pointX-3n*pointX+P256_B))
    return deny('INVALID_CHALLENGE');
   const key=createPublicKey({format:'jwk',key:jwk});
   if(key.asymmetricKeyType!=='ec'||key.asymmetricKeyDetails?.namedCurve!=='prime256v1'||
