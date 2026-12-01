@@ -66,18 +66,26 @@ export function inspectWitnessedRosterCheckpoint(input={}){
   if(checkpoint.checkpointSequence<x.minimumCheckpointSequence)
    return deny('CHECKPOINT_ROLLBACK');
   const rosterInput=exact(x.rosterBoundCommit,['reconciliation','roster']);
-  if(!rosterInput)return deny('INVALID_ROSTER_BOUND_INPUT');
-  const bound=inspectRosterBoundNonceCommit(rosterInput);
+  const roster=rosterInput&&exact(rosterInput.roster,
+   ['envelope','expectedGovernorFingerprint','expectedRegistryKey',
+    'expectedGeneration','expectedPreviousRosterSha256','priorRevokedSignerFingerprints']);
+  const reconciliation=rosterInput&&exact(rosterInput.reconciliation,
+   ['signedReceipt','storageAttestation','expectedStoreId','expectedStoreFingerprint',
+    'minimumStoreVersion','expectedTransactionSha256']);
+  if(!roster||!reconciliation)return deny('INVALID_ROSTER_BOUND_INPUT');
+  // Pass the same own-data snapshots to the roster verifier and use those
+  // snapshots for distinct-key checks. No untrusted nested getter runs here.
+  const bound=inspectRosterBoundNonceCommit({roster,reconciliation});
   if(!bound.verified)return deny('ROSTER_BOUND_'+bound.reason);
-  const registry=rosterInput.roster?.expectedRegistryKey;
-  if(checkpoint.registryKey!==registry||
+  if(checkpoint.registryKey!==roster.expectedRegistryKey||
    checkpoint.generation!==bound.rosterGeneration||
    checkpoint.rosterSha256!==bound.rosterSha256)
    return deny('CHECKPOINT_ROSTER_FORK');
-  const governor=rosterInput.roster.expectedGovernorFingerprint;
-  const storage=rosterInput.reconciliation.expectedStoreFingerprint;
-  const receipt=rosterInput.reconciliation.signedReceipt?.expectedSignerFingerprint;
-  if([governor,storage,receipt].includes(x.expectedWitnessFingerprint))
+  const receipt=exact(reconciliation.signedReceipt,
+   ['envelope','expectedReceipt','expectedSignerId','expectedSignerFingerprint']);
+  if(!receipt)return deny('INVALID_ROSTER_BOUND_INPUT');
+  if([roster.expectedGovernorFingerprint,reconciliation.expectedStoreFingerprint,
+      receipt.expectedSignerFingerprint].includes(x.expectedWitnessFingerprint))
    return deny('NON_DISTINCT_WITNESS_KEY');
   // Validate bounded DER before enumerating any untrusted witness key.
   const sig=Buffer.from(envelope.signatureBase64Url,'base64url');
