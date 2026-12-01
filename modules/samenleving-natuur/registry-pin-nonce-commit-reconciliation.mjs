@@ -51,12 +51,16 @@ export function inspectNonceCommitReconciliation(input={}){
    !hex(x.expectedTransactionSha256)||!Number.isSafeInteger(x.minimumStoreVersion)||
    x.minimumStoreVersion<1)return deny('INVALID_INPUT');
   const receiptInput=exact(x.signedReceipt,['envelope','expectedReceipt','expectedSignerId','expectedSignerFingerprint']);
+  // Snapshot the nested signed receipt envelope using own data descriptors.
+  // Never perform an ordinary property read on caller-owned nested evidence.
+  const receiptEnvelope=receiptInput&&exact(receiptInput.envelope,
+   ['receipt','signerId','signerPublicJwk','expectedSignerFingerprint','signatureBase64Url']);
   const s=exact(x.storageAttestation,ENVELOPE);
   const row=s&&exact(s.snapshot,ROW);
-  if(!receiptInput||!s||!row)return deny('INVALID_EVIDENCE');
+  if(!receiptInput||!receiptEnvelope||!s||!row)return deny('INVALID_EVIDENCE');
   const verified=inspectSignedNonceRecoveryReceipt(receiptInput);
   if(!verified.receiptValid)return deny('SIGNED_RECEIPT_'+verified.reason);
-  const receipt=exact(receiptInput.envelope.receipt,['schema','registryKey','nonceSha256','readerId',
+  const receipt=exact(receiptEnvelope.receipt,['schema','registryKey','nonceSha256','readerId',
    'epoch','anchorSha256','evidenceSha256','receiptSha256']);
   if(!receipt||receipt.schema!==SIGNED_NONCE_RECEIPT_SCHEMA)return deny('INVALID_RECEIPT');
   if(row.schema!==NONCE_STORAGE_ATTESTATION_SCHEMA||
