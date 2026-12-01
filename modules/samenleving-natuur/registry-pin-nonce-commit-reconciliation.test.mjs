@@ -181,3 +181,66 @@ test('canonical storage signature remains valid but authorization stays denied',
  assert.equal(out.releaseAllowed,false);
  assert.equal(Object.isFrozen(out.unresolvedGates),true);
 });
+
+
+function aliasedStorageCoordinate(coordinate){
+ const alphabet='ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789-_';
+ const last=alphabet.indexOf(coordinate.at(-1));
+ assert.equal(coordinate.length,43);
+ assert.ok(last>=0&&last%4===0);
+ const alias=coordinate.slice(0,-1)+alphabet[last+1];
+ assert.deepEqual(Buffer.from(alias,'base64url'),Buffer.from(coordinate,'base64url'));
+ return alias;
+}
+
+test('bad storage DER does not enumerate hostile storage JWK',()=>{
+ const x=fixture();let calls=0;
+ x.storageAttestation.storePublicJwk=new Proxy(jwk(attacker),{
+  ownKeys(){calls++;throw Error('hostile JWK enumeration');}
+ });
+ const der=Buffer.from(x.storageAttestation.signatureBase64Url,'base64url');
+ der[2]=0x03;
+ x.storageAttestation.signatureBase64Url=der.toString('base64url');
+ denied(x,'INVALID_STORAGE_SIGNATURE_ENCODING');
+ assert.equal(calls,0);
+});
+
+test('oversized storage signature does not enumerate hostile JWK',()=>{
+ const x=fixture();let calls=0;
+ x.storageAttestation.storePublicJwk=new Proxy(jwk(attacker),{
+  ownKeys(){calls++;throw Error('hostile JWK enumeration');}
+ });
+ x.storageAttestation.signatureBase64Url='A'.repeat(97);
+ denied(x,'INVALID_STORAGE_ATTESTATION');
+ assert.equal(calls,0);
+});
+
+test('canonical storage signature does not invoke malicious JWK coordinate getter',()=>{
+ const x=fixture();let calls=0;
+ Object.defineProperty(x.storageAttestation.storePublicJwk,'x',{get(){
+  calls++;throw Error('storage JWK getter must not run');
+ }});
+ denied(x,'INVALID_STORAGE_ATTESTATION');
+ assert.equal(calls,0);
+});
+
+test('noncanonical storage JWK x trailing bits fail closed',()=>{
+ const x=fixture();
+ x.storageAttestation.storePublicJwk.x=aliasedStorageCoordinate(x.storageAttestation.storePublicJwk.x);
+ denied(x,'INVALID_STORAGE_ATTESTATION');
+});
+
+test('noncanonical storage JWK y trailing bits fail closed',()=>{
+ const x=fixture();
+ x.storageAttestation.storePublicJwk.y=aliasedStorageCoordinate(x.storageAttestation.storePublicJwk.y);
+ denied(x,'INVALID_STORAGE_ATTESTATION');
+});
+
+test('canonical signed storage JWK remains reconciled but DENY-only',()=>{
+ const out=inspect(fixture());
+ assert.equal(out.reconciled,true,JSON.stringify(out));
+ assert.equal(out.authorization,'DENY');
+ assert.equal(out.executionAllowed,false);
+ assert.equal(out.releaseAllowed,false);
+ assert.equal(Object.isFrozen(out.unresolvedGates),true);
+});
