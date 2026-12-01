@@ -735,7 +735,7 @@ test('used observation, stale/future statement and forged GO refuse validation',
  assert.throws(()=>verifyV44(v44Proof({remote_custody_proven:true})),/forged GO/);
 });
 test('invalid signature, noncanonical witness and earlier spent proof fail closed',()=>{
- const altered=JSON.parse(v44Proof());altered.payload.observed_at='2026-11-29T09:01:00Z';
+ const altered=JSON.parse(v44Proof());altered.payload.observed_at='2026-11-29T08:59:59Z';
  assert.throws(()=>verifyV44(canonical(altered)),/signature/);
  assert.throws(()=>verifyV44(Buffer.concat([v44Proof(),Buffer.from(' ')])),
  /Noncanonical/);
