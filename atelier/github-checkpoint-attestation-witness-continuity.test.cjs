@@ -681,7 +681,7 @@ const verifyV44=(proof=v44Proof(),trust=v44Trust,bytes=v44Bytes,
  verifyAttestationSuccessionWitness(bytes,contexts,floor,lineage,checkpoints,
  continuity,ledger,now,proof,trust,spent,spentAttestations);
 
-const v45WitnessA=v44Proof();
+const v45WitnessA=v44Proof({observed_at:'2026-11-29T08:59:58Z'});
 const v45WitnessB=v44Proof({observation_id:'4'.repeat(64),
  observed_at:'2026-11-29T09:00:00Z'});
 const v45CheckedA=verifyV44(v45WitnessA),v45CheckedB=verifyV44(v45WitnessB);
@@ -755,7 +755,7 @@ test('signer substitution, signed time reversal and broken hash link are denied'
  assert.throws(()=>v45Check([v45EntryA,swapped],
  [v45Contexts[0],wrongContext]),/key substitution/);
  const earlier=v44Proof({observation_id:'4'.repeat(64),
- observed_at:'2026-11-29T08:59:58Z'});
+ observed_at:'2026-11-29T08:59:57Z'});
  const earlierVerified=verifyV44(earlier);
  const earlierRow=v45EntryFor(earlierVerified,earlier,v44Trust,2,v45EntryA.entry_sha256);
  assert.throws(()=>v45Check([v45EntryA,earlierRow],
