@@ -248,3 +248,71 @@ test('authentic floor reader signature remains DENY-only after DER preflight',()
  assert.equal(out.releaseAllowed,false);
  assert.equal(Object.isFrozen(out.unresolvedGates),true);
 });
+
+
+function aliasedReaderCoordinate(coordinate){
+ const alphabet='ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789-_';
+ const index=alphabet.indexOf(coordinate.at(-1));
+ assert.equal(coordinate.length,43);
+ assert.ok(index>=0&&index%4===0);
+ const alias=coordinate.slice(0,-1)+alphabet[index+1];
+ assert.deepEqual(Buffer.from(alias,'base64url'),Buffer.from(coordinate,'base64url'));
+ return alias;
+}
+
+test('invalid reader DER is rejected without enumerating hostile JWK',()=>{
+ const x=signed();let enumerations=0;
+ x.readerAttestation.readerPublicJwk=new Proxy(jwk(attacker),{
+  ownKeys(){enumerations++;throw Error('hostile JWK enumeration');}
+ });
+ const der=Buffer.from(x.readerAttestation.signatureBase64Url,'base64url');
+ der[2]=0x03;
+ x.readerAttestation.signatureBase64Url=der.toString('base64url');
+ denied(x,'INVALID_READER_SIGNATURE_ENCODING');
+ assert.equal(enumerations,0);
+});
+
+test('oversized reader signature is rejected without inspecting hostile JWK',()=>{
+ const x=signed();let enumerations=0;
+ x.readerAttestation.readerPublicJwk=new Proxy(jwk(attacker),{
+  ownKeys(){enumerations++;throw Error('hostile JWK must remain unread');}
+ });
+ x.readerAttestation.signatureBase64Url='A'.repeat(97);
+ denied(x,'INVALID_READER_ATTESTATION');
+ assert.equal(enumerations,0);
+});
+
+test('reader JWK accessor is never invoked after valid DER preflight',()=>{
+ const x=signed();let getterCalls=0;
+ Object.defineProperty(x.readerAttestation.readerPublicJwk,'x',{get(){
+  getterCalls++;throw Error('untrusted JWK accessor');}
+ });
+ denied(x,'INVALID_READER_ATTESTATION');
+ assert.equal(getterCalls,0);
+});
+
+test('floor reader x coordinate trailing-bit alias is rejected',()=>{
+ const x=signed();
+ x.readerAttestation.readerPublicJwk.x=aliasedReaderCoordinate(
+  x.readerAttestation.readerPublicJwk.x);
+ denied(x,'INVALID_READER_ATTESTATION');
+});
+
+test('floor reader y coordinate trailing-bit alias is rejected',()=>{
+ const x=signed();
+ x.readerAttestation.readerPublicJwk.y=aliasedReaderCoordinate(
+  x.readerAttestation.readerPublicJwk.y);
+ denied(x,'INVALID_READER_ATTESTATION');
+});
+
+test('canonical floor reader coordinates remain verifiable but DENY-only',()=>{
+ const x=signed();
+ const key=x.readerAttestation.readerPublicJwk;
+ assert.equal(Buffer.from(key.x,'base64url').toString('base64url'),key.x);
+ assert.equal(Buffer.from(key.y,'base64url').toString('base64url'),key.y);
+ const out=inspect(x);
+ assert.equal(out.readerEvidenceValid,true,JSON.stringify(out));
+ assert.equal(out.authorization,'DENY');
+ assert.equal(out.releaseAllowed,false);
+ assert.equal(Object.isFrozen(out),true);
+});
