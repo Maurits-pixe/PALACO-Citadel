@@ -244,3 +244,44 @@ test('canonical signed storage JWK remains reconciled but DENY-only',()=>{
  assert.equal(out.releaseAllowed,false);
  assert.equal(Object.isFrozen(out.unresolvedGates),true);
 });
+
+
+test('storage P-256 zero point is rejected before JWK import',()=>{
+ const x=fixture();
+ x.storageAttestation.storePublicJwk.x=Buffer.alloc(32).toString('base64url');
+ x.storageAttestation.storePublicJwk.y=Buffer.alloc(32).toString('base64url');
+ denied(x,'INVALID_STORAGE_ATTESTATION');
+});
+
+test('storage P-256 x coordinate equal to field prime is rejected',()=>{
+ const x=fixture();
+ const prime=Buffer.from('ffffffff00000001000000000000000000000000ffffffffffffffffffffffff','hex');
+ assert.equal(prime.length,32);
+ x.storageAttestation.storePublicJwk.x=prime.toString('base64url');
+ denied(x,'INVALID_STORAGE_ATTESTATION');
+});
+
+test('storage P-256 y coordinate equal to field prime is rejected',()=>{
+ const x=fixture();
+ const prime=Buffer.from('ffffffff00000001000000000000000000000000ffffffffffffffffffffffff','hex');
+ x.storageAttestation.storePublicJwk.y=prime.toString('base64url');
+ denied(x,'INVALID_STORAGE_ATTESTATION');
+});
+
+test('storage P-256 off-curve near-zero point is rejected',()=>{
+ const x=fixture();
+ const y=Buffer.alloc(32);y[31]=1;
+ x.storageAttestation.storePublicJwk.x=Buffer.alloc(32).toString('base64url');
+ x.storageAttestation.storePublicJwk.y=y.toString('base64url');
+ denied(x,'INVALID_STORAGE_ATTESTATION');
+});
+
+test('authentic signed storage point satisfies P-256 curve but never authorizes',()=>{
+ const out=inspect(fixture());
+ assert.equal(out.reconciled,true,JSON.stringify(out));
+ assert.equal(out.authorization,'DENY');
+ assert.equal(out.trust,'NOT_ESTABLISHED');
+ assert.equal(out.executionAllowed,false);
+ assert.equal(out.releaseAllowed,false);
+ assert.equal(Object.isFrozen(out.unresolvedGates),true);
+});
