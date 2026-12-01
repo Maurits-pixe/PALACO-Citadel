@@ -439,19 +439,19 @@ const verifyAudit=(raw=witnessLedger(),pin=auditTrust,bytes=ledgerBytes,
  floor=pinnedFloor,ctx=[context1,context2],spent=[],spentTransitions=[])=>
  verifyTransitionWitness(bytes,ctx,floor,now,raw,pin,spent,spentTransitions);
 
-const firstSigned=witnessLedger();
-const secondSigned=witnessLedger({observation_id:'a'.repeat(64),
+const auditFirstSigned=witnessLedger();
+const auditSecondSigned=witnessLedger({observation_id:'a'.repeat(64),
  observed_at:'2026-11-29T08:35:00Z'});
-const checkedFirst=verifyAudit(firstSigned),checkedSecond=verifyAudit(secondSigned);
-const continuity1=continuityEntryFor(checkedFirst,firstSigned,auditTrust,1,null);
-const continuity2=continuityEntryFor(checkedSecond,secondSigned,auditTrust,2,continuity1.entry_sha256);
+const checkedFirst=verifyAudit(auditFirstSigned),checkedSecond=verifyAudit(auditSecondSigned);
+const continuity1=continuityEntryFor(checkedFirst,auditFirstSigned,auditTrust,1,null);
+const continuity2=continuityEntryFor(checkedSecond,auditSecondSigned,auditTrust,2,continuity1.entry_sha256);
 const signedContinuity=entries=>canonical({
  schema:'palaco.citadel.atelier.attester-transition-witness-continuity/1',
  repository:'Maurits-pixe/PALACO-Citadel',entries,
  decision:'HOLD',publication:'DENY',release_approved:false});
-const context=observationBytes=>({observationBytes,ledgerBytes,
+const auditContext=observationBytes=>({observationBytes,ledgerBytes,
  transitionContexts:[context1,context2],witnessTrust:auditTrust,spentTransitions:[]});
-const contextsContinuity=[context(firstSigned),context(secondSigned)];
+const contextsContinuity=[auditContext(auditFirstSigned),auditContext(auditSecondSigned)];
 const floorContinuity={sequence:1,head:continuity1.entry_sha256};
 const latestLedgerPin={sequence:2,head:row2.entry_sha256};
 const verifyHistory=(entries=[continuity1,continuity2],contexts=contextsContinuity,
@@ -465,7 +465,7 @@ test('successive independently signed observations form HOLD-only append-only ch
  assert.equal(r.transition_authorized,false);assert.equal(r.release_approved,false);
 });
 test('replayed observation, repeated original envelope and externally spent ID fail closed',()=>{
- const dupe=continuityEntryFor(checkedFirst,firstSigned,auditTrust,2,continuity1.entry_sha256);
+ const dupe=continuityEntryFor(checkedFirst,auditFirstSigned,auditTrust,2,continuity1.entry_sha256);
  assert.throws(()=>verifyHistory([continuity1,dupe],
  [contextsContinuity[0],contextsContinuity[0]]),/Replayed/);
  assert.throws(()=>verifyHistory(undefined,undefined,undefined,undefined,
@@ -503,16 +503,16 @@ test('silent signer rekey and earlier observation chronology are rejected',()=>{
  const earlyProof=verifyAudit(early);
  const earlyEntry=continuityEntryFor(earlyProof,early,auditTrust,2,continuity1.entry_sha256);
  assert.throws(()=>verifyHistory([continuity1,earlyEntry],
- [contextsContinuity[0],context(early)]),/chronology/);
+ [contextsContinuity[0],auditContext(early)]),/chronology/);
 });
 test('invalid Ed25519 signature, modified ledger head and noncanonical history refused',()=>{
- const changed=JSON.parse(secondSigned);changed.payload.observed_at='2026-11-29T08:36:00Z';
+ const changed=JSON.parse(auditSecondSigned);changed.payload.observed_at='2026-11-29T08:36:00Z';
  const modified=canonical(changed);
  const altered={...continuity2,observation_sha256:sha(modified),
  observed_at:'2026-11-29T08:36:00Z'};
  altered.entry_sha256=continuityEntryHash(altered);
  assert.throws(()=>verifyHistory([continuity1,altered],
- [contextsContinuity[0],context(modified)]),/signature/);
+ [contextsContinuity[0],auditContext(modified)]),/signature/);
  const bytes=Buffer.concat([signedContinuity([continuity1,continuity2]),Buffer.from(' ')]);
  assert.throws(()=>verifyTransitionWitnessContinuity(bytes,contextsContinuity,
  floorContinuity,latestLedgerPin,now),/Noncanonical/);
