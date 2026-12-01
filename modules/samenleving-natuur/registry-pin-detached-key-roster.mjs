@@ -16,6 +16,22 @@ function exact(o,fields){
  for(const k of fields){const d=Object.getOwnPropertyDescriptor(o,k);if(!d||!Object.hasOwn(d,'value'))return null;r[k]=d.value;}
  return r;
 }
+// Snapshot a bounded revocation set without getters, holes, inherited indices,
+ // custom array properties or stateful index reads between checks and signature.
+function fingerprintList(value){
+ if(!Array.isArray(value)||Object.getPrototypeOf(value)!==Array.prototype||
+    value.length>64)return null;
+ const n=value.length,keys=Reflect.ownKeys(value);
+ if(keys.length!==n+1||!keys.includes('length'))return null;
+ const out=[];
+ for(let i=0;i<n;i++){
+  const descriptor=Object.getOwnPropertyDescriptor(value,String(i));
+  if(!descriptor||!Object.hasOwn(descriptor,'value')||
+     typeof descriptor.value!=='string'||!HEX.test(descriptor.value))return null;
+  out.push(descriptor.value);
+ }
+ return out;
+}
 const hex=x=>typeof x==='string'&&HEX.test(x);
 const id=x=>typeof x==='string'&&/^[a-z0-9-]{3,80}$/.test(x);
 function publicKey(record){
@@ -54,17 +70,19 @@ export function inspectDetachedKeyRoster(input={}){
   const x=exact(input,['envelope','expectedGovernorFingerprint','expectedRegistryKey',
    'expectedGeneration','expectedPreviousRosterSha256','priorRevokedSignerFingerprints']);
   const e=x&&exact(x.envelope,ENVELOPE);
-  const c=e&&exact(e.claim,CLAIM);
-  if(!x||!e||!c||!hex(x.expectedGovernorFingerprint)||!id(x.expectedRegistryKey)||
+  const rawClaim=e&&exact(e.claim,CLAIM);
+  const revoked=rawClaim&&fingerprintList(rawClaim.revokedSignerFingerprints);
+  const prior=x&&fingerprintList(x.priorRevokedSignerFingerprints);
+  if(!rawClaim||!revoked||!prior)return deny('INVALID_KEY_ROSTER');
+  const c={...rawClaim,revokedSignerFingerprints:revoked};
+  if(!x||!e||!hex(x.expectedGovernorFingerprint)||!id(x.expectedRegistryKey)||
    !Number.isSafeInteger(x.expectedGeneration)||x.expectedGeneration<1||
-   !hex(x.expectedPreviousRosterSha256)||!Array.isArray(x.priorRevokedSignerFingerprints)||
-   x.priorRevokedSignerFingerprints.length>64||
-   !x.priorRevokedSignerFingerprints.every(hex)||!validateClaim(c)||
+   !hex(x.expectedPreviousRosterSha256)||!validateClaim(c)||
    !hex(e.governorFingerprint))return deny('INVALID_KEY_ROSTER');
   if(c.registryKey!==x.expectedRegistryKey||c.generation!==x.expectedGeneration||
    c.previousRosterSha256!==x.expectedPreviousRosterSha256)return deny('ROSTER_ROLLBACK_OR_FORK');
   if(e.governorFingerprint!==x.expectedGovernorFingerprint)return deny('GOVERNOR_PIN_MISMATCH');
-  if(x.priorRevokedSignerFingerprints.some(fp=>!c.revokedSignerFingerprints.includes(fp)))
+  if(prior.some(fp=>!revoked.includes(fp)))
    return deny('REVOCATION_ROLLBACK');
   const key=publicKey(e.governorPublicJwk);
   if(!key||createHash('sha256').update(key.export({format:'der',type:'spki'})).digest('hex')!==
