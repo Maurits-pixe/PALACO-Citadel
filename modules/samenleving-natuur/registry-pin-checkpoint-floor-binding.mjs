@@ -38,12 +38,21 @@ export function inspectCheckpointFloorBinding(input={}){
    !pos(floor.rosterGeneration)||!pos(floor.revision)||
    !hex(floor.rosterSha256))return deny('INVALID_FLOOR_EVIDENCE');
   if(floor.revision!==x.expectedFloorRevision)return deny('FLOOR_REVISION_MISMATCH');
-  if(floor.checkpointSequence<x.witnessedCheckpoint.minimumCheckpointSequence)
+  if(floor.checkpointSequence<witness.minimumCheckpointSequence)
    return deny('FLOOR_BELOW_PROTECTED_MINIMUM');
-  const w=inspectWitnessedRosterCheckpoint(witness);
+  // One descriptor-only snapshot is shared by the cryptographic witness
+  // verifier and the floor comparison; untrusted getters and Proxy drift
+  // cannot supply a different checkpoint during reconciliation.
+  const envelope=exact(witness.checkpointEnvelope,
+   ['checkpoint','witnessId','witnessPublicJwk','witnessFingerprint','signatureBase64Url']);
+  const claim=envelope&&exact(envelope.checkpoint,
+   ['registryKey','generation','rosterSha256','checkpointSequence']);
+  if(!envelope||!claim)return deny('WITNESS_INVALID_CHECKPOINT');
+  const w=inspectWitnessedRosterCheckpoint({
+   ...witness,checkpointEnvelope:{...envelope,checkpoint:claim}
+  });
   if(!w.checkpointVerified)return deny('WITNESS_'+w.reason);
-  const claim=witness.checkpointEnvelope?.checkpoint;
-  if(floor.registryKey!==claim?.registryKey)return deny('FLOOR_REGISTRY_MISMATCH');
+  if(floor.registryKey!==claim.registryKey)return deny('FLOOR_REGISTRY_MISMATCH');
   if(floor.checkpointSequence>w.checkpointSequence)return deny('STALE_WITNESS_CHECKPOINT');
   if(floor.checkpointSequence<w.checkpointSequence)return deny('WITNESS_AHEAD_OF_COMMITTED_FLOOR');
   if(floor.rosterGeneration!==claim.generation||
