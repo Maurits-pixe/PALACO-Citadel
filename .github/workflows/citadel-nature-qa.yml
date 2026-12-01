@@ -159,6 +159,10 @@ jobs:
         env:
           CITADEL_EPHEMERAL_CI_ONLY: '1'
         run: bash modules/samenleving-natuur/registry-pin-nonce-mac-authority-boundary-ci.sh
+      - name: Committed PostgreSQL nonce receipt readback integration QA
+        env:
+          CITADEL_EPHEMERAL_CI_ONLY: '1'
+        run: node --test modules/samenleving-natuur/registry-pin-nonce-commit-readback.test.mjs
       - name: Ephemeral issuer rotation atomicity and stale replay QA
         env:
           CITADEL_EPHEMERAL_CI_ONLY: '1'
@@ -316,6 +320,8 @@ jobs:
         run: node --test modules/samenleving-natuur/registry-pin-verified-nonce-consumption.test.mjs
       - name: Signature-first challenge issuance and writer denial regressions
         run: node --test modules/samenleving-natuur/registry-pin-verified-issuance-gate.test.mjs
+      - name: Nonce commit receipt versus authenticated challenge readback regressions
+        run: node --test modules/samenleving-natuur/registry-pin-nonce-commit-readback.test.mjs
       - name: Install dependencies
         run: npm ci --ignore-scripts
       - name: Install Chromium
