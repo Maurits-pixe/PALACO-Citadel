@@ -55,17 +55,13 @@ export function inspectSignedCheckpointFloorReader(input={}){
   const claim=att&&exact(att.claim,CLAIM);
   const row=claim&&exact(claim.floorReadback,ROW);
   const readback=binding&&exact(binding.floorReadback,ROW);
-  const jwk=att&&exact(att.readerPublicJwk,['kty','crv','x','y']);
-  if(!x||!binding||!att||!claim||!row||!readback||!jwk||
+  if(!x||!binding||!att||!claim||!row||!readback||
    !id(x.expectedReaderId)||!postgresRole(x.expectedDatabaseRole)||
    !hex(x.expectedReaderFingerprint)||!hex(att.readerFingerprint)||
    claim.schema!==SIGNED_FLOOR_READER_SCHEMA||!id(claim.readerId)||
    !postgresRole(claim.databaseRole)||claim.authMode!=='postgres-password-login'||
    !id(row.registryKey)||!positive(row.checkpointSequence)||
    !positive(row.rosterGeneration)||!positive(row.revision)||!hex(row.rosterSha256)||
-   jwk.kty!=='EC'||jwk.crv!=='P-256'||
-   typeof jwk.x!=='string'||typeof jwk.y!=='string'||
-   !/^[A-Za-z0-9_-]{43}$/.test(jwk.x)||!/^[A-Za-z0-9_-]{43}$/.test(jwk.y)||
    typeof att.signatureBase64Url!=='string'||
    !/^[A-Za-z0-9_-]{11,96}$/.test(att.signatureBase64Url))
    return deny('INVALID_READER_ATTESTATION');
@@ -85,6 +81,20 @@ export function inspectSignedCheckpointFloorReader(input={}){
   if(signature.toString('base64url')!==att.signatureBase64Url||
      !canonicalReaderSignature(signature))
    return deny('INVALID_READER_SIGNATURE_ENCODING');
+  // Never enumerate a caller-supplied JWK before signature preflight.
+  const jwk=exact(att.readerPublicJwk,['kty','crv','x','y']);
+  if(!jwk||jwk.kty!=='EC'||jwk.crv!=='P-256'||
+     typeof jwk.x!=='string'||typeof jwk.y!=='string'||
+     !/^[A-Za-z0-9_-]{43}$/.test(jwk.x)||
+     !/^[A-Za-z0-9_-]{43}$/.test(jwk.y))
+   return deny('INVALID_READER_ATTESTATION');
+  // Reject unused trailing-bit aliases of the same P-256 key coordinates.
+  const xBytes=Buffer.from(jwk.x,'base64url');
+  const yBytes=Buffer.from(jwk.y,'base64url');
+  if(xBytes.length!==32||yBytes.length!==32||
+     xBytes.toString('base64url')!==jwk.x||
+     yBytes.toString('base64url')!==jwk.y)
+   return deny('INVALID_READER_ATTESTATION');
   const key=createPublicKey({format:'jwk',key:jwk});
   if(key.asymmetricKeyType!=='ec'||key.asymmetricKeyDetails?.namedCurve!=='prime256v1'||
    createHash('sha256').update(key.export({format:'der',type:'spki'})).digest('hex')!==
