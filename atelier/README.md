@@ -2253,3 +2253,40 @@ Bij succes blijven `successor_root_activated:false`,
 `remote_custody_proven:false`, `decision:HOLD`,
 `publication:DENY`, `release_approved:false`.
 Geen merge, EDTR-uitgifte, rootactivatie of publieke uitrol.
+
+
+### v7.39 — Transition Continuity Checkpoint Succession (DRAFT/HOLD/DENY)
+`github-transition-continuity-checkpoint-succession.cjs` verifieert
+een canonieke, append-only SHA-256-keten van originele v7.38-
+checkpointverklaringen. Elke record bindt de checkpoint-ID,
+SHA-256 van de originele ondertekende bytes, extern gepinde
+SPKI-vingerafdruk, historische minimumhoogte en -kop, volledige
+v7.37-continuïteitshoogte en -kop, de nieuwste attester-
+root-overgangsledger en kandidaatroot, ondertekend tijdstip,
+volgnummer en vorige recordhash. Bij audit worden alle
+oorspronkelijke v7.38-, v7.37-, v7.36- en eerdere Ed25519- en
+registerbewijzen opnieuw geverifieerd. De getoonde
+historische continuïteitsrecords én root-overgangsrecords
+mogen alleen als ongewijzigde prefix worden voortgezet.
+
+De controle weigert dubbele of extern verbruikte checkpoint-
+ID's, dubbele checkpointenveloppen, teruglopende tijdstippen,
+stilzwijgende wijziging van de getuigensleutel, gesplitste
+continuïteits- en ledgerkoppen, historische herschrijving,
+niet-canonieke bytes, gemanipuleerde handtekeningen en
+vervalste vrijgave. Verplicht zijn drie **extern beschermde**
+invoeren: een niet-nul historische opvolgingsvloer met exact
+recordhash, de exacte nieuwste continuïteitskop/hoogte en
+de exacte nieuwste overgangsledgerkop/hoogte. Zes regressies
+zijn verplicht in de Atelier DRAFT-workflow.
+
+Externe tijdswaarheid, actuele sleutelintrekkingen,
+feitelijk onafhankelijke sleutelbewaring en duurzame
+externe checkpointpublicatie blijven buiten de GitHub-test
+onbewezen. Een geslaagde uitkomst houdt
+`successor_root_activated:false`,
+`transition_authorized:false`,
+`actual_independence_proven:false`,
+`remote_custody_proven:false`, `decision:HOLD`,
+`publication:DENY`, `release_approved:false`.
+Geen merge, EDTR-uitgifte, rootactivatie of publieke uitrol.
