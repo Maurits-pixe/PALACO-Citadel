@@ -2219,3 +2219,37 @@ met `successor_root_activated:false`,
 `remote_custody_proven:false`, `decision:HOLD`,
 `publication:DENY`, `release_approved:false`.
 Geen merge, EDTR-uitgifte, rootactivatie of publieke uitrol.
+
+
+### v7.38 — Attester Transition Witness Continuity Checkpoint (DRAFT/HOLD/DENY)
+`github-attester-transition-continuity-checkpoint.cjs` verifieert
+de volledige canonieke v7.37-witnesscontinuïteit opnieuw, met
+alle originele v7.36-getuigenhandtekeningen, de driedubbel
+ondertekende v7.35-root-overgangen en dubbel ondertekende
+attester-trust-registers. Een **tweede, afzonderlijk gepinde**
+Ed25519-getuige ondertekent in een nieuw cryptografisch domein
+de exacte SHA-256 van de volledige oorspronkelijke v7.37-bytes,
+de actuele continuïteitshoogte en recordkop, de afzonderlijk
+extern beheerde minimumhoogte en -recordhash, de actuele
+ledgerhoogte en -kop, de meest recente kandidaatroot-SPKI
+en het aantal onderliggende observaties.
+
+De checkpointgetuige moet actief zijn, een eigen sleutel en
+eigen opgegeven operator-domein hebben, onderscheiden van
+alle historische root-, register-, transitie- en v7.36-
+getuigenrollen en van de archiefbeheerder. Dubbele/verbruikte
+checkpoint-ID's, afgekapte of afwijkende externe ankers,
+terugrol, ongeldige Ed25519-handtekeningen, niet-canonieke
+bytes, verlopen of toekomstige bewijsobservaties en
+gefingeerde vrijgave worden geweigerd. Zes regressies zijn
+onderdeel van de verplichte Atelier DRAFT-validatie.
+
+De uitvoering blijft uitsluitend offline en alleen-lezen.
+De werkelijke externe administratie van ankers, actuele
+intrekkingsstatus, duurzame externe archivering en
+organisatorische onafhankelijkheid zijn hierdoor niet bewezen.
+Bij succes blijven `successor_root_activated:false`,
+`transition_authorized:false`,
+`remote_custody_proven:false`, `decision:HOLD`,
+`publication:DENY`, `release_approved:false`.
+Geen merge, EDTR-uitgifte, rootactivatie of publieke uitrol.
