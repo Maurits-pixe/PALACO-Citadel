@@ -10,7 +10,7 @@ import {SIGNED_FLOOR_READER_SCHEMA as SCHEMA} from './registry-pin-signed-checkp
 import {FLOOR_READER_CHALLENGE_SCHEMA as CHALLENGE} from './registry-pin-floor-reader-challenge.mjs';
 import {SIGNED_NONCE_COMMIT_ATTESTATION_SCHEMA as ATTEST} from './registry-pin-signed-nonce-commit-attestation.mjs';
 import {inspectThenAdvanceAttestationFloor} from './registry-pin-verified-attestation-floor-advance.mjs';
-import {inspectThenMintReverifiedCasProof as inspect} from './registry-pin-issuer-reverified-cas-proof.mjs';
+import {inspectThenMintReverifiedCasProof} from './registry-pin-issuer-reverified-cas-proof.mjs';
 import {inspectThenIssueAndAdvanceAttestationFloor} from './registry-pin-verified-attestation-cas-proof-issuance.mjs';
 import {inspectPinnedIsolatedCasCapsule as inspect} from './registry-pin-pinned-isolated-cas-capsule.mjs';
 const signKey=generateKeyPairSync('ec',{namedCurve:'prime256v1'});
