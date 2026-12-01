@@ -571,10 +571,10 @@ const lineageContext=observationBytes=>({
  successionContexts:successionCheckpointContexts,witnessTrust:reviewerTrust,
  spentCheckpoints:[]});
 const lineageContexts=[lineageContext(lineageWitnessOne),lineageContext(lineageWitnessTwo)];
-const lineageFloor={sequence:1,head:lineageOne.entry_sha256};
+const witnessLineageFloor={sequence:1,head:lineageOne.entry_sha256};
 const latestSuccessionPin={sequence:2,head:successionCheckpointTwo.entry_sha256};
 const validateWitnessLineage=(entries=[lineageOne,lineageTwo],contexts=lineageContexts,
- floor=lineageFloor,successionPin=latestSuccessionPin,
+ floor=witnessLineageFloor,successionPin=latestSuccessionPin,
  continuityPin=latestContinuityCheckpointPin,ledgerPin=latestLedgerPin,spent=[])=>
  verifyWitnessLineage(witnessLineageDoc(entries),contexts,floor,successionPin,
  continuityPin,ledgerPin,now,spent);
@@ -609,7 +609,7 @@ test('externally pinned lineage minimum, succession, continuity and ledger refus
 test('historical signed checkpoint, provenance and fabricated GO cannot be rewritten',()=>{
  const doc={...JSON.parse(witnessLineageDoc([lineageOne,lineageTwo])),
  release_approved:true};
- assert.throws(()=>verifyWitnessLineage(canonical(doc),lineageContexts,lineageFloor,
+ assert.throws(()=>verifyWitnessLineage(canonical(doc),lineageContexts,witnessLineageFloor,
  latestSuccessionPin,latestContinuityCheckpointPin,latestLedgerPin,now),/unauthorized/);
  const corrupted={...lineageContexts[1],successionBytes:canonical({
  ...JSON.parse(originalSuccessionBytes),release_approved:true})};
@@ -647,7 +647,7 @@ test('tampered Ed25519 signature, noncanonical history and external zero floor a
  [lineageContexts[0],lineageContext(unsigned)]),/signature/);
  const noncanonical=Buffer.concat([witnessLineageDoc([lineageOne,lineageTwo]),
  Buffer.from(' ')]);
- assert.throws(()=>verifyWitnessLineage(noncanonical,lineageContexts,lineageFloor,
+ assert.throws(()=>verifyWitnessLineage(noncanonical,lineageContexts,witnessLineageFloor,
  latestSuccessionPin,latestContinuityCheckpointPin,latestLedgerPin,now),/Noncanonical/);
  assert.throws(()=>validateWitnessLineage(undefined,undefined,{sequence:0,head:null}),
  /Independent witness lineage floor/);
