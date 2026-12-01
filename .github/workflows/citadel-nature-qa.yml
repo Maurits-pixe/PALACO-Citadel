@@ -171,6 +171,10 @@ jobs:
         env:
           CITADEL_EPHEMERAL_CI_ONLY: '1'
         run: bash modules/samenleving-natuur/registry-pin-attestation-monotonic-floor-ci.sh
+      - name: Verified P-256 attestation to atomic PostgreSQL floor CAS integration
+        env:
+          CITADEL_EPHEMERAL_CI_ONLY: '1'
+        run: node --test modules/samenleving-natuur/registry-pin-verified-attestation-floor-advance.test.mjs
       - name: Ephemeral issuer rotation atomicity and stale replay QA
         env:
           CITADEL_EPHEMERAL_CI_ONLY: '1'
@@ -332,6 +336,8 @@ jobs:
         run: node --test modules/samenleving-natuur/registry-pin-nonce-commit-readback.test.mjs
       - name: Separately signed nonce commit attestation and tamper regressions
         run: node --test modules/samenleving-natuur/registry-pin-signed-nonce-commit-attestation.test.mjs
+      - name: Verify signed commit attestation before monotonic CAS regressions
+        run: node --test modules/samenleving-natuur/registry-pin-verified-attestation-floor-advance.test.mjs
       - name: Install dependencies
         run: npm ci --ignore-scripts
       - name: Install Chromium
