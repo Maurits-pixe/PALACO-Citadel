@@ -329,3 +329,64 @@ test('valid nested receipt snapshot stays reconciled but DENY-only',()=>{
  assert.equal(out.releaseAllowed,false);
  assert.equal(Object.isFrozen(out),true);
 });
+
+
+test('nonce reconciliation reads each signed receipt field exactly once',()=>{
+ const x=fixture();const source=x.signedReceipt.envelope.receipt;
+ const reads=new Map();
+ x.signedReceipt.envelope.receipt=new Proxy(source,{
+  getOwnPropertyDescriptor(target,property){
+   reads.set(property,(reads.get(property)||0)+1);
+   return Reflect.getOwnPropertyDescriptor(target,property);
+  }
+ });
+ const out=inspect(x);
+ assert.equal(out.reconciled,true,JSON.stringify(out));
+ for(const field of Object.keys(source))
+  assert.equal(reads.get(field),1,'field reread: '+field);
+ assert.equal(out.authorization,'DENY');
+});
+
+test('nonce reconciliation rejects changing receipt descriptor before signature validation',()=>{
+ const x=fixture();const receipt=x.signedReceipt.envelope.receipt;
+ let nonceReads=0;
+ x.signedReceipt.envelope.receipt=new Proxy(receipt,{
+  getOwnPropertyDescriptor(target,property){
+   const descriptor=Reflect.getOwnPropertyDescriptor(target,property);
+   if(property==='nonceSha256'){
+    nonceReads++;
+    return {...descriptor,value:nonceReads===1?'e'.repeat(64):descriptor.value};
+   }
+   return descriptor;
+  }
+ });
+ const out=inspect(x);
+ assert.equal(out.reconciled,false,JSON.stringify(out));
+ assert.equal(out.authorization,'DENY');
+ assert.equal(out.releaseAllowed,false);
+ assert.equal(nonceReads,1);
+});
+
+test('nonce reconciliation does not invoke receipt field getter before snapshot',()=>{
+ const x=fixture();let calls=0;
+ Object.defineProperty(x.signedReceipt.envelope.receipt,'nonceSha256',{get(){
+  calls++;throw Error('untrusted receipt field getter');
+ }});
+ denied(x,'INVALID_RECEIPT');
+ assert.equal(calls,0);
+});
+
+test('single-snapshot storage receipt conflict remains fail-closed',()=>{
+ const x=fixture();x.storageAttestation.snapshot.nonceSha256='f'.repeat(64);
+ denied(x,'SIGNED_STORAGE_RECEIPT_CONFLICT');
+});
+
+test('single signed receipt snapshot preserves immutable DENY-only result',()=>{
+ const result=inspect(fixture());
+ assert.equal(result.reconciled,true,JSON.stringify(result));
+ assert.equal(result.authorization,'DENY');
+ assert.equal(result.executionAllowed,false);
+ assert.equal(result.releaseAllowed,false);
+ assert.equal(Object.isFrozen(result),true);
+ assert.equal(Object.isFrozen(result.unresolvedGates),true);
+});
