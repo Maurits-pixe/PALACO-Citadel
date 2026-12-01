@@ -1,0 +1,748 @@
+'use strict';
+const test=require('node:test'),assert=require('node:assert/strict'),crypto=require('node:crypto');
+const {canonical,sha}=require('./github-custodian-key-registry.cjs');
+const {DOMAIN:ROSTER}=require('./github-witness-trust-roster.cjs');
+const {DOMAIN,verifyTransition}=require('./github-witness-root-transition.cjs');
+const {verifyLedger,entryFor,entryHash}=require('./github-root-succession-ledger.cjs');
+const {verifyWitness,DOMAIN:WITNESS_DOMAIN}=require('./github-succession-ledger-witness.cjs');
+const {entryFor:continuityEntry,entryHash:continuityHash,verifyContinuity}=require('./github-succession-witness-continuity.cjs');
+const {verifyRevocationContinuity}=require('./github-witness-revocation-continuity.cjs');
+const {verifyRevocationWitness,DOMAIN:REVOCATION_DOMAIN}=require('./github-revocation-head-witness.cjs');
+const {entryFor:lineageEntry,entryHash:lineageHash,verifyLineage}=require('./github-revocation-witness-lineage.cjs');
+const {verifyCheckpointWitness,DOMAIN:CHECKPOINT_DOMAIN}=require('./github-revocation-lineage-checkpoint.cjs');
+const {entryFor:continuityRecord,entryHash:recordHash,verifyContinuity:verifyCheckpointContinuity}=require('./github-revocation-checkpoint-continuity.cjs');
+const {verifyAttestation,DOMAIN:ATTEST_DOMAIN}=require('./github-checkpoint-continuity-attestation.cjs');
+const {entryFor:successionRecord,entryHash:successionHash,verifySuccession}=require('./github-attestation-succession-guard.cjs');
+const {DOMAIN:TRUST_DOMAIN,verifyRosterChain:verifyAttesterRoster,verifyWithTrust}=require('./github-attester-trust-succession.cjs');
+const {verifyTransition:verifyAttesterTransition,DOMAIN:TRANSITION_DOMAIN}=require('./github-attester-root-transition.cjs');
+const {entryFor:ledgerEntry,entryHash:ledgerHash,verifyLedger:verifyAttesterLedger}=require('./github-attester-root-transition-ledger.cjs');
+const {verifyWitness:verifyTransitionWitness,DOMAIN:LEDGER_WITNESS_DOMAIN}=require('./github-attester-transition-ledger-witness.cjs');
+const {entryFor:continuityEntryFor,entryHash:continuityEntryHash,verifyContinuity:verifyTransitionWitnessContinuity}=require('./github-attester-transition-witness-continuity.cjs');
+const {verifyCheckpoint:verifyContinuityCheckpoint,DOMAIN:CHECKPOINT_CONTINUITY_DOMAIN}=require('./github-attester-transition-continuity-checkpoint.cjs');
+const {entryFor:successionCheckpointEntry,entryHash:successionCheckpointHash,verifySuccession:verifyCheckpointSuccession}=require('./github-transition-continuity-checkpoint-succession.cjs');
+const {verifyWitness:verifySuccessionWitness,DOMAIN:SUCCESSION_WITNESS_DOMAIN}=require('./github-transition-checkpoint-succession-witness.cjs');
+const {entryFor:lineageEntryFor,entryHash:lineageEntryHash,verifyLineage:verifyWitnessLineage}=require('./github-checkpoint-succession-witness-lineage.cjs');
+const {verifyAttestation:verifyLineageAttestation,DOMAIN:LINEAGE_ATTESTATION_DOMAIN}=require('./github-checkpoint-witness-lineage-attestation.cjs');
+const {entryFor:attestationSuccessionEntry,entryHash:attestationSuccessionHash,verifySuccession:verifyAttestationSuccession}=require('./github-checkpoint-lineage-attestation-succession.cjs');
+const {verifyWitness:verifyAttestationSuccessionWitness,DOMAIN:ATTESTATION_SUCCESSION_WITNESS_DOMAIN}=require('./github-checkpoint-attestation-succession-witness.cjs');
+const pairs=Array.from({length:4},()=>crypto.generateKeyPairSync('ed25519'));
+const pin=(i,id)=>({signerId:id,status:'ACTIVE',
+ publicKeyPem:pairs[i].publicKey.export({type:'spki',format:'pem'}),
+ spkiSha256:sha(pairs[i].publicKey.export({type:'spki',format:'der'}))});
+const old=pin(0,'old-root'),next=pin(1,'new-root');
+const witness={...pin(2,'witness-2'),witnessId:'witness-2'};
+const entries=[{witness_id:witness.witnessId,spki_sha256:witness.spkiSha256,
+ public_key_pem:witness.publicKeyPem,operator_domain:'independent-witness',status:'ACTIVE'},
+ {witness_id:'witness-3',spki_sha256:pin(3,'witness-3').spkiSha256,
+ public_key_pem:pin(3,'witness-3').publicKeyPem,
+ operator_domain:'separate-witness',status:'REVOKED'}];
+const sign=(payload,privateKey,domain)=>crypto.sign(null,
+ Buffer.concat([Buffer.from(domain),canonical(payload)]),privateKey).toString('base64url');
+function roster(i,change={}){
+ const p={schema:'palaco.citadel.atelier.witness-trust-roster/1',
+ repository:'Maurits-pixe/PALACO-Citadel',sequence:1,previous_sha256:null,
+ root_signer_id:i===0?old.signerId:next.signerId,
+ archive_operator_domain:'archive-owner',entries,
+ decision:'HOLD',publication:'DENY',release_approved:false,evidence_usable:false,...change};
+ return canonical({payload:p,signature:sign(p,pairs[i].privateKey,ROSTER)});
+}
+const previous=roster(0),successor=roster(1);
+const id='d'.repeat(64),now=Date.parse('2026-11-29T09:00:00Z');
+function proof(patch={},changes={}){
+ const p={schema:'palaco.citadel.atelier.witness-root-transition/1',transition_id:id,
+ previous_roster_sequence:1,previous_roster_sha256:sha(previous),
+ successor_roster_sequence:1,successor_roster_sha256:sha(successor),
+ previous_root_spki_sha256:old.spkiSha256,successor_root_spki_sha256:next.spkiSha256,
+ independent_witness_id:witness.witnessId,archive_operator_domain:'archive-owner',
+ issued_at:'2026-11-29T08:00:00Z',expires_at:'2026-11-29T10:00:00Z',
+ action:'ACKNOWLEDGE_ROOT_TRANSITION_FOR_MANUAL_REVIEW_ONLY',
+ decision:'HOLD',publication:'DENY',release_approved:false,...patch};
+ return canonical({payload:p,
+ previous_signature:sign(p,pairs[0].privateKey,DOMAIN+'PREVIOUS_ROOT\n'),
+ successor_signature:sign(p,pairs[1].privateKey,DOMAIN+'SUCCESSOR_ROOT\n'),
+ witness_signature:sign(p,pairs[2].privateKey,DOMAIN+'WITNESS\n'),...changes});
+}
+const floorOld={sequence:1,head:sha(previous)},floorNew={sequence:1,head:sha(successor)};
+function checkTransition(bytes=proof(),prev=[previous],succ=[successor],a=old,b=next,w=witness,
+ oldFloor=floorOld,newFloor=floorNew,spent=[]){
+ return verifyTransition(prev,succ,a,b,oldFloor,newFloor,w,bytes,now,spent);
+}
+
+const previousContext={previousBytes:[previous],successorBytes:[successor],
+ previousTrust:old,successorTrust:next,previousFloor:floorOld,successorFloor:floorNew,
+ witnessTrust:witness,transitionBytes:proof()};
+const v=verifyTransition(previousContext.previousBytes,previousContext.successorBytes,
+ old,next,floorOld,floorNew,witness,previousContext.transitionBytes,now,[]);
+const first=entryFor(v,previousContext.transitionBytes,1,null);
+const ledger=entries=>canonical({schema:'palaco.citadel.atelier.root-succession-ledger/1',
+ repository:'Maurits-pixe/PALACO-Citadel',entries,
+ decision:'HOLD',publication:'DENY',release_approved:false});
+const floor={sequence:1,head:first.entry_sha256};
+const check=(entries=[first],contexts=[previousContext],f=floor)=>
+ verifyLedger(ledger(entries),contexts,f,now);
+
+const witnessKey=crypto.generateKeyPairSync('ed25519');
+const witnessTrust={witnessId:'succession-observer',
+ publicKeyPem:witnessKey.publicKey.export({type:'spki',format:'pem'}),
+ spkiSha256:sha(witnessKey.publicKey.export({type:'spki',format:'der'})),
+ operatorDomain:'independent-observer',archiveOperatorDomain:'archive-owner',
+ status:'ACTIVE'};
+const observationId='f'.repeat(64);
+function observation(patch={}){
+ const p={schema:'palaco.citadel.atelier.succession-ledger-witness/1',
+ witness_id:witnessTrust.witnessId,observation_id:observationId,
+ ledger_sha256:sha(ledger([first])),ledger_sequence:1,
+ ledger_head_sha256:first.entry_sha256,
+ first_root_spki_sha256:old.spkiSha256,
+ latest_root_spki_sha256:next.spkiSha256,
+ observed_at:'2026-11-29T08:30:00Z',
+ action:'ACKNOWLEDGE_PINNED_SUCCESSION_LEDGER_ONLY',
+ decision:'HOLD',publication:'DENY',release_approved:false,
+ remote_custody_proven:false,...patch};
+ return canonical({payload:p,signature:crypto.sign(null,
+ Buffer.concat([Buffer.from(WITNESS_DOMAIN),canonical(p)]),
+ witnessKey.privateKey).toString('base64url')});
+}
+const verify=(raw=observation(),trust=witnessTrust,pin=floor,bytes=ledger([first]),spent=[])=>
+ verifyWitness(bytes,[previousContext],pin,now,raw,trust,spent);
+
+const secondId='a'.repeat(64);
+const secondObservation=observation({observation_id:secondId,observed_at:'2026-11-29T08:40:00Z'});
+const firstWitness=observation();
+const validated=verifyWitness(ledger([first]),[previousContext],floor,now,firstWitness,witnessTrust,[]);
+const validatedSecond=verifyWitness(ledger([first]),[previousContext],floor,now,secondObservation,witnessTrust,[]);
+const entryA=continuityEntry(validated,firstWitness,witnessTrust,1,null);
+const entryB=continuityEntry(validatedSecond,secondObservation,witnessTrust,2,entryA.entry_sha256);
+const continuities=(entries)=>canonical({schema:'palaco.citadel.atelier.succession-witness-continuity/1',
+ repository:'Maurits-pixe/PALACO-Citadel',entries,decision:'HOLD',publication:'DENY',release_approved:false});
+const base=(raw)=>({observationBytes:raw,ledgerBytes:ledger([first]),transitionContexts:[previousContext],
+ ledgerFloor:floor,witnessTrust});
+const contexts=[base(firstWitness),base(secondObservation)];
+const continuityFloor={sequence:1,head:entryA.entry_sha256};
+const run=(entries=[entryA,entryB],ctx=contexts,external=continuityFloor,spent=[])=>
+ verifyContinuity(continuities(entries),ctx,external,now,spent);
+
+const rosterWitnessEntries=[
+ {witness_id:witnessTrust.witnessId,spki_sha256:witnessTrust.spkiSha256,
+ public_key_pem:witnessTrust.publicKeyPem,operator_domain:witnessTrust.operatorDomain,
+ status:'ACTIVE'},
+ {witness_id:'auxiliary-witness',spki_sha256:pin(3,'auxiliary-witness').spkiSha256,
+ public_key_pem:pin(3,'auxiliary-witness').publicKeyPem,
+ operator_domain:'auxiliary-domain',status:'REVOKED'}];
+function signedRoster(seq,previousHash,list=rosterWitnessEntries,patch={}){
+ const p={schema:'palaco.citadel.atelier.witness-trust-roster/1',
+ repository:'Maurits-pixe/PALACO-Citadel',sequence:seq,previous_sha256:previousHash,
+ root_signer_id:old.signerId,archive_operator_domain:'archive-owner',entries:list,
+ decision:'HOLD',publication:'DENY',release_approved:false,evidence_usable:false,...patch};
+ return canonical({payload:p,signature:sign(p,pairs[0].privateKey,ROSTER)});
+}
+const signed1=signedRoster(1,null);
+const rootTrust=old;
+const rosterPin={sequence:1,head:sha(signed1)};
+const examine=(chain=[signed1],pin=rosterPin,ctx=contexts,history=continuities([entryA,entryB]),
+ contFloor=continuityFloor)=>
+ verifyRevocationContinuity(history,ctx,contFloor,now,chain,rootTrust,pin,[]);
+
+const revocationKey=crypto.generateKeyPairSync('ed25519');
+const revocationTrust={witnessId:'revocation-auditor',
+ publicKeyPem:revocationKey.publicKey.export({type:'spki',format:'pem'}),
+ spkiSha256:sha(revocationKey.publicKey.export({type:'spki',format:'der'})),
+ status:'ACTIVE',operatorDomain:'external-revocation-auditor',
+ archiveOperatorDomain:'archive-owner'};
+const revocationIds=rosterWitnessEntries.filter(x=>x.status==='REVOKED')
+ .map(x=>({witness_id:x.witness_id,spki_sha256:x.spki_sha256}))
+ .sort((a,b)=>a.witness_id.localeCompare(b.witness_id));
+const observationIdRevocation='c'.repeat(64);
+function witnessRevocation(patch={}){
+ const p={schema:'palaco.citadel.atelier.revocation-head-witness/1',
+ witness_id:revocationTrust.witnessId,observation_id:observationIdRevocation,
+ roster_sequence:1,roster_sha256:sha(signed1),
+ continuity_sequence:2,continuity_head_sha256:entryB.entry_sha256,
+ revoked_key_count:revocationIds.length,revoked_keys_sha256:sha(canonical(revocationIds)),
+ observed_at:'2026-11-29T08:45:00Z',
+ action:'ACKNOWLEDGE_PINNED_REVOCATION_HEAD_FOR_REVIEW_ONLY',
+ decision:'HOLD',publication:'DENY',release_approved:false,
+ remote_custody_proven:false,...patch};
+ return canonical({payload:p,signature:crypto.sign(null,
+ Buffer.concat([Buffer.from(REVOCATION_DOMAIN),canonical(p)]),
+ revocationKey.privateKey).toString('base64url')});
+}
+const review=(raw=witnessRevocation(),trust=revocationTrust,rosters=[signed1],
+ rosterFloor=rosterPin,used=[],history=continuities([entryA,entryB]),
+ ctx=contexts,ctxFloor=continuityFloor)=>
+ verifyRevocationWitness(history,ctx,ctxFloor,now,rosters,rootTrust,rosterFloor,
+ raw,trust,used,[]);
+
+const firstSigned=witnessRevocation(),secondSigned=witnessRevocation({
+ observation_id:'e'.repeat(64),observed_at:'2026-11-29T08:50:00Z'});
+const firstVerified=review(firstSigned),secondVerified=review(secondSigned);
+const l1=lineageEntry(firstVerified,firstSigned,revocationTrust,1,null);
+const l2=lineageEntry(secondVerified,secondSigned,revocationTrust,2,l1.entry_sha256);
+const lineage=(entries)=>canonical({schema:'palaco.citadel.atelier.revocation-witness-lineage/1',
+ repository:'Maurits-pixe/PALACO-Citadel',entries,decision:'HOLD',publication:'DENY',release_approved:false});
+const makeContext=(observationBytes)=>({observationBytes,continuityBytes:continuities([entryA,entryB]),
+ continuityContexts:contexts,continuityFloor,rosterBytes:[signed1],rootTrust,
+ witnessTrust:revocationTrust,spentContinuityIds:[]});
+const proofs=[makeContext(firstSigned),makeContext(secondSigned)];
+const lineageFloor={sequence:1,head:l1.entry_sha256};
+const verifyLineageFixture=(items=[l1,l2],ctx=proofs,lFloor=lineageFloor,rFloor=rosterPin,spent=[])=>
+ verifyLineage(lineage(items),ctx,lFloor,rFloor,now,spent);
+
+const cpKey=crypto.generateKeyPairSync('ed25519');
+const cpTrust={witnessId:'lineage-checkpoint-auditor',
+ publicKeyPem:cpKey.publicKey.export({type:'spki',format:'pem'}),
+ spkiSha256:sha(cpKey.publicKey.export({type:'spki',format:'der'})),
+ operatorDomain:'checkpoint-auditor-organization',archiveOperatorDomain:'archive-owner',
+ status:'ACTIVE'};
+const cpId='b'.repeat(64),originalLineage=lineage([l1,l2]);
+function checkpoint(patch={}){
+ const p={schema:'palaco.citadel.atelier.revocation-lineage-checkpoint-witness/1',
+ witness_id:cpTrust.witnessId,observation_id:cpId,
+ lineage_sha256:sha(originalLineage),lineage_sequence:2,
+ lineage_head_sha256:l2.entry_sha256,roster_sequence:1,
+ roster_sha256:sha(signed1),revocation_observation_count:2,
+ observed_at:'2026-11-29T08:55:00Z',
+ action:'ACKNOWLEDGE_PINNED_REVOCATION_LINEAGE_FOR_REVIEW_ONLY',
+ decision:'HOLD',publication:'DENY',release_approved:false,
+ remote_custody_proven:false,...patch};
+ return canonical({payload:p,signature:crypto.sign(null,
+  Buffer.concat([Buffer.from(CHECKPOINT_DOMAIN),canonical(p)]),
+  cpKey.privateKey).toString('base64url')});
+}
+function checkCheckpoint(raw=checkpoint(),trust=cpTrust,lineageBytes=originalLineage,
+ ctx=proofs,lFloor=lineageFloor,rFloor=rosterPin,spent=[],spentRevocation=[]){
+ return verifyCheckpointWitness(lineageBytes,ctx,lFloor,rFloor,now,raw,trust,spent,spentRevocation);
+}
+
+const cpFirst=checkpoint(),cpSecond=checkpoint({
+ observation_id:'a'.repeat(64),observed_at:'2026-11-29T08:58:00Z'});
+const validFirst=checkCheckpoint(cpFirst),validSecond=checkCheckpoint(cpSecond);
+const record1=continuityRecord(validFirst,cpFirst,cpTrust,1,null);
+const record2=continuityRecord(validSecond,cpSecond,cpTrust,2,record1.entry_sha256);
+const history=records=>canonical({schema:'palaco.citadel.atelier.revocation-checkpoint-continuity/1',
+ repository:'Maurits-pixe/PALACO-Citadel',entries:records,
+ decision:'HOLD',publication:'DENY',release_approved:false});
+const context=observationBytes=>({
+ observationBytes,lineageBytes:originalLineage,lineageContexts:proofs,
+ lineageFloor,witnessTrust:cpTrust,spentRevocationIds:[]});
+const histories=[context(cpFirst),context(cpSecond)];
+const checkpointFloor={sequence:1,head:record1.entry_sha256};
+const latestLineage={sequence:2,head:l2.entry_sha256};
+const validateHistory=(records=[record1,record2],ctx=histories,
+ floorPin=checkpointFloor,lineagePin=latestLineage,rPin=rosterPin,spent=[])=>
+ verifyCheckpointContinuity(history(records),ctx,floorPin,lineagePin,rPin,now,spent);
+
+const attesterKey=crypto.generateKeyPairSync('ed25519');
+const attesterTrust={attesterId:'checkpoint-history-external-attester',
+ publicKeyPem:attesterKey.publicKey.export({format:'pem',type:'spki'}),
+ spkiSha256:sha(attesterKey.publicKey.export({format:'der',type:'spki'})),
+ operatorDomain:'separate-checkpoint-custodian',
+ archiveOperatorDomain:'archive-owner',status:'ACTIVE'};
+const attestationId='e'.repeat(64),chain=history([record1,record2]);
+function signedAttestation(patch={}){
+ const p={schema:'palaco.citadel.atelier.revocation-checkpoint-continuity-attestation/1',
+  attester_id:attesterTrust.attesterId,attestation_id:attestationId,
+  continuity_sha256:sha(chain),continuity_sequence:2,
+  continuity_head_sha256:record2.entry_sha256,
+  continuity_floor_sequence:checkpointFloor.sequence,
+  continuity_floor_sha256:checkpointFloor.head,
+  lineage_sequence:latestLineage.sequence,lineage_head_sha256:latestLineage.head,
+  roster_sequence:rosterPin.sequence,roster_sha256:rosterPin.head,
+  observation_count:2,observed_at:'2026-11-29T08:59:00Z',
+  action:'ACKNOWLEDGE_PINNED_CHECKPOINT_CONTINUITY_FOR_REVIEW_ONLY',
+  decision:'HOLD',publication:'DENY',release_approved:false,
+  external_custody_proven:false,...patch};
+ return canonical({payload:p,signature:crypto.sign(null,
+  Buffer.concat([Buffer.from(ATTEST_DOMAIN),canonical(p)]),
+  attesterKey.privateKey).toString('base64url')});
+}
+const validateAttestation=(raw=signedAttestation(),trust=attesterTrust,bytes=chain,
+ ctx=histories,cFloor=checkpointFloor,lFloor=latestLineage,rFloor=rosterPin,used=[],spent=[])=>
+ verifyAttestation(bytes,ctx,cFloor,lFloor,rFloor,now,raw,trust,used,spent);
+
+const attestationA=signedAttestation(),attestationB=signedAttestation({
+ attestation_id:'a'.repeat(64),observed_at:'2026-11-29T08:59:30Z'});
+const checkedA=validateAttestation(attestationA);
+const checkedB=validateAttestation(attestationB);
+const successionA=successionRecord(checkedA,attestationA,attesterTrust,1,null);
+const successionB=successionRecord(checkedB,attestationB,attesterTrust,2,successionA.entry_sha256);
+const successionDoc=rows=>canonical({
+ schema:'palaco.citadel.atelier.checkpoint-attestation-succession/1',
+ repository:'Maurits-pixe/PALACO-Citadel',entries:rows,
+ decision:'HOLD',publication:'DENY',release_approved:false});
+const successionContext=attestationBytes=>({
+ attestationBytes,historyBytes:chain,historyContexts:histories,
+ continuityFloor:checkpointFloor,attesterTrust,spentCheckpointIds:[]});
+const successionContexts=[successionContext(attestationA),successionContext(attestationB)];
+const successionFloor={sequence:1,head:successionA.entry_sha256};
+const latestContinuityPin={sequence:2,head:record2.entry_sha256};
+const checkSuccession=(rows=[successionA,successionB],ctx=successionContexts,
+ floorPin=successionFloor,continuityPin=latestContinuityPin,lineagePin=latestLineage,
+ rosterFloor=rosterPin,spent=[])=>
+ verifySuccession(successionDoc(rows),ctx,floorPin,continuityPin,lineagePin,
+ rosterFloor,now,spent);
+
+const trustWitnessKey=crypto.generateKeyPairSync('ed25519');
+const trustRoot={...old,operatorDomain:'attester-trust-root',
+ archiveOperatorDomain:'archive-owner'};
+const trustWitness={witnessId:'attester-trust-witness',
+ publicKeyPem:trustWitnessKey.publicKey.export({type:'spki',format:'pem'}),
+ spkiSha256:sha(trustWitnessKey.publicKey.export({type:'spki',format:'der'})),
+ status:'ACTIVE',operatorDomain:'separate-roster-auditor'};
+const attesterEntries=[{attester_id:attesterTrust.attesterId,
+ spki_sha256:attesterTrust.spkiSha256,public_key_pem:attesterTrust.publicKeyPem,
+ operator_domain:attesterTrust.operatorDomain,status:'ACTIVE'}];
+function signedTrustRoster(sequence,prev,list=attesterEntries,patch={}){
+ const p={schema:'palaco.citadel.atelier.attester-trust-roster/1',
+ repository:'Maurits-pixe/PALACO-Citadel',sequence,previous_sha256:prev,
+ root_signer_id:trustRoot.signerId,independent_witness_id:trustWitness.witnessId,
+ archive_operator_domain:'archive-owner',entries:list,
+ decision:'HOLD',publication:'DENY',release_approved:false,...patch};
+ return canonical({payload:p,root_signature:sign(p,pairs[0].privateKey,TRUST_DOMAIN+'ROOT\n'),
+ witness_signature:sign(p,trustWitnessKey.privateKey,TRUST_DOMAIN+'WITNESS\n')});
+}
+const trust1=signedTrustRoster(1,null);
+const trustFloor={sequence:1,head:sha(trust1)};
+const attestContexts=[successionContext(attestationA),successionContext(attestationB)];
+const validSuccession=successionDoc([successionA,successionB]);
+const checkTrust=(rosters=[trust1],latest=trustFloor,ctx=attestContexts,
+ bytes=validSuccession,minimum=trustFloor)=>
+ verifyWithTrust(bytes,ctx,successionFloor,latestContinuityPin,latestLineage,
+ rosterPin,now,rosters,trustRoot,trustWitness,minimum,latest,[]);
+
+const successorKey=crypto.generateKeyPairSync('ed25519');
+const successorRoot={signerId:'successor-attester-root',
+ publicKeyPem:successorKey.publicKey.export({format:'pem',type:'spki'}),
+ spkiSha256:sha(successorKey.publicKey.export({format:'der',type:'spki'})),
+ operatorDomain:'successor-trust-organization',archiveOperatorDomain:'archive-owner',
+ status:'ACTIVE'};
+const secondWitnessKey=crypto.generateKeyPairSync('ed25519');
+const separateWitness={witnessId:'attester-transition-external-observer',
+ publicKeyPem:secondWitnessKey.publicKey.export({format:'pem',type:'spki'}),
+ spkiSha256:sha(secondWitnessKey.publicKey.export({format:'der',type:'spki'})),
+ operatorDomain:'external-succession-auditor',status:'ACTIVE'};
+function successorRoster(list=attesterEntries,patch={}){
+ const p={schema:'palaco.citadel.atelier.attester-trust-roster/1',
+ repository:'Maurits-pixe/PALACO-Citadel',sequence:1,previous_sha256:null,
+ root_signer_id:successorRoot.signerId,independent_witness_id:trustWitness.witnessId,
+ archive_operator_domain:'archive-owner',entries:list,
+ decision:'HOLD',publication:'DENY',release_approved:false,...patch};
+ return canonical({payload:p,
+ root_signature:sign(p,successorKey.privateKey,TRUST_DOMAIN+'ROOT\n'),
+ witness_signature:sign(p,trustWitnessKey.privateKey,TRUST_DOMAIN+'WITNESS\n')});
+}
+const successorBytes=successorRoster();
+const nextFloor={sequence:1,head:sha(successorBytes)};
+const transitionId='b'.repeat(64);
+function transition(patch={},overrides={}){
+ const p={schema:'palaco.citadel.atelier.attester-trust-root-transition/1',
+ transition_id:transitionId,previous_roster_sequence:1,
+ previous_roster_sha256:sha(trust1),successor_roster_sequence:1,
+ successor_roster_sha256:sha(successorBytes),
+ previous_root_spki_sha256:trustRoot.spkiSha256,
+ successor_root_spki_sha256:successorRoot.spkiSha256,
+ independent_witness_id:separateWitness.witnessId,
+ witness_spki_sha256:separateWitness.spkiSha256,
+ archive_operator_domain:'archive-owner',
+ issued_at:'2026-11-29T08:00:00Z',expires_at:'2026-11-29T10:00:00Z',
+ action:'ACKNOWLEDGE_ATTESTER_ROOT_TRANSITION_FOR_MANUAL_REVIEW_ONLY',
+ decision:'HOLD',publication:'DENY',release_approved:false,...patch};
+ return canonical({payload:p,
+ previous_signature:sign(p,pairs[0].privateKey,TRANSITION_DOMAIN+'PREVIOUS_ROOT\n'),
+ successor_signature:sign(p,successorKey.privateKey,TRANSITION_DOMAIN+'SUCCESSOR_ROOT\n'),
+ witness_signature:sign(p,secondWitnessKey.privateKey,TRANSITION_DOMAIN+'WITNESS\n'),
+ ...overrides});
+}
+const inspectTransition=(proof=transition(),prev=[trust1],succ=[successorBytes],
+ before=trustRoot,after=successorRoot,rosterSigner=trustWitness,observer=separateWitness,
+ beforeFloor=trustFloor,beforePin=trustFloor,afterFloor=nextFloor,afterPin=nextFloor,
+ used=[])=>verifyAttesterTransition(prev,succ,before,after,rosterSigner,observer,
+ beforeFloor,beforePin,afterFloor,afterPin,proof,now,used);
+
+const thirdKey=crypto.generateKeyPairSync('ed25519');
+const thirdRoot={signerId:'third-attester-root',
+ publicKeyPem:thirdKey.publicKey.export({format:'pem',type:'spki'}),
+ spkiSha256:sha(thirdKey.publicKey.export({format:'der',type:'spki'})),
+ operatorDomain:'third-trust-organization',archiveOperatorDomain:'archive-owner',
+ status:'ACTIVE'};
+const thirdRoster=(()=>{
+ const p={schema:'palaco.citadel.atelier.attester-trust-roster/1',
+ repository:'Maurits-pixe/PALACO-Citadel',sequence:1,previous_sha256:null,
+ root_signer_id:thirdRoot.signerId,independent_witness_id:trustWitness.witnessId,
+ archive_operator_domain:'archive-owner',entries:attesterEntries,
+ decision:'HOLD',publication:'DENY',release_approved:false};
+ return canonical({payload:p,root_signature:sign(p,thirdKey.privateKey,TRUST_DOMAIN+'ROOT\n'),
+ witness_signature:sign(p,trustWitnessKey.privateKey,TRUST_DOMAIN+'WITNESS\n')});
+})();
+const thirdFloor={sequence:1,head:sha(thirdRoster)};
+function secondTransition(patch={}){
+ const p={schema:'palaco.citadel.atelier.attester-trust-root-transition/1',
+ transition_id:'c'.repeat(64),previous_roster_sequence:1,
+ previous_roster_sha256:sha(successorBytes),
+ successor_roster_sequence:1,successor_roster_sha256:sha(thirdRoster),
+ previous_root_spki_sha256:successorRoot.spkiSha256,
+ successor_root_spki_sha256:thirdRoot.spkiSha256,
+ independent_witness_id:separateWitness.witnessId,
+ witness_spki_sha256:separateWitness.spkiSha256,
+ archive_operator_domain:'archive-owner',
+ issued_at:'2026-11-29T08:05:00Z',expires_at:'2026-11-29T10:00:00Z',
+ action:'ACKNOWLEDGE_ATTESTER_ROOT_TRANSITION_FOR_MANUAL_REVIEW_ONLY',
+ decision:'HOLD',publication:'DENY',release_approved:false,...patch};
+ return canonical({payload:p,
+ previous_signature:sign(p,successorKey.privateKey,TRANSITION_DOMAIN+'PREVIOUS_ROOT\n'),
+ successor_signature:sign(p,thirdKey.privateKey,TRANSITION_DOMAIN+'SUCCESSOR_ROOT\n'),
+ witness_signature:sign(p,secondWitnessKey.privateKey,TRANSITION_DOMAIN+'WITNESS\n')});
+}
+const context1={transitionBytes:transition(),previousBytes:[trust1],
+ successorBytes:[successorBytes],previousRoot:trustRoot,successorRoot,
+ rosterWitness:trustWitness,independentWitness:separateWitness,
+ previousFloor:trustFloor,previousLatestPin:trustFloor,
+ successorFloor:nextFloor,successorLatestPin:nextFloor};
+const context2={transitionBytes:secondTransition(),previousBytes:[successorBytes],
+ successorBytes:[thirdRoster],previousRoot:successorRoot,successorRoot:thirdRoot,
+ rosterWitness:trustWitness,independentWitness:separateWitness,
+ previousFloor:nextFloor,previousLatestPin:nextFloor,
+ successorFloor:thirdFloor,successorLatestPin:thirdFloor};
+const verified1=verifyAttesterTransition(context1.previousBytes,context1.successorBytes,
+ trustRoot,successorRoot,trustWitness,separateWitness,trustFloor,trustFloor,
+ nextFloor,nextFloor,context1.transitionBytes,now);
+const verified2=verifyAttesterTransition(context2.previousBytes,context2.successorBytes,
+ successorRoot,thirdRoot,trustWitness,separateWitness,nextFloor,nextFloor,
+ thirdFloor,thirdFloor,context2.transitionBytes,now);
+const row1=ledgerEntry(verified1,context1.transitionBytes,1,null);
+const row2=ledgerEntry(verified2,context2.transitionBytes,2,row1.entry_sha256);
+const signedLedger=(items)=>canonical({
+ schema:'palaco.citadel.atelier.attester-root-transition-ledger/1',
+ repository:'Maurits-pixe/PALACO-Citadel',entries:items,
+ decision:'HOLD',publication:'DENY',release_approved:false});
+const pinnedFloor={sequence:1,head:row1.entry_sha256};
+const inspectLedger=(rows=[row1,row2],contexts=[context1,context2],floor=pinnedFloor,
+ spent=[])=>verifyAttesterLedger(signedLedger(rows),contexts,floor,now,spent);
+
+const auditKey=crypto.generateKeyPairSync('ed25519');
+const auditTrust={witnessId:'attester-transition-ledger-external-auditor',
+ publicKeyPem:auditKey.publicKey.export({format:'pem',type:'spki'}),
+ spkiSha256:sha(auditKey.publicKey.export({format:'der',type:'spki'})),
+ operatorDomain:'separate-transition-ledger-reviewer',
+ archiveOperatorDomain:'archive-owner',status:'ACTIVE'};
+const ledgerBytes=signedLedger([row1,row2]),auditId='e'.repeat(64);
+function witnessLedger(patch={}){
+ const p={schema:'palaco.citadel.atelier.attester-transition-ledger-witness/1',
+ witness_id:auditTrust.witnessId,observation_id:auditId,
+ ledger_sha256:sha(ledgerBytes),ledger_sequence:2,
+ ledger_head_sha256:row2.entry_sha256,
+ minimum_sequence:1,minimum_head_sha256:row1.entry_sha256,
+ initial_root_spki_sha256:trustRoot.spkiSha256,
+ latest_candidate_root_spki_sha256:thirdRoot.spkiSha256,
+ transition_count:2,observed_at:'2026-11-29T08:30:00Z',
+ action:'ACKNOWLEDGE_PINNED_ATTESTER_TRANSITION_LEDGER_FOR_REVIEW_ONLY',
+ decision:'HOLD',publication:'DENY',release_approved:false,
+ remote_custody_proven:false,...patch};
+ return canonical({payload:p,signature:crypto.sign(null,
+ Buffer.concat([Buffer.from(LEDGER_WITNESS_DOMAIN),canonical(p)]),
+ auditKey.privateKey).toString('base64url')});
+}
+const verifyAudit=(raw=witnessLedger(),pin=auditTrust,bytes=ledgerBytes,
+ floor=pinnedFloor,ctx=[context1,context2],spent=[],spentTransitions=[])=>
+ verifyTransitionWitness(bytes,ctx,floor,now,raw,pin,spent,spentTransitions);
+
+const auditFirstSigned=witnessLedger();
+const auditSecondSigned=witnessLedger({observation_id:'a'.repeat(64),
+ observed_at:'2026-11-29T08:35:00Z'});
+const checkedFirst=verifyAudit(auditFirstSigned),checkedSecond=verifyAudit(auditSecondSigned);
+const continuity1=continuityEntryFor(checkedFirst,auditFirstSigned,auditTrust,1,null);
+const continuity2=continuityEntryFor(checkedSecond,auditSecondSigned,auditTrust,2,continuity1.entry_sha256);
+const signedContinuity=entries=>canonical({
+ schema:'palaco.citadel.atelier.attester-transition-witness-continuity/1',
+ repository:'Maurits-pixe/PALACO-Citadel',entries,
+ decision:'HOLD',publication:'DENY',release_approved:false});
+const auditContext=observationBytes=>({observationBytes,ledgerBytes,
+ transitionContexts:[context1,context2],witnessTrust:auditTrust,spentTransitions:[]});
+const contextsContinuity=[auditContext(auditFirstSigned),auditContext(auditSecondSigned)];
+const floorContinuity={sequence:1,head:continuity1.entry_sha256};
+const latestLedgerPin={sequence:2,head:row2.entry_sha256};
+const verifyHistory=(entries=[continuity1,continuity2],contexts=contextsContinuity,
+ floor=floorContinuity,latest=latestLedgerPin,spent=[])=>
+ verifyTransitionWitnessContinuity(signedContinuity(entries),contexts,floor,latest,now,spent);
+
+const checkpointWitnessKey=crypto.generateKeyPairSync('ed25519');
+const checkpointWitnessTrust={witnessId:'attester-continuity-checkpoint-separate-auditor',
+ publicKeyPem:checkpointWitnessKey.publicKey.export({format:'pem',type:'spki'}),
+ spkiSha256:sha(checkpointWitnessKey.publicKey.export({format:'der',type:'spki'})),
+ operatorDomain:'separate-continuity-checkpoint-reviewer',
+ archiveOperatorDomain:'archive-owner',status:'ACTIVE'};
+const continuityBytes=signedContinuity([continuity1,continuity2]);
+const checkpointObservationId='d'.repeat(64);
+function continuityCheckpoint(patch={}){
+ const p={schema:'palaco.citadel.atelier.attester-transition-witness-continuity-checkpoint/1',
+  checkpoint_id:checkpointObservationId,witness_id:checkpointWitnessTrust.witnessId,
+  continuity_sha256:sha(continuityBytes),continuity_sequence:2,
+  continuity_head_sha256:continuity2.entry_sha256,
+  continuity_floor_sequence:floorContinuity.sequence,
+  continuity_floor_sha256:floorContinuity.head,
+  ledger_sequence:latestLedgerPin.sequence,
+  ledger_head_sha256:latestLedgerPin.head,
+  latest_candidate_root_spki_sha256:thirdRoot.spkiSha256,observation_count:2,
+  observed_at:'2026-11-29T08:40:00Z',
+  action:'ACKNOWLEDGE_PINNED_ATTESTER_TRANSITION_WITNESS_CONTINUITY_FOR_REVIEW_ONLY',
+  decision:'HOLD',publication:'DENY',release_approved:false,
+  remote_custody_proven:false,...patch};
+ return canonical({payload:p,signature:crypto.sign(null,
+  Buffer.concat([Buffer.from(CHECKPOINT_CONTINUITY_DOMAIN),canonical(p)]),
+  checkpointWitnessKey.privateKey).toString('base64url')});
+}
+const checkContinuityCheckpoint=(raw=continuityCheckpoint(),trust=checkpointWitnessTrust,
+ bytes=continuityBytes,contexts=contextsContinuity,floor=floorContinuity,
+ newest=latestLedgerPin,spent=[],spentObservations=[])=>
+ verifyContinuityCheckpoint(bytes,contexts,floor,newest,now,raw,trust,spent,spentObservations);
+
+const successionCheckpointFirst=continuityCheckpoint();
+const successionCheckpointSecond=continuityCheckpoint({
+ checkpoint_id:'b'.repeat(64),observed_at:'2026-11-29T08:45:00Z'});
+const successionCheckedFirst=checkContinuityCheckpoint(successionCheckpointFirst);
+const successionCheckedSecond=checkContinuityCheckpoint(successionCheckpointSecond);
+const successionCheckpointOne=successionCheckpointEntry(successionCheckedFirst,
+ successionCheckpointFirst,checkpointWitnessTrust,1,null);
+const successionCheckpointTwo=successionCheckpointEntry(successionCheckedSecond,
+ successionCheckpointSecond,checkpointWitnessTrust,2,successionCheckpointOne.entry_sha256);
+const successionCheckpointDoc=entries=>canonical({
+ schema:'palaco.citadel.atelier.transition-continuity-checkpoint-succession/1',
+ repository:'Maurits-pixe/PALACO-Citadel',entries,
+ decision:'HOLD',publication:'DENY',release_approved:false});
+const successionCheckpointContext=checkpointBytes=>({
+ checkpointBytes,continuityBytes,continuityContexts:contextsContinuity,
+ checkpointTrust:checkpointWitnessTrust,spentObservationIds:[]});
+const successionCheckpointContexts=[
+ successionCheckpointContext(successionCheckpointFirst),
+ successionCheckpointContext(successionCheckpointSecond)];
+const successionCheckpointFloor={sequence:1,head:successionCheckpointOne.entry_sha256};
+const latestContinuityCheckpointPin={sequence:2,head:continuity2.entry_sha256};
+const runCheckpointSuccession=(entries=[successionCheckpointOne,successionCheckpointTwo],
+ contexts=successionCheckpointContexts,floor=successionCheckpointFloor,
+ latestContinuity=latestContinuityCheckpointPin,latestLedger=latestLedgerPin,
+ spent=[])=>verifyCheckpointSuccession(successionCheckpointDoc(entries),contexts,
+ floor,latestContinuity,latestLedger,now,spent);
+
+const reviewerKey=crypto.generateKeyPairSync('ed25519');
+const reviewerTrust={witnessId:'checkpoint-succession-third-layer-witness',
+ publicKeyPem:reviewerKey.publicKey.export({format:'pem',type:'spki'}),
+ spkiSha256:sha(reviewerKey.publicKey.export({format:'der',type:'spki'})),
+ operatorDomain:'checkpoint-succession-external-reviewer',
+ archiveOperatorDomain:'archive-owner',status:'ACTIVE'};
+const originalSuccessionBytes=successionCheckpointDoc([
+ successionCheckpointOne,successionCheckpointTwo]);
+const reviewerObservationId='9'.repeat(64);
+function signedSuccessionWitness(patch={}){
+ const p={schema:'palaco.citadel.atelier.transition-checkpoint-succession-witness/1',
+ witness_id:reviewerTrust.witnessId,observation_id:reviewerObservationId,
+ succession_sha256:sha(originalSuccessionBytes),succession_sequence:2,
+ succession_head_sha256:successionCheckpointTwo.entry_sha256,
+ succession_floor_sequence:successionCheckpointFloor.sequence,
+ succession_floor_sha256:successionCheckpointFloor.head,
+ continuity_sequence:latestContinuityCheckpointPin.sequence,
+ continuity_head_sha256:latestContinuityCheckpointPin.head,
+ ledger_sequence:latestLedgerPin.sequence,ledger_head_sha256:latestLedgerPin.head,
+ latest_candidate_root_spki_sha256:thirdRoot.spkiSha256,checkpoint_count:2,
+ observed_at:'2026-11-29T08:50:00Z',
+ action:'ACKNOWLEDGE_PINNED_TRANSITION_CHECKPOINT_SUCCESSION_FOR_REVIEW_ONLY',
+ decision:'HOLD',publication:'DENY',release_approved:false,
+ remote_custody_proven:false,...patch};
+ return canonical({payload:p,signature:crypto.sign(null,
+  Buffer.concat([Buffer.from(SUCCESSION_WITNESS_DOMAIN),canonical(p)]),
+  reviewerKey.privateKey).toString('base64url')});
+}
+const reviewSuccession=(proof=signedSuccessionWitness(),trust=reviewerTrust,
+ bytes=originalSuccessionBytes,contexts=successionCheckpointContexts,
+ floor=successionCheckpointFloor,latestContinuity=latestContinuityCheckpointPin,
+ latestLedger=latestLedgerPin,spent=[],spentCheckpoints=[])=>
+ verifySuccessionWitness(bytes,contexts,floor,latestContinuity,latestLedger,
+ now,proof,trust,spent,spentCheckpoints);
+
+const lineageWitnessOne=signedSuccessionWitness();
+const lineageWitnessTwo=signedSuccessionWitness({
+ observation_id:'8'.repeat(64),observed_at:'2026-11-29T08:55:00Z'});
+const lineageVerifiedOne=reviewSuccession(lineageWitnessOne);
+const lineageVerifiedTwo=reviewSuccession(lineageWitnessTwo);
+const lineageOne=lineageEntryFor(lineageVerifiedOne,lineageWitnessOne,reviewerTrust,1,null);
+const lineageTwo=lineageEntryFor(lineageVerifiedTwo,lineageWitnessTwo,reviewerTrust,2,lineageOne.entry_sha256);
+const witnessLineageDoc=entries=>canonical({
+ schema:'palaco.citadel.atelier.checkpoint-succession-witness-lineage/1',
+ repository:'Maurits-pixe/PALACO-Citadel',entries,
+ decision:'HOLD',publication:'DENY',release_approved:false});
+const lineageContext=observationBytes=>({
+ observationBytes,successionBytes:originalSuccessionBytes,
+ successionContexts:successionCheckpointContexts,witnessTrust:reviewerTrust,
+ spentCheckpoints:[]});
+const lineageContexts=[lineageContext(lineageWitnessOne),lineageContext(lineageWitnessTwo)];
+const witnessLineageFloor={sequence:1,head:lineageOne.entry_sha256};
+const latestSuccessionPin={sequence:2,head:successionCheckpointTwo.entry_sha256};
+const validateWitnessLineage=(entries=[lineageOne,lineageTwo],contexts=lineageContexts,
+ floor=witnessLineageFloor,successionPin=latestSuccessionPin,
+ continuityPin=latestContinuityCheckpointPin,ledgerPin=latestLedgerPin,spent=[])=>
+ verifyWitnessLineage(witnessLineageDoc(entries),contexts,floor,successionPin,
+ continuityPin,ledgerPin,now,spent);
+
+const lineageAttestorKey=crypto.generateKeyPairSync('ed25519');
+const lineageAttestorTrust={attesterId:'checkpoint-lineage-separate-final-attestor',
+ publicKeyPem:lineageAttestorKey.publicKey.export({format:'pem',type:'spki'}),
+ spkiSha256:sha(lineageAttestorKey.publicKey.export({format:'der',type:'spki'})),
+ operatorDomain:'checkpoint-lineage-independent-attestor',
+ archiveOperatorDomain:'archive-owner',status:'ACTIVE'};
+const originalLineageBytes=witnessLineageDoc([lineageOne,lineageTwo]);
+const attestationIdentifier='7'.repeat(64);
+function signedLineageAttestation(patch={}){
+ const p={schema:'palaco.citadel.atelier.checkpoint-witness-lineage-attestation/1',
+ attestation_id:attestationIdentifier,attester_id:lineageAttestorTrust.attesterId,
+ lineage_sha256:sha(originalLineageBytes),lineage_sequence:2,
+ lineage_head_sha256:lineageTwo.entry_sha256,
+ lineage_floor_sequence:witnessLineageFloor.sequence,
+ lineage_floor_sha256:witnessLineageFloor.head,
+ succession_sequence:latestSuccessionPin.sequence,
+ succession_head_sha256:latestSuccessionPin.head,
+ continuity_sequence:latestContinuityCheckpointPin.sequence,
+ continuity_head_sha256:latestContinuityCheckpointPin.head,
+ ledger_sequence:latestLedgerPin.sequence,ledger_head_sha256:latestLedgerPin.head,
+ latest_candidate_root_spki_sha256:thirdRoot.spkiSha256,
+ observation_count:2,observed_at:'2026-11-29T08:58:00Z',
+ action:'ACKNOWLEDGE_PINNED_CHECKPOINT_WITNESS_LINEAGE_FOR_REVIEW_ONLY',
+ decision:'HOLD',publication:'DENY',release_approved:false,
+ remote_custody_proven:false,...patch};
+ return canonical({payload:p,signature:crypto.sign(null,
+ Buffer.concat([Buffer.from(LINEAGE_ATTESTATION_DOMAIN),canonical(p)]),
+ lineageAttestorKey.privateKey).toString('base64url')});
+}
+const verifyFinalAttestation=(proof=signedLineageAttestation(),trust=lineageAttestorTrust,
+ bytes=originalLineageBytes,contexts=lineageContexts,floor=witnessLineageFloor,
+ succession=latestSuccessionPin,continuity=latestContinuityCheckpointPin,
+ ledger=latestLedgerPin,spent=[],spentWitnesses=[])=>
+ verifyLineageAttestation(bytes,contexts,floor,succession,continuity,ledger,now,
+ proof,trust,spent,spentWitnesses);
+
+const v43AttestationA=signedLineageAttestation();
+const v43AttestationB=signedLineageAttestation({
+ attestation_id:'6'.repeat(64),observed_at:'2026-11-29T08:59:30Z'});
+const v43VerifiedA=verifyFinalAttestation(v43AttestationA);
+const v43VerifiedB=verifyFinalAttestation(v43AttestationB);
+const v43EntryA=attestationSuccessionEntry(v43VerifiedA,v43AttestationA,lineageAttestorTrust,1,null);
+const v43EntryB=attestationSuccessionEntry(v43VerifiedB,v43AttestationB,lineageAttestorTrust,2,v43EntryA.entry_sha256);
+const v43Document=rows=>canonical({
+ schema:'palaco.citadel.atelier.checkpoint-lineage-attestation-succession/1',
+ repository:'Maurits-pixe/PALACO-Citadel',entries:rows,
+ decision:'HOLD',publication:'DENY',release_approved:false});
+const v43Context=attestationBytes=>({
+ attestationBytes,lineageBytes:originalLineageBytes,
+ lineageContexts,attesterTrust:lineageAttestorTrust,spentWitnesses:[]});
+const v43Contexts=[v43Context(v43AttestationA),v43Context(v43AttestationB)];
+const v43Floor={sequence:1,head:v43EntryA.entry_sha256};
+const v43LineagePin={sequence:2,head:lineageTwo.entry_sha256};
+const v43Check=(rows=[v43EntryA,v43EntryB],contexts=v43Contexts,
+ floor=v43Floor,lineage=v43LineagePin,succession=latestSuccessionPin,
+ continuity=latestContinuityCheckpointPin,ledger=latestLedgerPin,spent=[])=>
+ verifyAttestationSuccession(v43Document(rows),contexts,floor,lineage,succession,
+ continuity,ledger,now,spent);
+
+const v44Key=crypto.generateKeyPairSync('ed25519');
+const v44Trust={witnessId:'checkpoint-attestation-succession-external-reviewer',
+ publicKeyPem:v44Key.publicKey.export({format:'pem',type:'spki'}),
+ spkiSha256:sha(v44Key.publicKey.export({format:'der',type:'spki'})),
+ operatorDomain:'checkpoint-attestation-succession-observer',
+ archiveOperatorDomain:'archive-owner',status:'ACTIVE'};
+const v44Bytes=v43Document([v43EntryA,v43EntryB]);
+const v44ObservationId='5'.repeat(64);
+function v44Proof(patch={}){
+ const p={schema:'palaco.citadel.atelier.checkpoint-attestation-succession-witness/1',
+ observation_id:v44ObservationId,witness_id:v44Trust.witnessId,
+ attestation_succession_sha256:sha(v44Bytes),
+ attestation_succession_sequence:2,
+ attestation_succession_head_sha256:v43EntryB.entry_sha256,
+ attestation_succession_floor_sequence:v43Floor.sequence,
+ attestation_succession_floor_sha256:v43Floor.head,
+ lineage_sequence:v43LineagePin.sequence,lineage_head_sha256:v43LineagePin.head,
+ checkpoint_succession_sequence:latestSuccessionPin.sequence,
+ checkpoint_succession_head_sha256:latestSuccessionPin.head,
+ continuity_sequence:latestContinuityCheckpointPin.sequence,
+ continuity_head_sha256:latestContinuityCheckpointPin.head,
+ transition_ledger_sequence:latestLedgerPin.sequence,
+ transition_ledger_head_sha256:latestLedgerPin.head,
+ latest_candidate_root_spki_sha256:thirdRoot.spkiSha256,
+ attestation_count:2,observed_at:'2026-11-29T09:00:00Z',
+ action:'ACKNOWLEDGE_PINNED_CHECKPOINT_ATTESTATION_SUCCESSION_FOR_REVIEW_ONLY',
+ decision:'HOLD',publication:'DENY',release_approved:false,
+ remote_custody_proven:false,...patch};
+ return canonical({payload:p,signature:crypto.sign(null,
+ Buffer.concat([Buffer.from(ATTESTATION_SUCCESSION_WITNESS_DOMAIN),canonical(p)]),
+ v44Key.privateKey).toString('base64url')});
+}
+const verifyV44=(proof=v44Proof(),trust=v44Trust,bytes=v44Bytes,
+ contexts=v43Contexts,floor=v43Floor,lineage=v43LineagePin,
+ checkpoints=latestSuccessionPin,continuity=latestContinuityCheckpointPin,
+ ledger=latestLedgerPin,spent=[],spentAttestations=[])=>
+ verifyAttestationSuccessionWitness(bytes,contexts,floor,lineage,checkpoints,
+ continuity,ledger,now,proof,trust,spent,spentAttestations);
+test('independent Ed25519 witness binds signed attestation succession and preserves HOLD',()=>{
+ const r=verifyV44();
+ assert.equal(r.result,'PINNED_CHECKPOINT_ATTESTATION_SUCCESSION_WITNESSED_FOR_REVIEW_ONLY');
+ assert.equal(r.attestation_succession_sequence,2);
+ assert.equal(r.attestation_count,2);assert.equal(r.root_activated,false);
+ assert.equal(r.transfer_performed,false);assert.equal(r.release_approved,false);
+});
+test('exact source bytes, historic floor and all four external current pins are signed',()=>{
+ for(const patch of [
+ {attestation_succession_sha256:'f'.repeat(64)},
+ {attestation_succession_sequence:3},
+ {attestation_succession_head_sha256:'f'.repeat(64)},
+ {attestation_succession_floor_sequence:2},
+ {attestation_succession_floor_sha256:'f'.repeat(64)},
+ {lineage_sequence:3},{lineage_head_sha256:'f'.repeat(64)},
+ {checkpoint_succession_sequence:3},
+ {checkpoint_succession_head_sha256:'f'.repeat(64)},
+ {continuity_sequence:3},{continuity_head_sha256:'f'.repeat(64)},
+ {transition_ledger_sequence:3},
+ {transition_ledger_head_sha256:'f'.repeat(64)},
+ {latest_candidate_root_spki_sha256:'f'.repeat(64)},
+ {attestation_count:3}
+ ])assert.throws(()=>verifyV44(v44Proof(patch)),/split-view/);
+});
+test('externally pinned historic minimum and current head conflicts deny review',()=>{
+ assert.throws(()=>verifyV44(undefined,undefined,undefined,undefined,
+ {sequence:2,head:'f'.repeat(64)}),/divergent external floor/);
+ assert.throws(()=>verifyV44(undefined,undefined,undefined,undefined,
+ undefined,{sequence:2,head:'f'.repeat(64)}),/split-view/);
+ assert.throws(()=>verifyV44(undefined,undefined,undefined,undefined,
+ undefined,undefined,{sequence:2,head:'f'.repeat(64)}),/split-view/);
+ assert.throws(()=>verifyV44(undefined,undefined,undefined,undefined,
+ undefined,undefined,undefined,{sequence:2,head:'f'.repeat(64)}),/split-view/);
+ assert.throws(()=>verifyV44(undefined,undefined,undefined,undefined,
+ undefined,undefined,undefined,undefined,{sequence:2,head:'f'.repeat(64)}),
+ /split-view/);
+});
+test('witness signer key and operator cannot equal any historic attestor or root',()=>{
+ assert.throws(()=>verifyV44(undefined,{...v44Trust,
+ spkiSha256:lineageAttestorTrust.spkiSha256}),/overlaps/);
+ assert.throws(()=>verifyV44(undefined,{...v44Trust,
+ spkiSha256:trustRoot.spkiSha256}),/overlaps/);
+ assert.throws(()=>verifyV44(undefined,{...v44Trust,
+ operatorDomain:reviewerTrust.operatorDomain}),/overlaps/);
+ assert.throws(()=>verifyV44(undefined,{...v44Trust,
+ status:'REVOKED'}),/Missing externally pinned/);
+});
+test('used observation, stale/future statement and forged GO refuse validation',()=>{
+ assert.throws(()=>verifyV44(undefined,undefined,undefined,undefined,undefined,
+ undefined,undefined,undefined,undefined,[v44ObservationId]),/replay/);
+ assert.throws(()=>verifyV44(v44Proof({observed_at:'2026-11-27T09:00:00Z'})),/Stale/);
+ assert.throws(()=>verifyV44(v44Proof({observed_at:'2026-11-29T10:00:00Z'})),/future/);
+ assert.throws(()=>verifyV44(v44Proof({release_approved:true})),/forged GO/);
+ assert.throws(()=>verifyV44(v44Proof({remote_custody_proven:true})),/forged GO/);
+});
+test('invalid signature, noncanonical witness and earlier spent proof fail closed',()=>{
+ const altered=JSON.parse(v44Proof());altered.payload.observed_at='2026-11-29T09:01:00Z';
+ assert.throws(()=>verifyV44(canonical(altered)),/signature/);
+ assert.throws(()=>verifyV44(Buffer.concat([v44Proof(),Buffer.from(' ')])),
+ /Noncanonical/);
+ assert.throws(()=>verifyV44(undefined,{...v44Trust,spkiSha256:'f'.repeat(64)}),
+ /SPKI pin mismatch/);
+ assert.throws(()=>verifyV44(undefined,undefined,undefined,undefined,undefined,
+ undefined,undefined,undefined,undefined,[],['6'.repeat(64)]),/spent/);
+ const forged=canonical({...JSON.parse(v44Bytes),release_approved:true});
+ assert.throws(()=>verifyV44(undefined,undefined,forged),/unauthorized/);
+});
