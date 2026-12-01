@@ -350,6 +350,8 @@ jobs:
         run: node --test modules/samenleving-natuur/registry-pin-verified-attestation-cas-proof-issuance.test.mjs
       - name: Issuer-side P-256 re-verification before CAS proof mint and TOCTOU regressions
         run: node --test modules/samenleving-natuur/registry-pin-issuer-reverified-cas-proof.test.mjs
+      - name: Isolated issuer child-process P-256 re-verification and signed capsule QA
+        run: node --test modules/samenleving-natuur/registry-pin-isolated-cas-issuer-ci.test.mjs
       - name: Install dependencies
         run: npm ci --ignore-scripts
       - name: Install Chromium
