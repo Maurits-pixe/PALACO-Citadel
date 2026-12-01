@@ -8,6 +8,9 @@ const ROW=['schema','registryKey','nonceSha256','readerId','epoch','anchorSha256
 const ENVELOPE=['snapshot','storeId','storePublicJwk','expectedStoreFingerprint','signatureBase64Url'];
 const HEX=/^[0-9a-f]{64}$/;
 const P256_ORDER=BigInt('0xffffffff00000000ffffffffffffffffbce6faada7179e84f3b9cac2fc632551');
+const P256_FIELD=BigInt('0xffffffff00000001000000000000000000000000ffffffffffffffffffffffff');
+const P256_B=BigInt('0x5ac635d8aa3a93e7b3ebbd55769886bc651d06b0cc53b0f63bce3c3e27d2604b');
+const modField=value=>((value%P256_FIELD)+P256_FIELD)%P256_FIELD;
 // Require minimal, positive, nonzero, in-range P-256 DER INTEGERs.
 function canonicalStorageSignature(signature){
  if(signature.length<8||signature.length>72||
@@ -92,6 +95,14 @@ export function inspectNonceCommitReconciliation(input={}){
   if(xBytes.length!==32||yBytes.length!==32||
      xBytes.toString('base64url')!==jwk.x||
      yBytes.toString('base64url')!==jwk.y)
+   return deny('INVALID_STORAGE_ATTESTATION');
+  // Canonical base64url is not sufficient: the store key must be an
+  // affine point on P-256, with coordinates inside the field bounds.
+  const pointX=BigInt('0x'+xBytes.toString('hex'));
+  const pointY=BigInt('0x'+yBytes.toString('hex'));
+  if(pointX>=P256_FIELD||pointY>=P256_FIELD||
+     modField(pointY*pointY)!==
+       modField(pointX*pointX*pointX-3n*pointX+P256_B))
    return deny('INVALID_STORAGE_ATTESTATION');
   const key=createPublicKey({format:'jwk',key:jwk});
   const fingerprint=createHash('sha256').update(key.export({format:'der',type:'spki'})).digest('hex');
