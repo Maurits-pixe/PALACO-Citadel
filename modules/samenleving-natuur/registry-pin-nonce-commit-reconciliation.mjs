@@ -64,8 +64,13 @@ export function inspectNonceCommitReconciliation(input={}){
   const receipt=exact(receiptEnvelope.receipt,['schema','registryKey','nonceSha256','readerId',
    'epoch','anchorSha256','evidenceSha256','receiptSha256']);
   if(!receipt||receipt.schema!==SIGNED_NONCE_RECEIPT_SCHEMA)return deny('INVALID_RECEIPT');
+  // Independently snapshot all caller-supplied expectation fields exactly once.
+  // The verifier receives plain data, never a mutable expectedReceipt Proxy.
+  const expectedReceipt=exact(receiptInput.expectedReceipt,
+   ['registryKey','nonceSha256','readerId','epoch','anchorSha256','evidenceSha256']);
+  if(!expectedReceipt)return deny('SIGNED_RECEIPT_INVALID_RECEIPT_EVIDENCE');
   const verified=inspectSignedNonceRecoveryReceipt({
-   ...receiptInput,envelope:{...receiptEnvelope,receipt}
+   ...receiptInput,expectedReceipt,envelope:{...receiptEnvelope,receipt}
   });
   if(!verified.receiptValid)return deny('SIGNED_RECEIPT_'+verified.reason);
   if(row.schema!==NONCE_STORAGE_ATTESTATION_SCHEMA||
