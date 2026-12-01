@@ -14,7 +14,9 @@ wrong attestor key, reused witness/reader/governor/storage key or
 sequence rollback fails closed.
 
 The module is covered by 16 regressions in the offline GitHub Actions
-job:
+job, plus a conditional disposable PostgreSQL integration test that
+commits a synthetic record, reads it in a separate READ ONLY transaction,
+validates the signed claim, and detects tampered post-commit values:
 `node --test modules/samenleving-natuur/registry-pin-signed-nonce-commit-attestation.test.mjs`
 
 **Critical trust limits:** a valid signature attests that one private
