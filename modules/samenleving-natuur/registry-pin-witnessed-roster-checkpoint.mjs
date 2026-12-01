@@ -73,18 +73,21 @@ export function inspectWitnessedRosterCheckpoint(input={}){
    ['signedReceipt','storageAttestation','expectedStoreId','expectedStoreFingerprint',
     'minimumStoreVersion','expectedTransactionSha256']);
   if(!roster||!reconciliation)return deny('INVALID_ROSTER_BOUND_INPUT');
-  // Pass the same own-data snapshots to the roster verifier and use those
-  // snapshots for distinct-key checks. No untrusted nested getter runs here.
-  const bound=inspectRosterBoundNonceCommit({roster,reconciliation});
+  // The receipt signer pin is consumed by both the upstream verifier and
+  // distinct-key evaluation. Snapshot it once before either operation.
+  const receipt=exact(reconciliation.signedReceipt,
+   ['envelope','expectedReceipt','expectedSignerId','expectedSignerFingerprint']);
+  if(!receipt)return deny('INVALID_ROSTER_BOUND_INPUT');
+  const pinnedReconciliation={...reconciliation,signedReceipt:receipt};
+  const bound=inspectRosterBoundNonceCommit({
+   roster,reconciliation:pinnedReconciliation
+  });
   if(!bound.verified)return deny('ROSTER_BOUND_'+bound.reason);
   if(checkpoint.registryKey!==roster.expectedRegistryKey||
    checkpoint.generation!==bound.rosterGeneration||
    checkpoint.rosterSha256!==bound.rosterSha256)
    return deny('CHECKPOINT_ROSTER_FORK');
-  const receipt=exact(reconciliation.signedReceipt,
-   ['envelope','expectedReceipt','expectedSignerId','expectedSignerFingerprint']);
-  if(!receipt)return deny('INVALID_ROSTER_BOUND_INPUT');
-  if([roster.expectedGovernorFingerprint,reconciliation.expectedStoreFingerprint,
+  if([roster.expectedGovernorFingerprint,pinnedReconciliation.expectedStoreFingerprint,
       receipt.expectedSignerFingerprint].includes(x.expectedWitnessFingerprint))
    return deny('NON_DISTINCT_WITNESS_KEY');
   // Validate bounded DER before enumerating any untrusted witness key.
