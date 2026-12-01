@@ -218,7 +218,7 @@ test('async recorder result is not claimed as committed',()=>{
  reject(pinned(),'RECORD_NOT_CONFIRMED',()=>Promise.resolve('RECORDED_EVIDENCE_ONLY'));
 });
 test('missing recorder denies even correct signature',()=>{
- reject(pinned(),'MISSING_REPLAY_GUARD',undefined);
+ reject(pinned(),'MISSING_REPLAY_GUARD',null);
 });
 test('different issuer public key cannot replace pinned issuer',()=>{
  const x=pinned(),other=pinned();
