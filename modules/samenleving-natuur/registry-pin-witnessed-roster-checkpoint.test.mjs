@@ -129,3 +129,70 @@ test('getter and symbol injected into checkpoint are rejected without execution'
  denied(x,'INVALID_CHECKPOINT');assert.equal(hits,0);
  denied({...witnessed(),[Symbol('unexpected')]:1},'INVALID_INPUT');
 });
+
+
+test('invalid witness DER refuses hostile JWK without enumeration',()=>{
+ const x=witnessed();let calls=0;
+ x.checkpointEnvelope.witnessPublicJwk=new Proxy(jwk(attacker),{
+  ownKeys(){calls++;throw Error('hostile witness key enumeration');}
+ });
+ const der=Buffer.from(x.checkpointEnvelope.signatureBase64Url,'base64url');
+ assert.equal(der[2],0x02);
+ der[2]=0x03;
+ x.checkpointEnvelope.signatureBase64Url=der.toString('base64url');
+ denied(x,'INVALID_WITNESS_SIGNATURE_ENCODING');
+ assert.equal(calls,0);
+});
+
+test('witness DER zero scalar is rejected before JWK inspection',()=>{
+ const x=witnessed();
+ x.checkpointEnvelope.signatureBase64Url=
+  Buffer.from([0x30,0x06,0x02,0x01,0x00,0x02,0x01,0x01]).toString('base64url');
+ denied(x,'INVALID_WITNESS_SIGNATURE_ENCODING');
+});
+
+test('witness DER nonminimal integer is refused',()=>{
+ const x=witnessed();
+ x.checkpointEnvelope.signatureBase64Url=
+  Buffer.from([0x30,0x07,0x02,0x02,0x00,0x01,0x02,0x01,0x01]).toString('base64url');
+ denied(x,'INVALID_WITNESS_SIGNATURE_ENCODING');
+});
+
+test('witness JWK accessors are rejected without execution after DER preflight',()=>{
+ const x=witnessed();let calls=0;
+ Object.defineProperty(x.checkpointEnvelope.witnessPublicJwk,'x',{get(){
+  calls++;throw Error('witness JWK getter must not run');
+ }});
+ denied(x,'INVALID_CHECKPOINT');
+ assert.equal(calls,0);
+});
+
+test('noncanonical witness JWK coordinate aliases are rejected',()=>{
+ const alphabet='ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789-_';
+ for(const name of ['x','y']){
+  const x=witnessed();
+  const key=x.checkpointEnvelope.witnessPublicJwk;
+  const last=alphabet.indexOf(key[name].at(-1));
+  assert.ok(last>=0&&last%4===0);
+  const alias=key[name].slice(0,-1)+alphabet[last+1];
+  assert.deepEqual(Buffer.from(alias,'base64url'),Buffer.from(key[name],'base64url'));
+  key[name]=alias;
+  denied(x,'INVALID_CHECKPOINT');
+ }
+});
+
+test('witness decisions and unresolved gate list are immutable DENY-only',()=>{
+ const valid=inspect(witnessed());
+ assert.equal(valid.checkpointVerified,true,JSON.stringify(valid));
+ assert.equal(Object.isFrozen(valid),true);
+ assert.equal(Object.isFrozen(valid.unresolvedGates),true);
+ assert.throws(()=>{valid.authorization='ALLOW';},TypeError);
+ assert.throws(()=>{valid.unresolvedGates.push('AUTHORIZED');},TypeError);
+ const invalid=witnessed();
+ invalid.minimumCheckpointSequence=45;
+ const deniedResult=inspect(invalid);
+ assert.equal(deniedResult.checkpointVerified,false);
+ assert.equal(Object.isFrozen(deniedResult),true);
+ assert.throws(()=>{deniedResult.authorization='ALLOW';},TypeError);
+ assert.equal(deniedResult.releaseAllowed,false);
+});
