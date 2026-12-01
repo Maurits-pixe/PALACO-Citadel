@@ -293,8 +293,8 @@ if(process.env.CITADEL_EPHEMERAL_CI_ONLY==='1'){
    assert.equal(dbCalls,1);
    denied(input,cas,'STALE_CONCURRENT_PREDECESSOR');
    assert.equal(dbCalls,2);
-   const persisted=sql('BEGIN READ ONLY; SELECT sequence||\\'|\\'||revision||\\'|\\''+
-    '||attestation_sha256 FROM '+schema+'.floor; COMMIT;');
+   const persisted=sql('BEGIN READ ONLY; SELECT concat_ws(chr(124),sequence,revision,'+
+    'attestation_sha256) FROM '+schema+'.floor; COMMIT;');
    assert.equal(persisted,'19|4|'+result.attestationSha256);
   }finally{sql('DROP SCHEMA IF EXISTS '+schema+' CASCADE;');}
  });
