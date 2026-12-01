@@ -2366,3 +2366,38 @@ blijven `root_activated:false`,
 `decision:HOLD`, `publication:DENY`,
 `release_approved:false`. Geen merge, EDTR-uitgifte,
 rootactivatie of publieke uitrol.
+
+
+### v7.42 — Checkpoint Witness Lineage Attestation (DRAFT/HOLD/DENY)
+`github-checkpoint-witness-lineage-attestation.cjs` verifieert
+de volledige canonieke v7.41-witness-lineage met alle originele
+Ed25519-handtekeningen, v7.40-checkpointgetuigen, v7.39-
+opvolgingsbewijzen, eerdere continuïteits- en driedubbel
+ondertekende root-overgangsregisters. Een **afzonderlijk
+extern gepinde actieve attestor** ondertekent domeingescheiden
+de SHA-256 van de exacte lineagebytes, actuele hoogte en
+eindhash, externe historische minimumhoogte en -recordhash,
+nieuwste checkpointopvolging, getuigencontinuïteit en
+overgangsledger (elk met hoogte en kop), nieuwste kandidaatroot-
+SPKI en het aantal gecontroleerde observaties.
+
+De attestor moet een andere sleutel en opgegeven
+operatororganisatie gebruiken dan elke eerdere root-, register-,
+transitie-, checkpoint- en getuigenondertekenaar of de
+archiefbeheerder. Dubbele of extern verbruikte attestatie-ID's,
+afwijkende historische en actuele koppen, verlopen of toekomstige
+waarnemingen, niet-canonieke enveloppen, ongeldige Ed25519-
+handtekeningen, foutieve sleutelvingerafdrukken en vervalste
+GO-claims worden geweigerd. Zes regressies zijn verplicht
+in Atelier DRAFT CI.
+
+Extern blijven onbewezen: feitelijke onafhankelijkheid van
+de sleutelbeheerder, actuele intrekkingsstatus, betrouwbare
+tijd, beschermde publicatie van minimumankers en off-site
+bewijscustody. Zelfs bij succes blijven
+`root_activated:false`,
+`transfer_performed:false`,
+`actual_independence_proven:false`,
+`remote_custody_proven:false`, `decision:HOLD`,
+`publication:DENY`, `release_approved:false`.
+Geen merge, EDTR-uitgifte, rootactivatie of publieke uitrol.
