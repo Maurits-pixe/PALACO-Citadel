@@ -2401,3 +2401,35 @@ bewijscustody. Zelfs bij succes blijven
 `remote_custody_proven:false`, `decision:HOLD`,
 `publication:DENY`, `release_approved:false`.
 Geen merge, EDTR-uitgifte, rootactivatie of publieke uitrol.
+
+
+### v7.43 — Checkpoint Lineage Attestation Succession (DRAFT/HOLD/DENY)
+`github-checkpoint-lineage-attestation-succession.cjs` verifieert
+een canonieke, append-only SHA-256-geschiedenis van originele,
+Ed25519-ondertekende v7.42-lineageattestaties. Elke record bindt
+het volgnummer en de vorige recordhash, attestatie-ID,
+exacte attestatiebytes, extern gepinde attestorsleutel, de
+originele lineagebytes en externe minimumstand, actuele
+checkpointopvolging, witnesscontinuïteit, overgangsledger
+en nieuwste kandidaatroot.
+
+De verifier controleert alle oorspronkelijke v7.42-
+handtekeningen en hun volledige historische bewijsafstamming
+opnieuw. Historische lineage-entries blijven als exact
+ongewijzigd prefix behouden. Dubbele attestatie-ID's,
+dubbele enveloppen, extern verbruikte ID's, chronologische
+terugrol, stilzwijgende attestorsleutelvervanging, gewijzigde
+bewijsbytes, conflicterende actuele koppen en fictieve
+GO-claims worden geweigerd. Nodig zijn een extern
+beschermde historische attestatie-opvolgingsvloer en
+**vier exacte actuele externe koppen**: lineage,
+checkpointopvolging, witnesscontinuïteit en overgangsledger.
+Zes beveiligingsregressies zijn verplicht in Atelier DRAFT CI.
+
+Werkelijk onafhankelijk beheer van sleutels en ankers,
+betrouwbare tijds- en intrekkingsinformatie, externe
+bewaring en vrijgavebevoegdheid blijven onbewezen.
+`root_activated:false`, `transfer_performed:false`,
+`remote_custody_proven:false`, `decision:HOLD`,
+`publication:DENY`, `release_approved:false`.
+Geen merge, EDTR-uitgifte, rootactivatie of publieke uitrol.
