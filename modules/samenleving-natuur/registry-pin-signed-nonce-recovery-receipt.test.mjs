@@ -177,3 +177,44 @@ test('invalid nonce receipt evidence returns immutable denial',()=>{
  assert.throws(()=>{out.authorization='ALLOW';},TypeError);
  assert.equal(out.authorization,'DENY');
 });
+
+
+test('nonce receipt signer P-256 zero point is rejected before JWK import',()=>{
+ const x=fixture();
+ x.envelope.signerPublicJwk.x=Buffer.alloc(32).toString('base64url');
+ x.envelope.signerPublicJwk.y=Buffer.alloc(32).toString('base64url');
+ denied(x,'INVALID_RECEIPT_EVIDENCE');
+});
+
+test('nonce receipt signer x coordinate at P-256 field prime is rejected',()=>{
+ const x=fixture();
+ const prime=Buffer.from('ffffffff00000001000000000000000000000000ffffffffffffffffffffffff','hex');
+ assert.equal(prime.length,32);
+ x.envelope.signerPublicJwk.x=prime.toString('base64url');
+ denied(x,'INVALID_RECEIPT_EVIDENCE');
+});
+
+test('nonce receipt signer y coordinate at P-256 field prime is rejected',()=>{
+ const x=fixture();
+ const prime=Buffer.from('ffffffff00000001000000000000000000000000ffffffffffffffffffffffff','hex');
+ x.envelope.signerPublicJwk.y=prime.toString('base64url');
+ denied(x,'INVALID_RECEIPT_EVIDENCE');
+});
+
+test('nonce receipt signer off-curve near-zero point is rejected',()=>{
+ const x=fixture();
+ const y=Buffer.alloc(32);y[31]=1;
+ x.envelope.signerPublicJwk.x=Buffer.alloc(32).toString('base64url');
+ x.envelope.signerPublicJwk.y=y.toString('base64url');
+ denied(x,'INVALID_RECEIPT_EVIDENCE');
+});
+
+test('valid nonce recovery signer satisfies P-256 curve but never authorizes',()=>{
+ const out=inspect(fixture());
+ assert.equal(out.receiptValid,true,JSON.stringify(out));
+ assert.equal(out.authorization,'DENY');
+ assert.equal(out.trust,'NOT_ESTABLISHED');
+ assert.equal(out.executionAllowed,false);
+ assert.equal(out.releaseAllowed,false);
+ assert.equal(Object.isFrozen(out.unresolvedGates),true);
+});
