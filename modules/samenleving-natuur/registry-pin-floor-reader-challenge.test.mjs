@@ -366,3 +366,44 @@ test('canonical signer JWK coordinates remain valid and DENY-only',()=>{
  assert.equal(out.executionAllowed,false);
  assert.equal(out.releaseAllowed,false);
 });
+
+
+test('challenge signer off-curve zero point is rejected before key import',()=>{
+ const x=challenged();
+ x.challengeAttestation.signerPublicJwk.x=Buffer.alloc(32).toString('base64url');
+ x.challengeAttestation.signerPublicJwk.y=Buffer.alloc(32).toString('base64url');
+ denied(x,'INVALID_CHALLENGE');
+});
+
+test('challenge signer x coordinate at P-256 field prime is rejected',()=>{
+ const x=challenged();
+ const prime=Buffer.from('ffffffff00000001000000000000000000000000ffffffffffffffffffffffff','hex');
+ assert.equal(prime.length,32);
+ x.challengeAttestation.signerPublicJwk.x=prime.toString('base64url');
+ denied(x,'INVALID_CHALLENGE');
+});
+
+test('challenge signer y coordinate at P-256 field prime is rejected',()=>{
+ const x=challenged();
+ const prime=Buffer.from('ffffffff00000001000000000000000000000000ffffffffffffffffffffffff','hex');
+ x.challengeAttestation.signerPublicJwk.y=prime.toString('base64url');
+ denied(x,'INVALID_CHALLENGE');
+});
+
+test('challenge signer off-curve near-zero point is rejected',()=>{
+ const x=challenged();
+ x.challengeAttestation.signerPublicJwk.x=Buffer.alloc(32,0).toString('base64url');
+ const y=Buffer.alloc(32,0);y[31]=1;
+ x.challengeAttestation.signerPublicJwk.y=y.toString('base64url');
+ denied(x,'INVALID_CHALLENGE');
+});
+
+test('authentic challenge signing point satisfies P-256 curve validation',()=>{
+ const x=challenged();
+ const out=inspect(x);
+ assert.equal(out.challengeMatched,true,JSON.stringify(out));
+ assert.equal(out.authorization,'DENY');
+ assert.equal(out.trust,'NOT_ESTABLISHED');
+ assert.equal(out.releaseAllowed,false);
+ assert.equal(Object.isFrozen(out.unresolvedGates),true);
+});
