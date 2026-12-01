@@ -285,3 +285,47 @@ test('authentic signed storage point satisfies P-256 curve but never authorizes'
  assert.equal(out.releaseAllowed,false);
  assert.equal(Object.isFrozen(out.unresolvedGates),true);
 });
+
+
+test('nonce reconciliation does not invoke signedReceipt envelope getter',()=>{
+ const x=fixture();let calls=0;
+ Object.defineProperty(x.signedReceipt,'envelope',{get(){
+  calls++;throw Error('untrusted signed receipt envelope getter');
+ }});
+ denied(x,'INVALID_EVIDENCE');
+ assert.equal(calls,0);
+});
+
+test('nonce reconciliation does not invoke nested receipt getter',()=>{
+ const x=fixture();let calls=0;
+ Object.defineProperty(x.signedReceipt.envelope,'receipt',{get(){
+  calls++;throw Error('untrusted nested receipt getter');
+ }});
+ denied(x,'INVALID_EVIDENCE');
+ assert.equal(calls,0);
+});
+
+test('nonce reconciliation rejects inherited nested receipt without reading it',()=>{
+ const x=fixture();
+ const envelope=x.signedReceipt.envelope;
+ const receipt=envelope.receipt;
+ delete envelope.receipt;
+ Object.setPrototypeOf(envelope,{receipt});
+ denied(x,'INVALID_EVIDENCE');
+});
+
+test('nonce reconciliation rejects signed receipt envelope with extra field',()=>{
+ const x=fixture();
+ x.signedReceipt.envelope.untrusted='shadow-claim';
+ denied(x,'INVALID_EVIDENCE');
+});
+
+test('valid nested receipt snapshot stays reconciled but DENY-only',()=>{
+ const out=inspect(fixture());
+ assert.equal(out.reconciled,true,JSON.stringify(out));
+ assert.equal(out.authorization,'DENY');
+ assert.equal(out.trust,'NOT_ESTABLISHED');
+ assert.equal(out.stateChanged,false);
+ assert.equal(out.releaseAllowed,false);
+ assert.equal(Object.isFrozen(out),true);
+});
