@@ -270,3 +270,67 @@ if(process.env.CITADEL_EPHEMERAL_CI_ONLY==='1'){
   }
  });
 }
+
+
+test('floor binding never invokes protected minimum checkpoint getter',()=>{
+ const x=setupBinding();let calls=0;
+ Object.defineProperty(x.witnessedCheckpoint,'minimumCheckpointSequence',{get(){
+  calls++;throw Error('hostile minimum sequence getter');
+ }});
+ denied(x,'INVALID_FLOOR_EVIDENCE');
+ assert.equal(calls,0);
+});
+
+test('floor binding never invokes nested checkpoint envelope getter',()=>{
+ const x=setupBinding();let calls=0;
+ Object.defineProperty(x.witnessedCheckpoint,'checkpointEnvelope',{get(){
+  calls++;throw Error('hostile witness envelope getter');
+ }});
+ denied(x,'INVALID_FLOOR_EVIDENCE');
+ assert.equal(calls,0);
+});
+
+test('floor binding never invokes signed checkpoint claim getter',()=>{
+ const x=setupBinding();let calls=0;
+ Object.defineProperty(x.witnessedCheckpoint.checkpointEnvelope,'checkpoint',{get(){
+  calls++;throw Error('hostile checkpoint claim getter');
+ }});
+ denied(x,'WITNESS_INVALID_CHECKPOINT');
+ assert.equal(calls,0);
+});
+
+test('floor binding verifies signed checkpoint claim using one descriptor snapshot',()=>{
+ const x=setupBinding();
+ const claim=x.witnessedCheckpoint.checkpointEnvelope.checkpoint;
+ const reads=new Map();
+ x.witnessedCheckpoint.checkpointEnvelope.checkpoint=new Proxy(claim,{
+  getOwnPropertyDescriptor(target,property){
+   reads.set(property,(reads.get(property)||0)+1);
+   return Reflect.getOwnPropertyDescriptor(target,property);
+  }
+ });
+ const out=inspect(x);
+ assert.equal(out.matched,true,JSON.stringify(out));
+ for(const field of Object.keys(claim))
+  assert.equal(reads.get(field),1,'checkpoint claim reread: '+field);
+ assert.equal(out.authorization,'DENY');
+ assert.equal(out.releaseAllowed,false);
+});
+
+test('floor binding changing checkpoint claim Proxy fails closed before witness check',()=>{
+ const x=setupBinding();
+ const claim=x.witnessedCheckpoint.checkpointEnvelope.checkpoint;
+ let calls=0;
+ x.witnessedCheckpoint.checkpointEnvelope.checkpoint=new Proxy(claim,{
+  getOwnPropertyDescriptor(target,property){
+   const descriptor=Reflect.getOwnPropertyDescriptor(target,property);
+   if(property==='registryKey'){
+    calls++;
+    return {...descriptor,value:calls===1?'other-registry':descriptor.value};
+   }
+   return descriptor;
+  }
+ });
+ denied(x,'WITNESS_INVALID_WITNESS_SIGNATURE');
+ assert.equal(calls,1);
+});
