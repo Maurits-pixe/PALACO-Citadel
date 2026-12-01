@@ -2182,3 +2182,40 @@ en remote custody zijn hiermee **niet** aangetoond.
 `transition_authorized:false`, `decision:HOLD`,
 `publication:DENY`, `release_approved:false`.
 Geen merge, EDTR-uitgifte, rootactivatie of publieke uitrol.
+
+
+### v7.37 — Attester Transition Witness Continuity (DRAFT/HOLD/DENY)
+`github-attester-transition-witness-continuity.cjs` verifieert
+een canonieke, append-only SHA-256-recordketen van originele,
+Ed25519-ondertekende v7.36-getuigenverklaringen over de
+v7.35-root-overgangshistorie. Iedere recordhash bindt
+het volgnummer en de vorige recordhash, observatie-ID,
+exacte oorspronkelijke ondertekende envelopbytes, extern
+gepinde getuigensleutel, originele ledgerbytes en kop,
+historische externe minimumstand, vorige en nieuwste
+kandidaatroot en de ondertekende waarnemingstijd. Iedere
+getuigenverklaring, onderliggende roottransitie en register-
+handtekening wordt bij iedere audit volledig hergeverifieerd.
+
+Alle eerdere ledgerrecords moeten in volgende observaties
+als identiek prefix aanwezig blijven. Dubbele observatie-ID's,
+dubbele enveloppen, externe verbruikte-ID's, teruglopende
+waarnemingstijden, stilzwijgende getuigensleutelvervanging,
+gewijzigde historische bewijzen, onjuiste externe pinnen,
+niet-canonieke bytes en vervalste GO-bevoegdheid worden
+geweigerd. De volledige getuigenhistorie vereist daarnaast
+een **extern beheerde minimumhoogte plus exacte recordhash**
+en een **afzonderlijk extern vastgelegde exacte actuele
+ledgerhoogte plus eindhash**. Zes regressies zijn verplicht
+in Atelier DRAFT CI.
+
+Deze verificatie bewijst **niet** dat actuele ankers werkelijk
+extern worden gepubliceerd, dat sleutelbeheer organisatorisch
+onafhankelijk is, of dat archieven duurzaam extern zijn bewaard.
+Succes blijft uitsluitend
+`PINNED_ATTESTER_TRANSITION_WITNESS_CONTINUITY_VERIFIED_FOR_REVIEW_ONLY`
+met `successor_root_activated:false`,
+`transition_authorized:false`,
+`remote_custody_proven:false`, `decision:HOLD`,
+`publication:DENY`, `release_approved:false`.
+Geen merge, EDTR-uitgifte, rootactivatie of publieke uitrol.
