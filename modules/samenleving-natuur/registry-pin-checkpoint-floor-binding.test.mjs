@@ -331,6 +331,6 @@ test('floor binding changing checkpoint claim Proxy fails closed before witness 
    return descriptor;
   }
  });
- denied(x,'WITNESS_INVALID_WITNESS_SIGNATURE');
+ denied(x,'WITNESS_CHECKPOINT_ROSTER_FORK');
  assert.equal(calls,1);
 });
