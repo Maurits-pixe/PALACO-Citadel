@@ -2114,3 +2114,38 @@ Bij succes blijven `successor_root_activated:false`,
 `transition_authorized:false`, `decision:HOLD`,
 `publication:DENY`, `release_approved:false`.
 Geen merge, EDTR-uitgifte, rootactivatie of publieke uitrol.
+
+
+### v7.35 — Attester Root Transition Ledger (DRAFT/HOLD/DENY)
+`github-attester-root-transition-ledger.cjs` verifieert een
+canonieke SHA-256-gekoppelde geschiedenis van originele,
+driedubbel Ed25519-ondertekende v7.34-overgangsvoorstellen. Elk
+record bindt de originele transitiebytes, transitie-ID, beide
+registerhoogten en -koppen, vorige en voorgestelde nieuwe
+root-SPKI-hashes, afzonderlijke getuige, afgebakend tijdvenster,
+volgnummer en de vorige recordhash. Alle originele v7.34-
+handtekeningen, dubbelsignaturen van beide trust-rosterketens,
+externe minimumankers en identieke attestatielidmaatschappen
+en permanente intrekkingen worden bij review opnieuw geverifieerd.
+
+Een volgende kandidaat-overgang moet exact aansluiten op
+de vorige kandidaatroot: de volgende vorige-root-SPKI en
+vorige-registerkop moeten identiek zijn aan de voorgaande
+opvolger. Dubbele transitie-ID's, herhaalde envelopbytes,
+concurrerende opvolgers, roots die opnieuw voorkomen,
+historische herschrijving, teruglopende uitgiftetijdstippen
+en een afgekapte keten worden geweigerd. De volledige
+ledger vereist een onafhankelijk extern beheerde minimumhoogte
+met exacte historische recordhash. De zes verplichte
+regressies omvatten ook twee opeenvolgende geldig getekende
+kandidaatovergangen. Geen van deze controles activeert een
+nieuwe root of draagt vertrouwen operationeel over.
+
+**Externe voorwaarden** blijven: onafhankelijke bewaring van
+sleutels, tijdswaarheid en registerankers, actuele
+intrekkingsinformatie en off-site archivering. Bij succes:
+`transition_authorized:false`,
+`successor_root_activated:false`,
+`remote_custody_proven:false`, `decision:HOLD`,
+`publication:DENY`, `release_approved:false`.
+Geen merge, EDTR-uitgifte, rootactivatie of publieke uitrol.
