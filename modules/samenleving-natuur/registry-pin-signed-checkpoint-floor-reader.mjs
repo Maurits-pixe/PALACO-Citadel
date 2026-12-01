@@ -8,6 +8,9 @@ const CLAIM=['schema','floorReadback','readerId','databaseRole','authMode'];
 const ENVELOPE=['claim','readerPublicJwk','readerFingerprint','signatureBase64Url'];
 const HEX=/^[0-9a-f]{64}$/;
 const P256_ORDER=BigInt('0xffffffff00000000ffffffffffffffffbce6faada7179e84f3b9cac2fc632551');
+const P256_FIELD=BigInt('0xffffffff00000001000000000000000000000000ffffffffffffffffffffffff');
+const P256_B=BigInt('0x5ac635d8aa3a93e7b3ebbd55769886bc651d06b0cc53b0f63bce3c3e27d2604b');
+const modField=value=>((value%P256_FIELD)+P256_FIELD)%P256_FIELD;
 // Reject noncanonical DER and ECDSA r/s outside the valid P-256 group range.
 function canonicalReaderSignature(bytes){
  if(bytes.length<8||bytes.length>72||bytes[0]!==0x30||
@@ -94,6 +97,14 @@ export function inspectSignedCheckpointFloorReader(input={}){
   if(xBytes.length!==32||yBytes.length!==32||
      xBytes.toString('base64url')!==jwk.x||
      yBytes.toString('base64url')!==jwk.y)
+   return deny('INVALID_READER_ATTESTATION');
+  // Canonical encoding alone does not establish a valid EC point.
+  // Reject out-of-field and off-curve P-256 reader keys before key import.
+  const pointX=BigInt('0x'+xBytes.toString('hex'));
+  const pointY=BigInt('0x'+yBytes.toString('hex'));
+  if(pointX>=P256_FIELD||pointY>=P256_FIELD||
+     modField(pointY*pointY)!==
+       modField(pointX*pointX*pointX-3n*pointX+P256_B))
    return deny('INVALID_READER_ATTESTATION');
   const key=createPublicKey({format:'jwk',key:jwk});
   if(key.asymmetricKeyType!=='ec'||key.asymmetricKeyDetails?.namedCurve!=='prime256v1'||
