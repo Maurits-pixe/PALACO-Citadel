@@ -175,6 +175,6 @@ SELECT a.version||'|'||a.revoked||'|'||
 COMMIT;
 SQL
 )"
-[[ "$snapshot" == '3|t|3' ]] ||
+[[ "$snapshot" == '3|true|3' ]] ||
  { echo "FAIL: final read-only state: $snapshot" >&2; exit 1; }
 echo 'PASS: issuer pin read-only role, version fencing and irreversible revocation; HOLD'
