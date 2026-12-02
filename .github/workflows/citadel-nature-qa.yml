@@ -191,6 +191,10 @@ jobs:
         env:
           CITADEL_EPHEMERAL_CI_ONLY: '1'
         run: node --test modules/samenleving-natuur/registry-pin-verified-capsule-postgres-record.test.mjs
+      - name: Independent issuer trust pin floor, rotation and irreversible revocation QA
+        env:
+          CITADEL_EPHEMERAL_CI_ONLY: '1'
+        run: bash modules/samenleving-natuur/registry-pin-issuer-trust-floor-ci.sh
       - name: Ephemeral issuer rotation atomicity and stale replay QA
         env:
           CITADEL_EPHEMERAL_CI_ONLY: '1'
