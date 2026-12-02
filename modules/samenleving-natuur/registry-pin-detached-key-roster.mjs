@@ -6,7 +6,26 @@ const CLAIM=['schema','registryKey','generation','previousRosterSha256','activeS
  'activeSignerFingerprint','revokedSignerFingerprints'];
 const ENVELOPE=['claim','governorPublicJwk','governorFingerprint','signatureBase64Url'];
 const HEX=/^[0-9a-f]{64}$/;
-const deny=reason=>({schema:DETACHED_KEY_ROSTER_SCHEMA,rosterValid:false,reason,
+const P256_ORDER=BigInt('0xffffffff00000000ffffffffffffffffbce6faada7179e84f3b9cac2fc632551');
+// Strict DER with minimal positive, nonzero, in-range P-256 scalars.
+function canonicalGovernorSignature(bytes){
+ if(bytes.length<8||bytes.length>72||bytes[0]!==0x30||bytes[1]!==bytes.length-2)return false;
+ let offset=2;
+ for(let part=0;part<2;part++){
+  if(offset+2>bytes.length||bytes[offset]!==0x02)return false;
+  const length=bytes[offset+1];offset+=2;
+  if(length<1||length>33||offset+length>bytes.length)return false;
+  const first=bytes[offset],next=length>1?bytes[offset+1]:0;
+  if((first&0x80)||(length>1&&first===0&&!(next&0x80))||
+     (length===33&&first!==0)||(length===1&&first===0))return false;
+  let scalar=0n;
+  for(let i=0;i<length;i++)scalar=(scalar<<8n)|BigInt(bytes[offset+i]);
+  if(scalar===0n||scalar>=P256_ORDER)return false;
+  offset+=length;
+ }
+ return offset===bytes.length;
+}
+const deny=reason=>Object.freeze({schema:DETACHED_KEY_ROSTER_SCHEMA,rosterValid:false,reason,
  trust:'NOT_ESTABLISHED',authorization:'DENY',executionAllowed:false,stateChanged:false,releaseAllowed:false});
 function exact(o,fields){
  if(!o||typeof o!=='object'||Array.isArray(o)||Object.getPrototypeOf(o)!==Object.prototype)return null;
@@ -39,15 +58,17 @@ function publicKey(record){
  if(!jwk||jwk.kty!=='EC'||jwk.crv!=='P-256'||typeof jwk.x!=='string'||
   typeof jwk.y!=='string'||!/^[A-Za-z0-9_-]{43}$/.test(jwk.x)||
   !/^[A-Za-z0-9_-]{43}$/.test(jwk.y))return null;
+ const xBytes=Buffer.from(jwk.x,'base64url');
+ const yBytes=Buffer.from(jwk.y,'base64url');
+ if(xBytes.length!==32||yBytes.length!==32||
+    xBytes.toString('base64url')!==jwk.x||
+    yBytes.toString('base64url')!==jwk.y)return null;
  const key=createPublicKey({format:'jwk',key:jwk});
  if(key.asymmetricKeyType!=='ec'||key.asymmetricKeyDetails?.namedCurve!=='prime256v1')return null;
  return key;
 }
-function signature(e,key,data){
- if(typeof e.signatureBase64Url!=='string'||!/^[A-Za-z0-9_-]{11,107}$/.test(e.signatureBase64Url))return false;
- const raw=Buffer.from(e.signatureBase64Url,'base64url');
- return raw.length>=8&&raw.length<=80&&raw.toString('base64url')===e.signatureBase64Url&&
-  verify('sha256',Buffer.concat([DOMAIN,Buffer.from(JSON.stringify(data))]),key,raw);
+function signature(e,key,data,raw){
+ return verify('sha256',Buffer.concat([DOMAIN,Buffer.from(JSON.stringify(data))]),key,raw);
 }
 function validateClaim(c){
  const revoked=c.revokedSignerFingerprints;
@@ -84,18 +105,27 @@ export function inspectDetachedKeyRoster(input={}){
   if(e.governorFingerprint!==x.expectedGovernorFingerprint)return deny('GOVERNOR_PIN_MISMATCH');
   if(prior.some(fp=>!revoked.includes(fp)))
    return deny('REVOCATION_ROLLBACK');
+  // Malformed signature transport must be denied before inspecting the
+  // caller-owned governor JWK or importing any public key.
+  if(typeof e.signatureBase64Url!=='string'|| 
+     !/^[A-Za-z0-9_-]{11,96}$/.test(e.signatureBase64Url))
+   return deny('INVALID_ROSTER_SIGNATURE_ENCODING');
+  const raw=Buffer.from(e.signatureBase64Url,'base64url');
+  if(raw.toString('base64url')!==e.signatureBase64Url||
+     !canonicalGovernorSignature(raw))
+   return deny('INVALID_ROSTER_SIGNATURE_ENCODING');
   const key=publicKey(e.governorPublicJwk);
   if(!key||createHash('sha256').update(key.export({format:'der',type:'spki'})).digest('hex')!==
     x.expectedGovernorFingerprint)return deny('GOVERNOR_KEY_SUBSTITUTION');
-  if(!signature(e,key,c))return deny('INVALID_ROSTER_SIGNATURE');
-  return {schema:DETACHED_KEY_ROSTER_SCHEMA,rosterValid:true,
+  if(!signature(e,key,c,raw))return deny('INVALID_ROSTER_SIGNATURE');
+  return Object.freeze({schema:DETACHED_KEY_ROSTER_SCHEMA,rosterValid:true,
    rosterSha256:computeDetachedRosterSha256(c),generation:c.generation,
    activeSignerId:c.activeSignerId,activeSignerFingerprint:c.activeSignerFingerprint,
-   revokedSignerFingerprints:[...c.revokedSignerFingerprints],
-   unresolvedGates:['TRUSTED_INDEPENDENT_GOVERNOR_KEY_CUSTODY',
+   revokedSignerFingerprints:Object.freeze([...c.revokedSignerFingerprints]),
+   unresolvedGates:Object.freeze(['TRUSTED_INDEPENDENT_GOVERNOR_KEY_CUSTODY',
     'EXTERNAL_MONOTONIC_ROSTER_CHECKPOINT','FRESH_REVOCATION',
-    'AUTHENTICATED_STORAGE_READER','DURABLE_COMMIT_ATTESTATION'],
+    'AUTHENTICATED_STORAGE_READER','DURABLE_COMMIT_ATTESTATION']),
    trust:'NOT_ESTABLISHED',authorization:'DENY',executionAllowed:false,stateChanged:false,
-   releaseAllowed:false};
+   releaseAllowed:false});
  }catch{return deny('MALFORMED_UNTRUSTED_ROSTER');}
 }
