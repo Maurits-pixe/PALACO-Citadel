@@ -366,6 +366,8 @@ jobs:
         run: node --test modules/samenleving-natuur/registry-pin-isolated-cas-issuer-ci.test.mjs
       - name: Pinned isolated CAS capsule signature and replay-denial regressions
         run: node --test modules/samenleving-natuur/registry-pin-pinned-isolated-cas-capsule.test.mjs
+      - name: Independently signed issuer trust checkpoint and pinned capsule regressions
+        run: node --test modules/samenleving-natuur/registry-pin-signed-issuer-trust-checkpoint.test.mjs
       - name: Install dependencies
         run: npm ci --ignore-scripts
       - name: Install Chromium
