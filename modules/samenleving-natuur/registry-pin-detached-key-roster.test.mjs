@@ -148,3 +148,79 @@ test('changing revocation proxy cannot change claim after single snapshot',()=>{
  assert.equal(out.releaseAllowed,false);
  assert.equal(reads,1);
 });
+
+
+test('invalid governor DER is rejected before hostile JWK enumeration',()=>{
+ const x=fixture();let calls=0;
+ x.envelope.governorPublicJwk=new Proxy(jwk(attacker),{
+  ownKeys(){calls++;throw Error('governor JWK must not be inspected');}
+ });
+ const der=Buffer.from(x.envelope.signatureBase64Url,'base64url');
+ assert.equal(der[2],0x02);
+ der[2]=0x03;
+ x.envelope.signatureBase64Url=der.toString('base64url');
+ deny(x,'INVALID_ROSTER_SIGNATURE_ENCODING');
+ assert.equal(calls,0);
+});
+
+test('zero ECDSA governor scalar fails DER preflight',()=>{
+ const x=fixture();
+ x.envelope.signatureBase64Url=
+  Buffer.from([0x30,0x06,0x02,0x01,0x00,0x02,0x01,0x01]).toString('base64url');
+ deny(x,'INVALID_ROSTER_SIGNATURE_ENCODING');
+});
+
+test('nonminimal governor DER INTEGER fails preflight',()=>{
+ const x=fixture();
+ x.envelope.signatureBase64Url=
+  Buffer.from([0x30,0x07,0x02,0x02,0x00,0x01,0x02,0x01,0x01]).toString('base64url');
+ deny(x,'INVALID_ROSTER_SIGNATURE_ENCODING');
+});
+
+test('oversized governor signature short circuits hostile JWK',()=>{
+ const x=fixture();let calls=0;
+ x.envelope.governorPublicJwk=new Proxy(jwk(attacker),{
+  ownKeys(){calls++;throw Error('oversize signature preflight');}
+ });
+ x.envelope.signatureBase64Url='A'.repeat(97);
+ deny(x,'INVALID_ROSTER_SIGNATURE_ENCODING');
+ assert.equal(calls,0);
+});
+
+test('governor key accessor is rejected without execution after signature preflight',()=>{
+ const x=fixture();let calls=0;
+ Object.defineProperty(x.envelope.governorPublicJwk,'x',{get(){
+  calls++;throw Error('governor key getter');
+ }});
+ deny(x,'GOVERNOR_KEY_SUBSTITUTION');
+ assert.equal(calls,0);
+});
+
+test('noncanonical governor coordinate aliases are denied',()=>{
+ const alphabet='ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789-_';
+ for(const coordinate of ['x','y']){
+  const x=fixture(),key=x.envelope.governorPublicJwk;
+  const last=alphabet.indexOf(key[coordinate].at(-1));
+  assert.ok(last>=0&&last%4===0);
+  const alias=key[coordinate].slice(0,-1)+alphabet[last+1];
+  assert.deepEqual(Buffer.from(alias,'base64url'),Buffer.from(key[coordinate],'base64url'));
+  key[coordinate]=alias;
+  deny(x,'GOVERNOR_KEY_SUBSTITUTION');
+ }
+});
+
+test('roster success and denial objects are immutable DENY-only evidence',()=>{
+ const valid=inspect(fixture());
+ assert.equal(valid.rosterValid,true,JSON.stringify(valid));
+ assert.equal(Object.isFrozen(valid),true);
+ assert.equal(Object.isFrozen(valid.revokedSignerFingerprints),true);
+ assert.equal(Object.isFrozen(valid.unresolvedGates),true);
+ assert.throws(()=>{valid.authorization='ALLOW';},TypeError);
+ assert.throws(()=>{valid.revokedSignerFingerprints.push('f'.repeat(64));},TypeError);
+ const invalid=fixture();invalid.expectedGeneration=10;
+ const out=inspect(invalid);
+ assert.equal(out.rosterValid,false);
+ assert.equal(Object.isFrozen(out),true);
+ assert.throws(()=>{out.authorization='ALLOW';},TypeError);
+ assert.equal(out.releaseAllowed,false);
+});
