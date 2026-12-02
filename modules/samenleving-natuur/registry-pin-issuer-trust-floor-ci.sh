@@ -26,7 +26,7 @@ CREATE TABLE citadel_issuer_trust_pin_ci.anchors(
 CREATE TABLE citadel_issuer_trust_pin_ci.history(
  issuer_id text NOT NULL,version bigint NOT NULL,
  fingerprint char(64) NOT NULL,revoked boolean NOT NULL,
- PRIMARY KEY(issuer_id,version),UNIQUE(issuer_id,fingerprint));
+ PRIMARY KEY(issuer_id,version));
 ALTER TABLE citadel_issuer_trust_pin_ci.anchors OWNER TO citadel_issuer_pin_owner_ci;
 ALTER TABLE citadel_issuer_trust_pin_ci.history OWNER TO citadel_issuer_pin_owner_ci;
 INSERT INTO citadel_issuer_trust_pin_ci.anchors
