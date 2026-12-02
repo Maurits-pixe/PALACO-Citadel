@@ -224,3 +224,46 @@ test('roster success and denial objects are immutable DENY-only evidence',()=>{
  assert.throws(()=>{out.authorization='ALLOW';},TypeError);
  assert.equal(out.releaseAllowed,false);
 });
+
+
+test('governor P-256 zero point is rejected before JWK import',()=>{
+ const x=fixture();
+ x.envelope.governorPublicJwk.x=Buffer.alloc(32).toString('base64url');
+ x.envelope.governorPublicJwk.y=Buffer.alloc(32).toString('base64url');
+ deny(x,'GOVERNOR_KEY_SUBSTITUTION');
+});
+
+test('governor P-256 x coordinate equal to field prime is rejected',()=>{
+ const x=fixture();
+ const prime=Buffer.from('ffffffff00000001000000000000000000000000ffffffffffffffffffffffff','hex');
+ assert.equal(prime.length,32);
+ x.envelope.governorPublicJwk.x=prime.toString('base64url');
+ deny(x,'GOVERNOR_KEY_SUBSTITUTION');
+});
+
+test('governor P-256 y coordinate equal to field prime is rejected',()=>{
+ const x=fixture();
+ const prime=Buffer.from('ffffffff00000001000000000000000000000000ffffffffffffffffffffffff','hex');
+ x.envelope.governorPublicJwk.y=prime.toString('base64url');
+ deny(x,'GOVERNOR_KEY_SUBSTITUTION');
+});
+
+test('governor P-256 off-curve near-zero point is rejected',()=>{
+ const x=fixture();
+ const y=Buffer.alloc(32);y[31]=1;
+ x.envelope.governorPublicJwk.x=Buffer.alloc(32).toString('base64url');
+ x.envelope.governorPublicJwk.y=y.toString('base64url');
+ deny(x,'GOVERNOR_KEY_SUBSTITUTION');
+});
+
+test('authentic governor P-256 point remains immutable DENY-only evidence',()=>{
+ const out=inspect(fixture());
+ assert.equal(out.rosterValid,true,JSON.stringify(out));
+ assert.equal(out.authorization,'DENY');
+ assert.equal(out.trust,'NOT_ESTABLISHED');
+ assert.equal(out.executionAllowed,false);
+ assert.equal(out.releaseAllowed,false);
+ assert.equal(Object.isFrozen(out),true);
+ assert.equal(Object.isFrozen(out.revokedSignerFingerprints),true);
+ assert.equal(Object.isFrozen(out.unresolvedGates),true);
+});
