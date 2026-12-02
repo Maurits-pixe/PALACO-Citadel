@@ -166,7 +166,10 @@ denied="$(reader_sql -c "SELECT $schema.lookup('issuer-east',repeat('b',64),3);"
 restore="$(admin_transition "SELECT $schema.transition('issuer-east',3,repeat('b',64),4,repeat('c',64),false);")"
 [[ "$restore" == DENY_REVOKED_PERMANENT ]] ||
  { echo "FAIL: resurrection: $restore" >&2; exit 1; }
-snapshot="$(psql -X -qAt -v ON_ERROR_STOP=1 <<'SQL'
+# psql can include transaction command tags in some client/runtime versions.
+# Extract exactly the typed result row while keeping the READ ONLY transaction.
+# Never infer PASS from the mere presence of a matching substring.
+snapshot="$(psql -X -qAt -v ON_ERROR_STOP=1 <<'SQL' |
 BEGIN READ ONLY;
 SELECT a.version||'|'||a.revoked||'|'||
  (SELECT count(*) FROM citadel_issuer_trust_pin_ci.history h
@@ -174,6 +177,9 @@ SELECT a.version||'|'||a.revoked||'|'||
  FROM citadel_issuer_trust_pin_ci.anchors a WHERE a.issuer_id='issuer-east';
 COMMIT;
 SQL
+grep -E '^[0-9]+\|(true|false)\|[0-9]+
+ { echo "FAIL: final read-only state: $snapshot" >&2; exit 1; }
+echo 'PASS: issuer pin read-only role, version fencing and irreversible revocation; HOLD'
 )"
 [[ "$snapshot" == '3|true|3' ]] ||
  { echo "FAIL: final read-only state: $snapshot" >&2; exit 1; }
