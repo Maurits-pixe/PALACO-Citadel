@@ -1,0 +1,11 @@
+# Governance Checkpoint HMAC-Gated CAS — DRAFT / HOLD
+
+This **disposable PostgreSQL 16 CI fixture** adds a separate issuer capability and a cryptographic authorization token to the governance-checkpoint CAS *test writer*. The issuer has `EXECUTE` on `issue` only. The writer has `EXECUTE` on `advance` only. A third, `NOLOGIN` role owns the schema, checkpoint floor, history and 256-bit HMAC key. Neither login can read the key or modify tables directly.
+
+The issuer's domain-separated HMAC-SHA-256 proof binds issuer identity, pinned governance fingerprint, predecessor sequence/hash, successor sequence/hash, issuer fingerprint, key version and revocation bit. The `SECURITY DEFINER` writer validates the proof inside PostgreSQL **before** its atomic `SELECT … FOR UPDATE` and checkpoint floor/history transition. Negative CI tests cover attempts to issue as writer, write as issuer, read keys, bypass table ACL, submit an arbitrary HMAC, change a signed hash or revocation bit, replay the previous proof, rotate to a new key and resurrect a revoked issuer. A separate `READ ONLY` query verifies the final synthetic checkpoint floor and history count.
+
+`CITADEL_EPHEMERAL_CI_ONLY=1 PGHOST=127.0.0.1 PGPORT=5432 PGDATABASE=postgres PGUSER=postgres bash modules/samenleving-natuur/registry-pin-governance-checkpoint-mac-gated-cas-ci.sh`
+
+**Critical security limitations:** This is **HMAC-gated SQL**, not independent P-256 governance signature verification inside PostgreSQL. The issuer `issue` function currently authenticates only the syntactic shape of a claimed transition, **not** a trusted signed governance checkpoint. A compromised issuer login could mint valid HMACs for arbitrary well-formed transitions. The issuer is not bound to the JavaScript `inspectThenRecordGovernancePinnedCapsule` verifier or to a separately authenticated signer/registry, and the database administrator controls the synthetic key and floor. There is no independent attested issuer process, external immutable anti-rollback root, authentically delivered key revocation, hardware-protected key or independently authenticated commit receipt. The SQL guards are an additional limited privilege and integrity boundary—not production authorization.
+
+All outcomes are evidence-only. **GO-13 Draft/HOLD; DENY; no merge or production rollout; PALACO MONO unchanged.**
