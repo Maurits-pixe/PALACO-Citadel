@@ -90,9 +90,16 @@ function validateClaim(c){
   !revoked.includes(c.activeSignerFingerprint);
 }
 export function computeDetachedRosterSha256(claim){
- const c=exact(claim,CLAIM);
- if(!c||!validateClaim(c))return null;
- return createHash('sha256').update(DOMAIN).update(JSON.stringify(c)).digest('hex');
+ try{
+  const source=exact(claim,CLAIM);
+  // Public hashing has the same untrusted-input boundary as verification:
+  // never iterate caller-owned revocation arrays or invoke their accessors.
+  const revoked=source&&fingerprintList(source.revokedSignerFingerprints);
+  if(!revoked)return null;
+  const c={...source,revokedSignerFingerprints:revoked};
+  if(!validateClaim(c))return null;
+  return createHash('sha256').update(DOMAIN).update(JSON.stringify(c)).digest('hex');
+ }catch{return null;}
 }
 /** Read-only, pinned governor validation; never authorizes signer operations. */
 export function inspectDetachedKeyRoster(input={}){
