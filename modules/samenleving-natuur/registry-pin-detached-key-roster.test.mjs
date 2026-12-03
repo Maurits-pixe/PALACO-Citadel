@@ -441,3 +441,54 @@ test('canonical prior revocation history preserves immutable evidence-only resul
  assert.equal(Object.isFrozen(out),true);
  assert.equal(Object.isFrozen(out.revokedSignerFingerprints),true);
 });
+
+
+test('roster rejects proxy ownKeys replacing revoked index with shadow name',()=>{
+ const x=fixture(),array=x.envelope.claim.revokedSignerFingerprints;
+ let descriptorReads=0;
+ x.envelope.claim.revokedSignerFingerprints=new Proxy(array,{
+  ownKeys(){return ['length','shadow'];},
+  getOwnPropertyDescriptor(target,key){
+   if(key==='0')descriptorReads++;
+   return Reflect.getOwnPropertyDescriptor(target,key);
+  }
+ });
+ deny(x,'INVALID_KEY_ROSTER');
+ assert.equal(descriptorReads,0);
+});
+
+test('standalone digest rejects revocation index substitution in ownKeys',()=>{
+ const x=fixture(),array=x.envelope.claim.revokedSignerFingerprints;
+ x.envelope.claim.revokedSignerFingerprints=new Proxy(array,{
+  ownKeys(){return ['length','shadow'];}
+ });
+ assert.equal(hash(x.envelope.claim),null);
+});
+
+test('roster rejects a proxy symbol substituted for a revoked array index',()=>{
+ const x=fixture(),array=x.envelope.claim.revokedSignerFingerprints;
+ x.envelope.claim.revokedSignerFingerprints=new Proxy(array,{
+  ownKeys(){return ['length',Symbol('hidden-index')];}
+ });
+ deny(x,'INVALID_KEY_ROSTER');
+});
+
+test('roster rejects an out-of-range index substituted for an existing index',()=>{
+ const x=fixture(),array=x.envelope.claim.revokedSignerFingerprints;
+ x.envelope.claim.revokedSignerFingerprints=new Proxy(array,{
+  ownKeys(){return ['length','12'];}
+ });
+ deny(x,'INVALID_KEY_ROSTER');
+});
+
+test('roster accepts exact ownKeys in alternate order without granting authority',()=>{
+ const x=fixture(),array=x.envelope.claim.revokedSignerFingerprints;
+ x.envelope.claim.revokedSignerFingerprints=new Proxy(array,{
+  ownKeys(){return ['length','0'];}
+ });
+ const out=inspect(x);
+ assert.equal(out.rosterValid,true,JSON.stringify(out));
+ assert.equal(out.authorization,'DENY');
+ assert.equal(out.releaseAllowed,false);
+ assert.equal(hash(x.envelope.claim),hash(fixture().envelope.claim));
+});
