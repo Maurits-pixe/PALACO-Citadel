@@ -780,3 +780,83 @@ test('original Ed25519 signature mutation, noncanonical continuity and zero floo
  assert.throws(()=>v45Check(undefined,undefined,{sequence:0,head:null}),
  /nonzero/);
 });
+
+
+const {verifyCheckpoint:v46VerifyCheckpoint,DOMAIN:V46_DOMAIN}=
+ require('./github-checkpoint-attestation-witness-continuity-checkpoint.cjs');
+const v46Key=crypto.generateKeyPairSync('ed25519');
+const v46Trust={signerId:'external-checkpoint-signer',
+ publicKeyPem:v46Key.publicKey.export({format:'pem',type:'spki'}),
+ spkiSha256:sha(v46Key.publicKey.export({format:'der',type:'spki'})),
+ operatorDomain:'checkpoint-separate-reviewer',
+ archiveOperatorDomain:'archive-owner',status:'ACTIVE'};
+const v46History=v45Document([v45EntryA,v45EntryB]);
+const v46Head={sequence:2,head:v45EntryB.entry_sha256};
+function v46Proof(patch={},key=v46Key.privateKey){
+ const payload={
+ schema:'palaco.citadel.atelier.checkpoint-attestation-witness-continuity-checkpoint/1',
+ checkpoint_id:'3'.repeat(64),signer_id:v46Trust.signerId,
+ history_sha256:sha(v46History),history_sequence:2,
+ history_head_sha256:v45EntryB.entry_sha256,
+ history_floor_sequence:v45Floor.sequence,history_floor_sha256:v45Floor.head,
+ attestation_succession_sequence:v45LatestAttestation.sequence,
+ attestation_succession_head_sha256:v45LatestAttestation.head,
+ lineage_sequence:v43LineagePin.sequence,lineage_head_sha256:v43LineagePin.head,
+ checkpoint_succession_sequence:latestSuccessionPin.sequence,
+ checkpoint_succession_head_sha256:latestSuccessionPin.head,
+ continuity_sequence:latestContinuityCheckpointPin.sequence,
+ continuity_head_sha256:latestContinuityCheckpointPin.head,
+ transition_ledger_sequence:latestLedgerPin.sequence,
+ transition_ledger_head_sha256:latestLedgerPin.head,
+ observed_at:'2026-11-29T09:00:00Z',
+ action:'ACKNOWLEDGE_PINNED_ATTESTATION_WITNESS_HISTORY_FOR_REVIEW_ONLY',
+ decision:'HOLD',publication:'DENY',release_approved:false,
+ remote_custody_proven:false,...patch};
+ return canonical({payload,signature:crypto.sign(null,
+ Buffer.concat([Buffer.from(V46_DOMAIN),canonical(payload)]),key).toString('base64url')});
+}
+const v46Check=(proof=v46Proof(),trust=v46Trust,history=v46History,
+ contexts=v45Contexts,floor=v45Floor,att=v45LatestAttestation,
+ lineage=v43LineagePin,checkpoints=latestSuccessionPin,
+ continuity=latestContinuityCheckpointPin,ledger=latestLedgerPin,
+ head=v46Head,spent=[])=>
+ v46VerifyCheckpoint(history,contexts,floor,att,lineage,checkpoints,
+ continuity,ledger,now,proof,trust,head,spent);
+test('v7.46 separately signed entire original witness history remains HOLD/DENY',()=>{
+ const r=v46Check();
+ assert.equal(r.result,'PINNED_WITNESS_HISTORY_CHECKPOINT_VERIFIED_FOR_REVIEW_ONLY');
+ assert.equal(r.history_sha256,sha(v46History));
+ assert.equal(r.history_head_sha256,v45EntryB.entry_sha256);
+ assert.equal(r.release_approved,false);assert.equal(r.root_activated,false);
+ assert.equal(r.evidence_usable,false);
+});
+test('v7.46 rejects substituted history bytes and independently pinned rollback',()=>{
+ const tampered=canonical({...JSON.parse(v46History),release_approved:true});
+ assert.throws(()=>v46Check(undefined,undefined,tampered),/unauthorized/);
+ assert.throws(()=>v46Check(undefined,undefined,undefined,undefined,
+ undefined,undefined,undefined,undefined,undefined,undefined,
+ {sequence:1,head:v45EntryA.entry_sha256}),/split-view/);
+});
+test('v7.46 detects Ed25519 signature alteration and unauthorized GO',()=>{
+ const invalid=JSON.parse(v46Proof());
+ invalid.payload.observed_at='2026-11-29T08:59:59Z';
+ assert.throws(()=>v46Check(canonical(invalid)),/signature/);
+ assert.throws(()=>v46Check(v46Proof({release_approved:true})),/HOLD boundary/);
+});
+test('v7.46 rejects signer overlap, incorrect key and reused checkpoint IDs',()=>{
+ assert.throws(()=>v46Check(undefined,{
+ ...v46Trust,operatorDomain:v44Trust.operatorDomain}),/overlaps/);
+ assert.throws(()=>v46Check(undefined,{...v46Trust,
+ spkiSha256:'0'.repeat(64)}),/SPKI pin/);
+ assert.throws(()=>v46Check(undefined,undefined,undefined,
+ undefined,undefined,undefined,undefined,undefined,undefined,undefined,
+ undefined,['3'.repeat(64)]),/replay/);
+});
+test('v7.46 rejects external anchor divergence, noncanonical and stale proof',()=>{
+ assert.throws(()=>v46Check(v46Proof({transition_ledger_head_sha256:'f'.repeat(64)})),
+ /anchored pins/);
+ assert.throws(()=>v46Check(Buffer.concat([v46Proof(),Buffer.from(' ')])),
+ /Noncanonical/);
+ assert.throws(()=>v46Check(v46Proof({observed_at:'2026-11-20T09:00:00Z'})),
+ /Stale/);
+});
