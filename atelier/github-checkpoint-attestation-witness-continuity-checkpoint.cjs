@@ -85,7 +85,7 @@ function verifyCheckpoint(historyBytes,contexts,floor,attestationPin,lineagePin,
  p.release_approved!==false||p.remote_custody_proven!==false)
  throw Error('Checkpoint history, externally anchored pins, replay or HOLD boundary mismatch');
  if(typeof p.observed_at!=='string'||
- !/^\\d{4}-\\d\\d-\\d\\dT\\d\\d:\\d\\d:\\d\\dZ$/.test(p.observed_at)||
+ !/^\d{4}-\d\d-\d\dT\d\d:\d\d:\d\dZ$/.test(p.observed_at)||
  !Number.isFinite(Date.parse(p.observed_at))||
  new Date(p.observed_at).toISOString().replace('.000Z','Z')!==p.observed_at||
  Date.parse(p.observed_at)>now||now-Date.parse(p.observed_at)>86400000)
