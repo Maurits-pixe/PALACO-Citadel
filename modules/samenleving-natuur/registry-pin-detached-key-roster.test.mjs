@@ -409,3 +409,35 @@ test('standalone digest rejects hostile length descriptor fail-closed',()=>{
  assert.equal(gets,0);
  assert.equal(descriptors,1);
 });
+
+
+test('prior revocation history rejects duplicate fingerprints',()=>{
+ const x=fixture();x.priorRevokedSignerFingerprints=['1'.repeat(64),'1'.repeat(64)];
+ deny(x,'INVALID_KEY_ROSTER');
+});
+
+test('prior revocation history rejects descending fingerprints',()=>{
+ const x=fixture();x.priorRevokedSignerFingerprints=['4'.repeat(64),'1'.repeat(64)];
+ deny(x,'INVALID_KEY_ROSTER');
+});
+
+test('prior revocation history rejects nonadjacent duplicates',()=>{
+ const x=fixture();
+ x.priorRevokedSignerFingerprints=['1'.repeat(64),'4'.repeat(64),'1'.repeat(64)];
+ deny(x,'INVALID_KEY_ROSTER');
+});
+
+test('canonical prior revocation history preserves rollback denial',()=>{
+ const x=fixture();x.priorRevokedSignerFingerprints=['1'.repeat(64),'4'.repeat(64)];
+ deny(x,'REVOCATION_ROLLBACK');
+});
+
+test('canonical prior revocation history preserves immutable evidence-only result',()=>{
+ const out=inspect(fixture());
+ assert.equal(out.rosterValid,true,JSON.stringify(out));
+ assert.equal(out.authorization,'DENY');
+ assert.equal(out.trust,'NOT_ESTABLISHED');
+ assert.equal(out.releaseAllowed,false);
+ assert.equal(Object.isFrozen(out),true);
+ assert.equal(Object.isFrozen(out.revokedSignerFingerprints),true);
+});
