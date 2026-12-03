@@ -241,7 +241,7 @@ function governanceChild(evidence,override={},opts={}){
  assert.equal(run.status,0,run.stderr);
  return JSON.parse(run.stdout);
 }
-function deniedChild(evidence,reason,override={}){
+function deniedGovernanceChild(evidence,reason,override={}){
  const out=governanceChild(evidence,override);
  assert.equal(out.state,'DENY',JSON.stringify(out));
  assert.equal(out.reason,reason);
@@ -276,53 +276,53 @@ test('forged governance P-256 signature cannot reach MAC issue',()=>{
  const x=signedInput();
  x.checkpoint.signatureBase64Url=sign('sha256',Buffer.from('forged'),
   attacker.privateKey).toString('base64url');
- deniedChild(x,'INVALID_CHECKPOINT_SIGNATURE');
+ deniedGovernanceChild(x,'INVALID_CHECKPOINT_SIGNATURE');
 });
 test('revoked issuer cannot reach MAC issue',()=>{
  const x=signedInput();x.checkpoint.claim.revoked=true;
  x.checkpoint=signedCheckpoint(x.checkpoint.claim);
- deniedChild(x,'ISSUER_REVOKED');
+ deniedGovernanceChild(x,'ISSUER_REVOKED');
 });
 test('checkpoint governance key substitution denied at fixed issuer pin',()=>{
  const x=signedInput(),rogue=generateKeyPairSync('ec',{namedCurve:'prime256v1'});
  x.checkpoint=signedCheckpoint(x.checkpoint.claim,rogue);
- deniedChild(x,'GOVERNANCE_PIN_MISMATCH');
+ deniedGovernanceChild(x,'GOVERNANCE_PIN_MISMATCH');
 });
 test('request cannot override trusted governance fingerprint',()=>{
  const x=signedInput();x.expectedGovernanceFingerprint='f'.repeat(64);
- deniedChild(x,'TRUST_CONFIGURATION_CONFLICT');
+ deniedGovernanceChild(x,'TRUST_CONFIGURATION_CONFLICT');
 });
 test('request cannot override expected predecessor checkpoint hash',()=>{
  const x=signedInput();x.expectedPreviousCheckpointSha256='f'.repeat(64);
- deniedChild(x,'TRUST_CONFIGURATION_CONFLICT');
+ deniedGovernanceChild(x,'TRUST_CONFIGURATION_CONFLICT');
 });
 test('request cannot lower trusted checkpoint floor',()=>{
  const x=signedInput();x.minimumCheckpointSequence=8;
- deniedChild(x,'TRUST_CONFIGURATION_CONFLICT');
+ deniedGovernanceChild(x,'TRUST_CONFIGURATION_CONFLICT');
 });
 test('request cannot lower issuer key version floor',()=>{
  const x=signedInput();x.minimumKeyVersion=1;
- deniedChild(x,'TRUST_CONFIGURATION_CONFLICT');
+ deniedGovernanceChild(x,'TRUST_CONFIGURATION_CONFLICT');
 });
 test('forged issuer capsule signature cannot reach MAC issue',()=>{
  const x=signedInput();
  x.envelope.signatureBase64Url=sign('sha256',Buffer.from('forged'),
   attacker.privateKey).toString('base64url');
- deniedChild(x,'CAPSULE_INVALID_CAPSULE_SIGNATURE');
+ deniedGovernanceChild(x,'CAPSULE_INVALID_CAPSULE_SIGNATURE');
 });
 test('modified isolated issuer proof cannot reach MAC issue',()=>{
  const x=signedInput();x.envelope.capsule.proofMacSha256='f'.repeat(64);
- deniedChild(x,'CAPSULE_INVALID_CAPSULE_SIGNATURE');
+ deniedGovernanceChild(x,'CAPSULE_INVALID_CAPSULE_SIGNATURE');
 });
 test('modified expected CAS successor cannot reach MAC issue',()=>{
  const x=signedInput();x.expectedCasRequest.nextSequence=900;
- deniedChild(x,'CAPSULE_CAS_REQUEST_MISMATCH');
+ deniedGovernanceChild(x,'CAPSULE_CAS_REQUEST_MISMATCH');
 });
 test('issuer rejects absent CI-only launch authorization',()=>{
- deniedChild(signedInput(),'CI_ONLY',{CITADEL_ISOLATED_GOVERNANCE_ISSUER_CI_ONLY:'0'});
+ deniedGovernanceChild(signedInput(),'CI_ONLY',{CITADEL_ISOLATED_GOVERNANCE_ISSUER_CI_ONLY:'0'});
 });
 test('issuer rejects malformed separate trust configuration',()=>{
- deniedChild(signedInput(),'INVALID_TRUST_CONFIGURATION',{CITADEL_GOVERNANCE_PIN:'invalid'});
+ deniedGovernanceChild(signedInput(),'INVALID_TRUST_CONFIGURATION',{CITADEL_GOVERNANCE_PIN:'invalid'});
 });
 test('issuer rejects wrong protocol schema',()=>{
  const x=signedInput(),out=governanceChild(x,{},{
@@ -331,7 +331,7 @@ test('issuer rejects wrong protocol schema',()=>{
 });
 test('issuer rejects unexpected envelope field',()=>{
  const x=signedInput();x.unknownAuthority=true;
- deniedChild(x,'INVALID_EVIDENCE_SHAPE');
+ deniedGovernanceChild(x,'INVALID_EVIDENCE_SHAPE');
 });
 test('issuer rejects invalid JSON request',()=>{
  const out=governanceChild(signedInput(),{},{input:'{not-json'});
@@ -346,5 +346,5 @@ test('issuer rejects oversized JSON requests',()=>{
 test('signed checkpoint with nonconforming candidate sequence denied',()=>{
  const x=signedInput();x.checkpoint.claim.checkpointSequence=10;
  x.checkpoint=signedCheckpoint(x.checkpoint.claim);
- deniedChild(x,'CHECKPOINT_TRANSITION_CONFLICT');
+ deniedGovernanceChild(x,'CHECKPOINT_TRANSITION_CONFLICT');
 });
