@@ -60,6 +60,10 @@ function fingerprintList(value){
  return out;
 }
 const hex=x=>typeof x==='string'&&HEX.test(x);
+// Pinned predecessor revocations must be canonical: ascending, without
+// duplicates. Their absence cannot be inferred from a repeated entry.
+const canonicalFingerprints=values=>
+ values.every((fingerprint,index)=>index===0||values[index-1]<fingerprint);
 const id=x=>typeof x==='string'&&/^[a-z0-9-]{3,80}$/.test(x);
 function publicKey(record){
  const jwk=exact(record,['kty','crv','x','y']);
@@ -115,7 +119,8 @@ export function inspectDetachedKeyRoster(input={}){
   const rawClaim=e&&exact(e.claim,CLAIM);
   const revoked=rawClaim&&fingerprintList(rawClaim.revokedSignerFingerprints);
   const prior=x&&fingerprintList(x.priorRevokedSignerFingerprints);
-  if(!rawClaim||!revoked||!prior)return deny('INVALID_KEY_ROSTER');
+  if(!rawClaim||!revoked||!prior||!canonicalFingerprints(prior))
+   return deny('INVALID_KEY_ROSTER');
   const c={...rawClaim,revokedSignerFingerprints:revoked};
   if(!x||!e||!hex(x.expectedGovernorFingerprint)||!id(x.expectedRegistryKey)||
    !Number.isSafeInteger(x.expectedGeneration)||x.expectedGeneration<1||
