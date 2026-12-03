@@ -73,8 +73,7 @@ export function inspectThenIssueVerifiedGovernanceCasMac(input,recordOnce,issueM
      proposal.previousCheckpointSha256!==args.expectedPreviousCheckpointSha256||
      !Number.isSafeInteger(proposal.previousCheckpointSequence)||
      proposal.previousCheckpointSequence<1||
-     proposal.revoked!==false||
-     proposal.issuerFingerprint!==args.checkpoint.claim.issuerFingerprint)
+     proposal.revoked!==false)
    return DENY('TRANSITION_BOUNDARY_MISMATCH');
   const transition=Object.freeze({...proposal,
    checkpointSha256:verified.checkpointSha256,
