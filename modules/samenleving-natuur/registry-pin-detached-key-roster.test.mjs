@@ -525,3 +525,41 @@ test('governor key substitution remains independently denied',()=>{
  x.envelope.governorPublicJwk=jwk(attacker);
  deny(x,'GOVERNOR_KEY_SUBSTITUTION');
 });
+
+
+test('governor root cannot appear in revoked storage signer history',()=>{
+ const x=fixture();
+ x.envelope.claim.revokedSignerFingerprints.push(x.expectedGovernorFingerprint);
+ x.envelope.claim.revokedSignerFingerprints.sort();
+ deny(x,'NON_DISTINCT_GOVERNOR_SIGNER_KEY');
+});
+
+test('governor root cannot appear in pinned predecessor storage history',()=>{
+ const x=fixture();
+ x.priorRevokedSignerFingerprints.push(x.expectedGovernorFingerprint);
+ x.priorRevokedSignerFingerprints.sort();
+ deny(x,'NON_DISTINCT_GOVERNOR_SIGNER_KEY');
+});
+
+test('historical governor and storage key collision rejects before JWK inspection',()=>{
+ const x=fixture();let calls=0;
+ x.envelope.claim.revokedSignerFingerprints.push(x.expectedGovernorFingerprint);
+ x.envelope.claim.revokedSignerFingerprints.sort();
+ x.envelope.governorPublicJwk=new Proxy(x.envelope.governorPublicJwk,{
+  ownKeys(){calls++;throw Error('governor key must not be inspected');}
+ });
+ deny(x,'NON_DISTINCT_GOVERNOR_SIGNER_KEY');
+ assert.equal(calls,0);
+});
+
+test('separate historical signer keys preserve immutable DENY-only evidence',()=>{
+ const x=fixture();
+ assert.equal(x.envelope.claim.revokedSignerFingerprints.includes(x.expectedGovernorFingerprint),false);
+ assert.equal(x.priorRevokedSignerFingerprints.includes(x.expectedGovernorFingerprint),false);
+ const out=inspect(x);
+ assert.equal(out.rosterValid,true,JSON.stringify(out));
+ assert.equal(out.authorization,'DENY');
+ assert.equal(out.releaseAllowed,false);
+ assert.equal(Object.isFrozen(out),true);
+ assert.equal(Object.isFrozen(out.revokedSignerFingerprints),true);
+});
