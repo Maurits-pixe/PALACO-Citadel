@@ -227,7 +227,6 @@ function rejected(x,reason,recorder=()=>{throw Error('UNVERIFIED_MUST_NOT_RECORD
  assert.equal(r.authorization,'DENY');
 }
 
-const proof=()=> 'd'.repeat(64);
 function issue(input=signedInput(),record=accept(),issuer=proof){
  return inspect(input,record,issuer);
 }
