@@ -326,3 +326,86 @@ test('standalone roster digest fails closed on hostile ownKeys proxy',()=>{
  assert.equal(hash(x.envelope.claim),null);
  assert.equal(calls,1);
 });
+
+
+test('roster never calls proxy get trap for revoked array length',()=>{
+ const x=fixture();let calls=0;
+ x.envelope.claim.revokedSignerFingerprints=new Proxy(
+  x.envelope.claim.revokedSignerFingerprints,{
+   get(target,key,receiver){
+    if(key==='length'){calls++;throw Error('hostile array length getter');}
+    return Reflect.get(target,key,receiver);
+   }
+  });
+ const out=inspect(x);
+ assert.equal(out.rosterValid,true,JSON.stringify(out));
+ assert.equal(out.authorization,'DENY');
+ assert.equal(calls,0);
+});
+
+test('roster ignores proxy forged length when taking revoked snapshot',()=>{
+ const x=fixture();let calls=0;
+ x.envelope.claim.revokedSignerFingerprints=new Proxy(
+  x.envelope.claim.revokedSignerFingerprints,{
+   get(target,key,receiver){
+    if(key==='length'){calls++;return 0;}
+    return Reflect.get(target,key,receiver);
+   }
+  });
+ const out=inspect(x);
+ assert.equal(out.rosterValid,true,JSON.stringify(out));
+ assert.deepEqual(out.revokedSignerFingerprints,['1'.repeat(64)]);
+ assert.equal(calls,0);
+});
+
+test('standalone digest never reads untrusted revocation length through proxy get',()=>{
+ const x=fixture();let calls=0;
+ x.envelope.claim.revokedSignerFingerprints=new Proxy(
+  x.envelope.claim.revokedSignerFingerprints,{
+   get(target,key,receiver){
+    if(key==='length'){calls++;throw Error('hostile hash array length getter');}
+    return Reflect.get(target,key,receiver);
+   }
+  });
+ assert.equal(hash(x.envelope.claim),hash(fixture().envelope.claim));
+ assert.equal(calls,0);
+});
+
+test('roster rejects length descriptor trap fail-closed without running get',()=>{
+ const x=fixture();let gets=0,descriptors=0;
+ x.envelope.claim.revokedSignerFingerprints=new Proxy(
+  x.envelope.claim.revokedSignerFingerprints,{
+   get(target,key,receiver){
+    if(key==='length'){gets++;throw Error('unexpected get');}
+    return Reflect.get(target,key,receiver);
+   },
+   getOwnPropertyDescriptor(target,key){
+    if(key==='length'){descriptors++;throw Error('hostile descriptor');}
+    return Reflect.getOwnPropertyDescriptor(target,key);
+   }
+  });
+ const out=inspect(x);
+ assert.equal(out.rosterValid,false,JSON.stringify(out));
+ assert.equal(out.authorization,'DENY');
+ assert.equal(out.releaseAllowed,false);
+ assert.equal(gets,0);
+ assert.equal(descriptors,1);
+});
+
+test('standalone digest rejects hostile length descriptor fail-closed',()=>{
+ const x=fixture();let gets=0,descriptors=0;
+ x.envelope.claim.revokedSignerFingerprints=new Proxy(
+  x.envelope.claim.revokedSignerFingerprints,{
+   get(target,key,receiver){
+    if(key==='length'){gets++;throw Error('unexpected get');}
+    return Reflect.get(target,key,receiver);
+   },
+   getOwnPropertyDescriptor(target,key){
+    if(key==='length'){descriptors++;throw Error('hostile descriptor');}
+    return Reflect.getOwnPropertyDescriptor(target,key);
+   }
+  });
+ assert.equal(hash(x.envelope.claim),null);
+ assert.equal(gets,0);
+ assert.equal(descriptors,1);
+});
