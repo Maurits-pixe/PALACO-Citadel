@@ -860,3 +860,89 @@ test('v7.46 rejects external anchor divergence, noncanonical and stale proof',()
  assert.throws(()=>v46Check(v46Proof({observed_at:'2026-11-20T09:00:00Z'})),
  /Stale/);
 });
+
+
+const {verifyPublicationReceipts:v47Verify,DOMAIN:V47_DOMAIN}=
+ require('./github-checkpoint-publication-receipts.cjs');
+const v47Keys=[crypto.generateKeyPairSync('ed25519'),crypto.generateKeyPairSync('ed25519')];
+const v47Trusts=v47Keys.map((key,i)=>({
+ custodianId:'external-archive-'+(i+1),
+ publicKeyPem:key.publicKey.export({format:'pem',type:'spki'}),
+ spkiSha256:sha(key.publicKey.export({format:'der',type:'spki'})),
+ operatorDomain:'separate-archive-'+(i+1),
+ archiveOperatorDomain:'archive-owner',status:'ACTIVE'}));
+const v47Checkpoint=v46Proof();
+const v47Digest='b'.repeat(64);
+function v47Receipt(i,patch={},key=v47Keys[i].privateKey){
+ const t=v47Trusts[i],p={
+  schema:'palaco.citadel.atelier.checkpoint-publication-receipt/1',
+  receipt_id:(i===0?'1':'2').repeat(64),
+  checkpoint_id:'3'.repeat(64),
+  checkpoint_sha256:sha(v47Checkpoint),
+  history_sha256:sha(v46History),
+  history_sequence:2,history_head_sha256:v45EntryB.entry_sha256,
+  publication_digest_sha256:v47Digest,
+  custodian_id:t.custodianId,custodian_spki_sha256:t.spkiSha256,
+  operator_domain:t.operatorDomain,archive_operator_domain:t.archiveOperatorDomain,
+  observed_at:'2026-11-29T09:00:00Z',
+  action:'ACKNOWLEDGE_CHECKPOINT_PUBLICATION_EVIDENCE_FOR_REVIEW_ONLY',
+  decision:'HOLD',publication:'DENY',release_approved:false,
+  remote_custody_proven:false,...patch};
+ return canonical({payload:p,signature:crypto.sign(null,
+  Buffer.concat([Buffer.from(V47_DOMAIN),canonical(p)]),key).toString('base64url')});
+}
+const v47Args=()=>({
+ historyBytes:v46History,contexts:v45Contexts,floor:v45Floor,
+ attestationPin:v45LatestAttestation,lineagePin:v43LineagePin,
+ checkpointPin:latestSuccessionPin,continuityPin:latestContinuityCheckpointPin,
+ ledgerPin:latestLedgerPin,now,checkpointBytes:v47Checkpoint,
+ checkpointTrust:v46Trust,externalHistoryPin:v46Head,
+ publicationDigest:v47Digest,independentPublicationPin:v47Digest,
+ receipts:[v47Receipt(0),v47Receipt(1)],trusts:v47Trusts
+});
+test('v7.47 two signed receipts bind exact original checkpoint and remain HOLD',()=>{
+ const r=v47Verify(v47Args());
+ assert.equal(r.result,'TWO_SIGNED_PUBLICATION_RECEIPTS_VERIFIED_FOR_REVIEW_ONLY');
+ assert.equal(r.receipt_count,2);assert.equal(r.checkpoint_sha256,sha(v47Checkpoint));
+ assert.equal(r.release_approved,false);assert.equal(r.remote_custody_proven,false);
+});
+test('v7.47 missing second receipt and reused receipt identifier denied',()=>{
+ const a=v47Args();assert.throws(()=>v47Verify({...a,receipts:a.receipts.slice(0,1)}),
+ /Two signed receipts/);
+ assert.throws(()=>v47Verify({...a,receipts:[a.receipts[0],v47Receipt(1,{
+  receipt_id:'1'.repeat(64)})]}),/replayed/);
+ assert.throws(()=>v47Verify({...a,spentReceiptIds:['1'.repeat(64)]}),/replayed/);
+});
+test('v7.47 rejects conflicting digest, independent publication pin and checkpoint substitution',()=>{
+ const a=v47Args();
+ assert.throws(()=>v47Verify({...a,receipts:[v47Receipt(0),v47Receipt(1,{
+  publication_digest_sha256:'f'.repeat(64)})]}),/Conflicting/);
+ assert.throws(()=>v47Verify({...a,independentPublicationPin:'f'.repeat(64)}),
+ /independent exact/);
+ const substituted=canonical({...JSON.parse(v47Checkpoint),signature:'f'.repeat(86)});
+ assert.throws(()=>v47Verify({...a,checkpointBytes:substituted}),/signature/);
+});
+test('v7.47 rejects altered signature and unauthorized publication rights',()=>{
+ const a=v47Args(),modified=JSON.parse(v47Receipt(1));
+ modified.payload.observed_at='2026-11-29T09:00:01Z';
+ assert.throws(()=>v47Verify({...a,receipts:[a.receipts[0],canonical(modified)]}),
+ /signature/);
+ assert.throws(()=>v47Verify({...a,receipts:[a.receipts[0],v47Receipt(1,{
+  release_approved:true})]}),/unauthorized/);
+});
+test('v7.47 rejects shared custodian key, operator and historic witness role',()=>{
+ const a=v47Args();
+ assert.throws(()=>v47Verify({...a,trusts:[v47Trusts[0],v47Trusts[0]]}),
+ /distinct/);
+ assert.throws(()=>v47Verify({...a,trusts:[v47Trusts[0],{
+  ...v47Trusts[1],operatorDomain:v47Trusts[0].operatorDomain}]}),/distinct/);
+ assert.throws(()=>v47Verify({...a,trusts:[{...v47Trusts[0],
+  operatorDomain:v44Trust.operatorDomain},v47Trusts[1]]}),/distinct/);
+});
+test('v7.47 denies noncanonical, stale and pre-checkpoint receipts',()=>{
+ const a=v47Args();
+ assert.throws(()=>v47Verify({...a,receipts:[a.receipts[0],
+  Buffer.concat([a.receipts[1],Buffer.from(' ')])]}),/Noncanonical/);
+ assert.throws(()=>v47Verify({...a,receipts:[a.receipts[0],v47Receipt(1,{
+  observed_at:'2026-11-20T09:00:00Z'})]}),/Stale|pre-checkpoint/);
+});
