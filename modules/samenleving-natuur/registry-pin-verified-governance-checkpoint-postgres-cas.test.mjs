@@ -317,6 +317,11 @@ if(process.env.CITADEL_EPHEMERAL_CI_ONLY==='1'){
    const writerCallback=receipt=>{
     calls++;
     assert.ok(Object.isFrozen(receipt));
+    assert.equal(receipt.issuerFingerprint,input.checkpoint.claim.issuerFingerprint);
+    assert.equal(receipt.registryKey,input.expectedCasRequest.registryKey);
+    assert.equal(receipt.nextSequence,input.expectedCasRequest.nextSequence);
+    assert.equal(receipt.nextAttestationSha256,input.expectedCasRequest.nextAttestationSha256);
+    assert.match(receipt.capsuleSha256,/^[a-f0-9]{64}$/);
     const claim=input.checkpoint.claim;
     const hash=createHash('sha256')
      .update(CHECKPOINT_DOMAIN).update(JSON.stringify(claim))
