@@ -135,9 +135,12 @@ export function inspectDetachedKeyRoster(input={}){
   if(c.registryKey!==x.expectedRegistryKey||c.generation!==x.expectedGeneration||
    c.previousRosterSha256!==x.expectedPreviousRosterSha256)return deny('ROSTER_ROLLBACK_OR_FORK');
   if(e.governorFingerprint!==x.expectedGovernorFingerprint)return deny('GOVERNOR_PIN_MISMATCH');
-  // A governance root must never double as the active storage signer.
-  // Check externally pinned fingerprints before reading any supplied JWK.
-  if(c.activeSignerFingerprint===x.expectedGovernorFingerprint)
+  // A governance root must never double as any storage signer, including
+  // a retired or revoked one. Check canonical snapshot history before JWK
+  // import so key-role reuse fails closed at the trust boundary.
+  if(c.activeSignerFingerprint===x.expectedGovernorFingerprint||
+     revoked.includes(x.expectedGovernorFingerprint)||
+     prior.includes(x.expectedGovernorFingerprint))
    return deny('NON_DISTINCT_GOVERNOR_SIGNER_KEY');
   if(prior.some(fp=>!revoked.includes(fp)))
    return deny('REVOCATION_ROLLBACK');
