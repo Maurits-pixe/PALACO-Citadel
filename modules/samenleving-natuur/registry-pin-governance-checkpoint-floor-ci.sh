@@ -84,7 +84,7 @@ BEGIN
  IF p_revoked AND (p_key_version<>old_row.key_version+1 OR
     p_issuer_fp<>old_row.issuer_fingerprint)
  THEN RETURN 'DENY_REVOKE_SUBSTITUTION'; END IF;
- IF EXISTS(SELECT 1 FROM citadel_gov_cp_floor_ci.history
+ IF NOT p_revoked AND EXISTS(SELECT 1 FROM citadel_gov_cp_floor_ci.history
   WHERE issuer_id=p_issuer AND issuer_fingerprint=p_issuer_fp AND
         key_version<p_key_version)
  THEN RETURN 'DENY_RETIRED_KEY_REUSE'; END IF;
