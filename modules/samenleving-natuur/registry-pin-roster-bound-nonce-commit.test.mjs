@@ -72,6 +72,9 @@ test('forked previous roster hash fails closed',()=>{
 });
 test('previously revoked fingerprint must remain revoked',()=>{
  const x=setup();x.roster.priorRevokedSignerFingerprints.push('4'.repeat(64));
+ // A rollback test must present a canonical predecessor history; unsorted
+ // predecessor claims are rejected earlier by the roster input gate.
+ x.roster.priorRevokedSignerFingerprints.sort();
  denied(x,'KEY_ROSTER_REVOCATION_ROLLBACK');
 });
 test('storage signer with a different identity is inactive',()=>{
