@@ -41,9 +41,14 @@ function exact(o,fields){
 // Snapshot a bounded revocation set without getters, holes, inherited indices,
  // custom array properties or stateful index reads between checks and signature.
 function fingerprintList(value){
- if(!Array.isArray(value)||Object.getPrototypeOf(value)!==Array.prototype||
-    value.length>64)return null;
- const n=value.length,keys=Reflect.ownKeys(value);
+ if(!Array.isArray(value)||Object.getPrototypeOf(value)!==Array.prototype)return null;
+ // A Proxy may lie about .length through its get trap. Read the actual own
+ // array length descriptor once, then use that fixed bound for enumeration.
+ const lengthDescriptor=Object.getOwnPropertyDescriptor(value,'length');
+ if(!lengthDescriptor||!Object.hasOwn(lengthDescriptor,'value')||
+    !Number.isSafeInteger(lengthDescriptor.value)||
+    lengthDescriptor.value>64)return null;
+ const n=lengthDescriptor.value,keys=Reflect.ownKeys(value);
  if(keys.length!==n+1||!keys.includes('length'))return null;
  const out=[];
  for(let i=0;i<n;i++){
