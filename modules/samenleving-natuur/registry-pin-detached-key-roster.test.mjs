@@ -492,3 +492,36 @@ test('roster accepts exact ownKeys in alternate order without granting authority
  assert.equal(out.releaseAllowed,false);
  assert.equal(hash(x.envelope.claim),hash(fixture().envelope.claim));
 });
+
+
+test('governor root cannot also be active storage signer',()=>{
+ const x=fixture();
+ x.envelope.claim.activeSignerFingerprint=x.expectedGovernorFingerprint;
+ deny(x,'NON_DISTINCT_GOVERNOR_SIGNER_KEY');
+});
+
+test('same governor and active signer is denied before hostile JWK access',()=>{
+ const x=fixture();let calls=0;
+ x.envelope.claim.activeSignerFingerprint=x.expectedGovernorFingerprint;
+ x.envelope.governorPublicJwk=new Proxy(x.envelope.governorPublicJwk,{
+  ownKeys(){calls++;throw Error('governor key must not be inspected');}
+ });
+ deny(x,'NON_DISTINCT_GOVERNOR_SIGNER_KEY');
+ assert.equal(calls,0);
+});
+
+test('separate governor and active storage signer preserve evidence-only verdict',()=>{
+ const x=fixture();
+ assert.notEqual(x.envelope.claim.activeSignerFingerprint,x.expectedGovernorFingerprint);
+ const result=inspect(x);
+ assert.equal(result.rosterValid,true,JSON.stringify(result));
+ assert.equal(result.authorization,'DENY');
+ assert.equal(result.releaseAllowed,false);
+ assert.equal(Object.isFrozen(result),true);
+});
+
+test('governor key substitution remains independently denied',()=>{
+ const x=fixture();
+ x.envelope.governorPublicJwk=jwk(attacker);
+ deny(x,'GOVERNOR_KEY_SUBSTITUTION');
+});
