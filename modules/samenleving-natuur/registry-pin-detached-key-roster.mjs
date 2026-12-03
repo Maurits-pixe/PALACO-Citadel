@@ -49,7 +49,13 @@ function fingerprintList(value){
     !Number.isSafeInteger(lengthDescriptor.value)||
     lengthDescriptor.value>64)return null;
  const n=lengthDescriptor.value,keys=Reflect.ownKeys(value);
- if(keys.length!==n+1||!keys.includes('length'))return null;
+ // Count alone is insufficient: an extensible Proxy can replace an index
+ // in ownKeys with an unrelated name while still supplying its descriptor.
+ // Require exactly the canonical indexed own-property set plus length.
+ if(keys.length!==n+1||!keys.includes('length')||
+    keys.some(key=>key!=='length'&&
+      (typeof key!=='string'||!/^(0|[1-9][0-9]*)$/.test(key)||
+       Number(key)>=n)))return null;
  const out=[];
  for(let i=0;i<n;i++){
   const descriptor=Object.getOwnPropertyDescriptor(value,String(i));
