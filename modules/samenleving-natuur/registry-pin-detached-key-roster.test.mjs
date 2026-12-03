@@ -267,3 +267,62 @@ test('authentic governor P-256 point remains immutable DENY-only evidence',()=>{
  assert.equal(Object.isFrozen(out.revokedSignerFingerprints),true);
  assert.equal(Object.isFrozen(out.unresolvedGates),true);
 });
+
+
+test('standalone roster digest reads each revocation index once',()=>{
+ const x=fixture(),claim=x.envelope.claim,original=claim.revokedSignerFingerprints;
+ let reads=0;
+ claim.revokedSignerFingerprints=new Proxy(original,{
+  getOwnPropertyDescriptor(target,key){
+   if(key==='0')reads++;
+   return Reflect.getOwnPropertyDescriptor(target,key);
+  }
+ });
+ assert.equal(hash(claim),hash(fixture().envelope.claim));
+ assert.equal(reads,1);
+});
+
+test('standalone roster digest never executes revocation index getter',()=>{
+ const x=fixture();let calls=0;
+ Object.defineProperty(x.envelope.claim.revokedSignerFingerprints,'0',{get(){
+  calls++;throw Error('untrusted revocation getter');
+ }});
+ assert.equal(hash(x.envelope.claim),null);
+ assert.equal(calls,0);
+});
+
+test('standalone roster digest rejects sparse and extra-property arrays',()=>{
+ const x=fixture();
+ delete x.envelope.claim.revokedSignerFingerprints[0];
+ assert.equal(hash(x.envelope.claim),null);
+ const y=fixture();
+ y.envelope.claim.revokedSignerFingerprints.shadow='unexpected';
+ assert.equal(hash(y.envelope.claim),null);
+});
+
+test('standalone roster digest refuses changing proxy revocation snapshot',()=>{
+ const x=fixture(),source=x.envelope.claim.revokedSignerFingerprints;
+ let reads=0;
+ x.envelope.claim.revokedSignerFingerprints=new Proxy(source,{
+  getOwnPropertyDescriptor(target,key){
+   const descriptor=Reflect.getOwnPropertyDescriptor(target,key);
+   if(key==='0'){
+    reads++;
+    return {...descriptor,value:reads===1?'4'.repeat(64):descriptor.value};
+   }
+   return descriptor;
+  }
+ });
+ assert.notEqual(hash(x.envelope.claim),hash(fixture().envelope.claim));
+ assert.equal(reads,1);
+});
+
+test('standalone roster digest fails closed on hostile ownKeys proxy',()=>{
+ const x=fixture();let calls=0;
+ x.envelope.claim.revokedSignerFingerprints=new Proxy(
+  x.envelope.claim.revokedSignerFingerprints,{
+   ownKeys(){calls++;throw Error('hostile list keys');}
+  });
+ assert.equal(hash(x.envelope.claim),null);
+ assert.equal(calls,1);
+});
