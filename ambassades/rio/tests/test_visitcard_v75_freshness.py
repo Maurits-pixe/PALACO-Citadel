@@ -157,5 +157,29 @@ class V75FreshnessTests(unittest.TestCase):
                            FRESHNESS_DOMAIN,p["signer_id"])
         self.assertFalse(self.check(attestations=bad)[0])
 
+    def test_revoked_secondary_tsa_at_certification_rejected(self):
+        from test_visitcard_v74_trusted_time import b64
+        item = {"public_key":b64(self.tsa2_pub),
+                "revoked_at":(NOW-timedelta(days=1)).isoformat()}
+        snapshot = self.v.revoke([item])
+        self.assertNotEqual(snapshot, self.v.snapshot)
+        # Re-pin the complete signed evidence, including updated witness subjects.
+        self.v.snapshot = snapshot
+        self.v.pin = self.v.current_pin()
+        self.attestations = self.attest()
+        self.pin = self.current_pin()
+        self.assertFalse(self.check()[0])
+
+    def test_revoked_freshness_witness_rejected(self):
+        from test_visitcard_v74_trusted_time import b64
+        key = self.witness_keys["external-witness-a"]
+        item = {"public_key":b64(key),
+                "revoked_at":(NOW-timedelta(days=1)).isoformat()}
+        self.v.snapshot = self.v.revoke([item])
+        self.v.pin = self.v.current_pin()
+        self.attestations = self.attest()
+        self.pin = self.current_pin()
+        self.assertFalse(self.check()[0])
+
     def test_no_production_permissions(self):
         self.assertFalse(execution_permitted())
