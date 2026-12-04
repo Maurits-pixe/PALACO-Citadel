@@ -1861,3 +1861,83 @@ test('v7.59 denies custodian overlap, previous operator role and stale receipt',
  assert.throws(()=>v59Verify({...a,receipts:[a.receipts[0],v59Receipt(1,{
   observed_at:'2026-11-20T09:00:00Z'})]}),/Stale/);
 });
+
+
+const {entryFor:v60Entry,entryHash:v60Hash,verifyLedger:v60Verify}=
+ require('./github-receipt-witness-publication-continuity.cjs');
+const v60First=v59Args();
+const v60FirstVerified=v59Verify(v60First);
+const v60RowA=v60Entry(v60FirstVerified,v60First.receipts,1,null);
+const v60CheckpointB=v58Proof({checkpoint_id:'3'.repeat(64)});
+const v60Second={...v59Args(),checkpointBytes:v60CheckpointB,
+ receipts:[v59Receipt(0,{checkpoint_id:'3'.repeat(64),
+ checkpoint_sha256:sha(v60CheckpointB),receipt_id:'a'.repeat(64)}),
+ v59Receipt(1,{checkpoint_id:'3'.repeat(64),
+ checkpoint_sha256:sha(v60CheckpointB),receipt_id:'b'.repeat(64)})]};
+const v60SecondVerified=v59Verify(v60Second);
+const v60RowB=v60Entry(v60SecondVerified,v60Second.receipts,2,v60RowA.entry_sha256);
+const v60Document=entries=>canonical({
+ schema:'palaco.citadel.atelier.receipt-witness-publication-continuity/1',
+ repository:'Maurits-pixe/PALACO-Citadel',entries,
+ decision:'HOLD',publication:'DENY',release_approved:false});
+const v60Floor={sequence:1,head:v60RowA.entry_sha256};
+const v60Check=(rows=[v60RowA,v60RowB],contexts=[v60First,v60Second],
+ floor=v60Floor,witnessPin=v58Head,receiptPin=v55Head,
+ digest=v59PublicationDigest,spent=[],spentCheckpoints=[])=>
+ v60Verify(v60Document(rows),contexts,floor,witnessPin,receiptPin,
+ digest,now,spent,spentCheckpoints);
+test('v7.60 two original dual-signed receipt pairs form HOLD-only SHA-256 chain',()=>{
+ const r=v60Check();
+ assert.equal(r.result,'PINNED_RECEIPT_WITNESS_PUBLICATION_HISTORY_VERIFIED_FOR_REVIEW_ONLY');
+ assert.equal(r.sequence,2);assert.equal(r.receipt_count,4);
+ assert.equal(r.head,v60RowB.entry_sha256);
+ assert.equal(r.release_approved,false);assert.equal(r.root_activated,false);
+});
+test('v7.60 rejects duplicate receipts, spent ID and reused checkpoint bytes',()=>{
+ const duplicate=v60Entry(v60FirstVerified,v60First.receipts,2,v60RowA.entry_sha256);
+ assert.throws(()=>v60Check([v60RowA,duplicate],[v60First,v60First]),/Replayed/);
+ assert.throws(()=>v60Check(undefined,undefined,undefined,undefined,
+ undefined,undefined,['8'.repeat(64)]),/Replayed/);
+ assert.throws(()=>v60Check(undefined,undefined,undefined,undefined,
+ undefined,undefined,[],[sha(v58Proof())]),/Replayed/);
+});
+test('v7.60 rejects historical rollback, broken predecessor and latest split-view',()=>{
+ assert.throws(()=>v60Check([v60RowA],[v60First],
+ {sequence:2,head:v60RowB.entry_sha256}),/rollback/);
+ const broken={...v60RowB,previous_sha256:'f'.repeat(64)};
+ broken.entry_sha256=v60Hash(broken);
+ assert.throws(()=>v60Check([v60RowA,broken]),/Broken/);
+ assert.throws(()=>v60Check(undefined,undefined,
+ {sequence:1,head:'f'.repeat(64)}),/divergent/);
+ assert.throws(()=>v60Check(undefined,undefined,undefined,
+ {sequence:2,head:'f'.repeat(64)}),/split-view/);
+ assert.throws(()=>v60Check(undefined,undefined,undefined,undefined,
+ {sequence:2,head:'f'.repeat(64)}),/split-view/);
+});
+test('v7.60 denies forged signed receipt, digest conflict and forged GO',()=>{
+ const altered=JSON.parse(v60Second.receipts[1]);
+ altered.payload.receipt_id='e'.repeat(64);
+ const forged=canonical(altered);
+ const changed={...v60RowB,receipt_b_id:'e'.repeat(64),
+ receipt_b_sha256:sha(forged)};
+ changed.entry_sha256=v60Hash(changed);
+ assert.throws(()=>v60Check([v60RowA,changed],
+ [v60First,{...v60Second,receipts:[v60Second.receipts[0],forged]}]),
+ /signature/);
+ assert.throws(()=>v60Check(undefined,undefined,undefined,undefined,
+ undefined,'f'.repeat(64)),/split-view/);
+ const unauthorized=canonical({...JSON.parse(v60Document([v60RowA,v60RowB])),
+ release_approved:true});
+ assert.throws(()=>v60Verify(unauthorized,[v60First,v60Second],v60Floor,
+ v58Head,v55Head,v59PublicationDigest,now),/unauthorized/);
+});
+test('v7.60 refuses missing original receipts, fork and noncanonical history',()=>{
+ const missing={...v60Second,receipts:[v60Second.receipts[0]]};
+ assert.throws(()=>v60Check(undefined,[v60First,missing]),/Missing original/);
+ const forked={...v60Second,witnessHistoryBytes:canonical({
+ ...JSON.parse(v58History),entries:[v57RowA]})};
+ assert.throws(()=>v60Check(undefined,[v60First,forked]),/fork|rollback/);
+ const noncanonical=Buffer.concat([v60Document([v60RowA,v60RowB]),Buffer.from(' ')]);
+ assert.throws(()=>v60Verify(noncanonical,[v60First,v60Second],v60Floor,
+ v58Head,v55Head,v59PublicationDigest,now),/Noncanonical/);
+});
