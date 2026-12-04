@@ -1016,3 +1016,76 @@ test('v7.48 denies missing receipt, authorization bypass and noncanonical histor
  assert.throws(()=>v48Verify(trailing,[v48First,v48Second],v48Floor,
  v46Head,v47Digest,now),/Noncanonical/);
 });
+
+
+const {verifyReceiptLedgerCheckpoint:v49Verify,DOMAIN:V49_DOMAIN}=
+ require('./github-receipt-ledger-checkpoint.cjs');
+const v49Ledger=v48Document([v48RowOne,v48RowTwo]);
+const v49Pin={sequence:2,head:v48RowTwo.entry_sha256};
+const v49Key=crypto.generateKeyPairSync('ed25519');
+const v49Trust={
+ signerId:'ledger-independent-final-reviewer',
+ publicKeyPem:v49Key.publicKey.export({format:'pem',type:'spki'}),
+ spkiSha256:sha(v49Key.publicKey.export({format:'der',type:'spki'})),
+ operatorDomain:'ledger-separate-checkpoint-reviewer',
+ archiveOperatorDomain:'archive-owner',status:'ACTIVE'};
+function v49Proof(patch={}){
+ const p={schema:'palaco.citadel.atelier.receipt-ledger-checkpoint/1',
+ checkpoint_id:'7'.repeat(64),signer_id:v49Trust.signerId,
+ ledger_sha256:sha(v49Ledger),ledger_sequence:2,
+ ledger_head_sha256:v48RowTwo.entry_sha256,
+ ledger_floor_sequence:1,ledger_floor_sha256:v48RowOne.entry_sha256,
+ history_sequence:2,history_head_sha256:v45EntryB.entry_sha256,
+ publication_digest_sha256:v47Digest,receipt_count:4,
+ observed_at:'2026-11-29T09:00:00Z',
+ action:'ACKNOWLEDGE_PINNED_RECEIPT_LEDGER_FOR_REVIEW_ONLY',
+ decision:'HOLD',publication:'DENY',release_approved:false,
+ remote_custody_proven:false,...patch};
+ return canonical({payload:p,signature:crypto.sign(null,
+ Buffer.concat([Buffer.from(V49_DOMAIN),canonical(p)]),
+ v49Key.privateKey).toString('base64url')});
+}
+const v49Args=()=>({ledgerBytes:v49Ledger,contexts:[v48First,v48Second],
+ floor:v48Floor,latestHistoryPin:v46Head,
+ latestPublicationDigest:v47Digest,now,
+ checkpointBytes:v49Proof(),signerTrust:v49Trust,externalLedgerPin:v49Pin});
+test('v7.49 signed exact v7.48 receipt ledger checkpoint remains HOLD-only',()=>{
+ const r=v49Verify(v49Args());
+ assert.equal(r.result,'PINNED_RECEIPT_LEDGER_CHECKPOINT_VERIFIED_FOR_REVIEW_ONLY');
+ assert.equal(r.receipt_count,4);assert.equal(r.ledger_sequence,2);
+ assert.equal(r.ledger_sha256,sha(v49Ledger));
+ assert.equal(r.release_approved,false);assert.equal(r.root_activated,false);
+});
+test('v7.49 rejects altered ledger bytes and independent floor rollback',()=>{
+ const a=v49Args();
+ const altered=canonical({...JSON.parse(v49Ledger),release_approved:true});
+ assert.throws(()=>v49Verify({...a,ledgerBytes:altered}),/unauthorized/);
+ assert.throws(()=>v49Verify({...a,externalLedgerPin:{sequence:1,
+ head:v48RowOne.entry_sha256}}),/split-view/);
+ assert.throws(()=>v49Verify({...a,floor:{sequence:1,head:'f'.repeat(64)}}),
+ /divergent/);
+});
+test('v7.49 rejects altered signed checkpoint, GO and spent checkpoint ID',()=>{
+ const a=v49Args(),mutated=JSON.parse(v49Proof());
+ mutated.payload.checkpoint_id='6'.repeat(64);
+ assert.throws(()=>v49Verify({...a,checkpointBytes:canonical(mutated)}),/signature/);
+ assert.throws(()=>v49Verify({...a,checkpointBytes:v49Proof({release_approved:true})}),
+ /HOLD boundary/);
+ assert.throws(()=>v49Verify({...a,spentCheckpointIds:['7'.repeat(64)]}),/replay/);
+});
+test('v7.49 rejects overlapping historic custodian keys and signer pin mutation',()=>{
+ const a=v49Args();
+ assert.throws(()=>v49Verify({...a,signerTrust:{...v49Trust,
+ operatorDomain:v47Trusts[0].operatorDomain}}),/overlaps/);
+ assert.throws(()=>v49Verify({...a,signerTrust:{...v49Trust,
+ spkiSha256:'f'.repeat(64)}}),/SPKI pin/);
+});
+test('v7.49 rejects missing original receipts, noncanonical and stale checkpoint',()=>{
+ const a=v49Args();
+ assert.throws(()=>v49Verify({...a,contexts:[v48First,{
+ ...v48Second,receipts:[] }]}),/Missing exact/);
+ assert.throws(()=>v49Verify({...a,checkpointBytes:
+ Buffer.concat([v49Proof(),Buffer.from(' ')])}),/Noncanonical/);
+ assert.throws(()=>v49Verify({...a,checkpointBytes:v49Proof({
+ observed_at:'2026-11-20T09:00:00Z'})}),/Stale/);
+});
