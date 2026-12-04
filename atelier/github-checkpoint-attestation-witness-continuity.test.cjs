@@ -2330,3 +2330,79 @@ test('v7.65 denies altered anchor, noncanonical signed envelope and stale attest
  assert.throws(()=>v65Verify({...a,attestationBytes:v65Proof({
  observed_at:'2026-11-20T09:00:00Z'})}),/Stale/);
 });
+
+
+const {entryFor:v66Entry,entryHash:v66Hash,verifyContinuity:v66Verify}=
+ require('./github-publication-witness-attestation-continuity.cjs');
+const v66AttestationA=v65Proof();
+const v66AttestationB=v65Proof({attestation_id:'a'.repeat(64)});
+const v66Context=proof=>({...v65Args(),attestationBytes:proof});
+const v66ContextA=v66Context(v66AttestationA),v66ContextB=v66Context(v66AttestationB);
+const v66CheckedA=v65Verify(v66ContextA),v66CheckedB=v65Verify(v66ContextB);
+const v66RowA=v66Entry(v66CheckedA,v66AttestationA,v65Trust,1,null);
+const v66RowB=v66Entry(v66CheckedB,v66AttestationB,v65Trust,2,v66RowA.entry_sha256);
+const v66Document=entries=>canonical({
+ schema:'palaco.citadel.atelier.publication-witness-attestation-continuity/1',
+ repository:'Maurits-pixe/PALACO-Citadel',entries,
+ decision:'HOLD',publication:'DENY',release_approved:false});
+const v66Floor={sequence:1,head:v66RowA.entry_sha256};
+const v66Check=(rows=[v66RowA,v66RowB],contexts=[v66ContextA,v66ContextB],
+ floor=v66Floor,witnessPin=v64Head,publicationPin=v61Head,
+ upstreamPin=v58Head,receiptPin=v55Head,digest=v59PublicationDigest,spent=[])=>
+ v66Verify(v66Document(rows),contexts,floor,witnessPin,publicationPin,
+ upstreamPin,receiptPin,digest,now,spent);
+test('v7.66 two independently signed attestations form a HOLD-only verified chain',()=>{
+ const r=v66Check();
+ assert.equal(r.result,'PINNED_PUBLICATION_WITNESS_ATTESTATION_CONTINUITY_VERIFIED_FOR_REVIEW_ONLY');
+ assert.equal(r.sequence,2);assert.equal(r.attestation_count,2);
+ assert.equal(r.head,v66RowB.entry_sha256);
+ assert.equal(r.release_approved,false);assert.equal(r.root_activated,false);
+});
+test('v7.66 rejects duplicated or externally spent attestations and forged Ed25519',()=>{
+ const duplicate=v66Entry(v66CheckedA,v66AttestationA,v65Trust,2,v66RowA.entry_sha256);
+ assert.throws(()=>v66Check([v66RowA,duplicate],[v66ContextA,v66ContextA]),/Replayed/);
+ assert.throws(()=>v66Check(undefined,undefined,undefined,undefined,
+ undefined,undefined,undefined,undefined,['a'.repeat(64)]),/Replayed/);
+ const changed=JSON.parse(v66AttestationB);
+ changed.payload.attestation_id='f'.repeat(64);
+ const forged=canonical(changed);
+ const altered={...v66RowB,attestation_id:'f'.repeat(64),
+ attestation_sha256:sha(forged)};
+ altered.entry_sha256=v66Hash(altered);
+ assert.throws(()=>v66Check([v66RowA,altered],
+ [v66ContextA,v66Context(forged)]),/signature/);
+});
+test('v7.66 refuses historical floor rollback and external witness split-view',()=>{
+ assert.throws(()=>v66Check([v66RowA],[v66ContextA],
+ {sequence:2,head:v66RowB.entry_sha256}),/rollback/);
+ assert.throws(()=>v66Check(undefined,undefined,
+ {sequence:1,head:'f'.repeat(64)}),/divergent/);
+ assert.throws(()=>v66Check(undefined,undefined,undefined,
+ {sequence:2,head:'f'.repeat(64)}),/split-view/);
+ assert.throws(()=>v66Check(undefined,undefined,undefined,undefined,
+ {sequence:2,head:'f'.repeat(64)}),/split-view/);
+ assert.throws(()=>v66Check(undefined,undefined,undefined,undefined,
+ undefined,{sequence:2,head:'f'.repeat(64)}),/split-view/);
+});
+test('v7.66 detects attester key substitution, broken linkage and forged authority',()=>{
+ const altered={...v66RowB,attester_spki_sha256:'f'.repeat(64)};
+ altered.entry_sha256=v66Hash(altered);
+ assert.throws(()=>v66Check([v66RowA,altered],[v66ContextA,{
+ ...v66ContextB,attesterTrust:{...v65Trust,spkiSha256:'f'.repeat(64)}}]),/key substitution/);
+ const broken={...v66RowB,previous_sha256:'f'.repeat(64)};
+ broken.entry_sha256=v66Hash(broken);
+ assert.throws(()=>v66Check([v66RowA,broken]),/Broken/);
+ const unauthorized=canonical({...JSON.parse(v66Document([v66RowA,v66RowB])),
+ release_approved:true});
+ assert.throws(()=>v66Verify(unauthorized,[v66ContextA,v66ContextB],v66Floor,
+ v64Head,v61Head,v58Head,v55Head,v59PublicationDigest,now),/unauthorized/);
+});
+test('v7.66 rejects altered original witness history and noncanonical continuity',()=>{
+ const tampered={...v66ContextB,witnessHistoryBytes:canonical({
+ ...JSON.parse(v64History),release_approved:true})};
+ assert.throws(()=>v66Check(undefined,[v66ContextA,tampered]),
+ /Missing original|fork|rollback|unauthorized/);
+ const invalid=Buffer.concat([v66Document([v66RowA,v66RowB]),Buffer.from(' ')]);
+ assert.throws(()=>v66Verify(invalid,[v66ContextA,v66ContextB],v66Floor,
+ v64Head,v61Head,v58Head,v55Head,v59PublicationDigest,now),/Noncanonical/);
+});
