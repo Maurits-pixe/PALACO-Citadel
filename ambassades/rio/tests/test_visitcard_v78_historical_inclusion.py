@@ -33,7 +33,7 @@ class V78HistoricalInclusionTests(unittest.TestCase):
             independently_pinned_histories_sha256=self.f.pin)
 
     def sign(self, signer, payload):
-        return self.f.f.v.v.v.sign(payload, self.f.f.private[signer],
+        return self.f.f.v.v.sign(payload, self.f.f.private[signer],
                                   DOMAIN, signer)
 
     def build(self):
