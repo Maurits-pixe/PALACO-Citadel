@@ -924,7 +924,7 @@ test('v7.47 rejects conflicting digest, independent publication pin and checkpoi
 });
 test('v7.47 rejects altered signature and unauthorized publication rights',()=>{
  const a=v47Args(),modified=JSON.parse(v47Receipt(1));
- modified.payload.observed_at='2026-11-29T09:00:01Z';
+ modified.payload.receipt_id='e'.repeat(64);
  assert.throws(()=>v47Verify({...a,receipts:[a.receipts[0],canonical(modified)]}),
  /signature/);
  assert.throws(()=>v47Verify({...a,receipts:[a.receipts[0],v47Receipt(1,{
