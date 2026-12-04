@@ -2021,3 +2021,77 @@ test('v7.61 rejects absent original receipt, noncanonical and stale proof',()=>{
  assert.throws(()=>v61Verify({...a,checkpointBytes:v61Proof({
  observed_at:'2026-11-20T09:00:00Z'})}),/Stale/);
 });
+
+
+const {verifyPublicationContinuityCheckpointWitness:v62Verify,DOMAIN:V62_DOMAIN}=
+ require('./github-receipt-witness-publication-continuity-checkpoint-witness.cjs');
+const v62Key=crypto.generateKeyPairSync('ed25519');
+const v62Trust={
+ witnessId:'separate-publication-history-checkpoint-witness',
+ publicKeyPem:v62Key.publicKey.export({format:'pem',type:'spki'}),
+ spkiSha256:sha(v62Key.publicKey.export({format:'der',type:'spki'})),
+ operatorDomain:'separate-publication-history-witness-operator',
+ archiveOperatorDomain:'archive-owner',status:'ACTIVE'};
+function v62Proof(patch={}){
+ const p={schema:'palaco.citadel.atelier.receipt-witness-publication-checkpoint-witness/1',
+ observation_id:'4'.repeat(64),witness_id:v62Trust.witnessId,
+ checkpoint_id:'7'.repeat(64),checkpoint_sha256:sha(v61Proof()),
+ publication_history_sha256:sha(v61History),publication_history_sequence:2,
+ publication_history_head_sha256:v60RowB.entry_sha256,
+ publication_history_floor_sequence:1,publication_history_floor_sha256:v60RowA.entry_sha256,
+ witness_history_sequence:v58Head.sequence,witness_history_head_sha256:v58Head.head,
+ receipt_history_sequence:v55Head.sequence,receipt_history_head_sha256:v55Head.head,
+ publication_digest_sha256:v59PublicationDigest,receipt_count:4,
+ observed_at:'2026-11-29T09:00:00Z',
+ action:'ACKNOWLEDGE_PINNED_RECEIPT_WITNESS_PUBLICATION_CHECKPOINT_FOR_REVIEW_ONLY',
+ decision:'HOLD',publication:'DENY',release_approved:false,
+ remote_custody_proven:false,...patch};
+ return canonical({payload:p,signature:crypto.sign(null,
+ Buffer.concat([Buffer.from(V62_DOMAIN),canonical(p)]),
+ v62Key.privateKey).toString('base64url')});
+}
+const v62Args=()=>({...v61Args(),externalCheckpointSha256:sha(v61Proof()),
+ witnessBytes:v62Proof(),witnessTrust:v62Trust});
+test('v7.62 separately signed witness confirms exact v7.61 checkpoint under HOLD',()=>{
+ const r=v62Verify(v62Args());
+ assert.equal(r.result,'PINNED_RECEIPT_WITNESS_PUBLICATION_CHECKPOINT_WITNESSED_FOR_REVIEW_ONLY');
+ assert.equal(r.checkpoint_sha256,sha(v61Proof()));
+ assert.equal(r.publication_history_sha256,sha(v61History));
+ assert.equal(r.receipt_count,4);assert.equal(r.root_activated,false);
+ assert.equal(r.release_approved,false);assert.equal(r.evidence_usable,false);
+});
+test('v7.62 denies modified checkpoint and absent or divergent independent pin',()=>{
+ const a=v62Args(),changed=JSON.parse(a.checkpointBytes);
+ changed.payload.checkpoint_id='f'.repeat(64);
+ assert.throws(()=>v62Verify({...a,checkpointBytes:canonical(changed)}),/independent exact/);
+ assert.throws(()=>v62Verify({...a,externalCheckpointSha256:'f'.repeat(64)}),
+ /independent exact/);
+ assert.throws(()=>v62Verify({...a,externalCheckpointSha256:undefined}),
+ /independent exact/);
+});
+test('v7.62 refuses tampered witness signature, GO and spent observation replay',()=>{
+ const a=v62Args(),changed=JSON.parse(a.witnessBytes);
+ changed.payload.observation_id='f'.repeat(64);
+ assert.throws(()=>v62Verify({...a,witnessBytes:canonical(changed)}),/signature/);
+ assert.throws(()=>v62Verify({...a,witnessBytes:v62Proof({
+ release_approved:true})}),/forged GO/);
+ assert.throws(()=>v62Verify({...a,spentObservationIds:['4'.repeat(64)]}),/replay/);
+});
+test('v7.62 refuses historical signer overlap and incorrect witness SPKI pin',()=>{
+ const a=v62Args();
+ assert.throws(()=>v62Verify({...a,witnessTrust:{...v62Trust,
+ operatorDomain:v61Trust.operatorDomain}}),/overlaps/);
+ assert.throws(()=>v62Verify({...a,witnessTrust:{...v62Trust,
+ operatorDomain:v59Trusts[0].operatorDomain}}),/overlaps/);
+ assert.throws(()=>v62Verify({...a,witnessTrust:{...v62Trust,
+ spkiSha256:'f'.repeat(64)}}),/SPKI pin/);
+});
+test('v7.62 denies conflicting proof anchors, noncanonical and stale witness',()=>{
+ const a=v62Args();
+ assert.throws(()=>v62Verify({...a,witnessBytes:v62Proof({
+ publication_history_head_sha256:'f'.repeat(64)})}),/split-view/);
+ assert.throws(()=>v62Verify({...a,witnessBytes:Buffer.concat([
+ a.witnessBytes,Buffer.from(' ')])}),/Noncanonical/);
+ assert.throws(()=>v62Verify({...a,witnessBytes:v62Proof({
+ observed_at:'2026-11-20T09:00:00Z'})}),/Stale/);
+});
