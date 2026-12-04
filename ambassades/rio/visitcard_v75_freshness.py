@@ -7,7 +7,7 @@ GO-13 remains DRAFT/HOLD/DENY.
 """
 from __future__ import annotations
 
-from datetime import datetime, timedelta
+from datetime import datetime
 from typing import Any, Mapping
 
 from cryptography.hazmat.primitives.asymmetric.ed25519 import Ed25519PublicKey
@@ -155,7 +155,7 @@ def verify_fresh_dual_source(
                 return False, "TIMESTAMP_SOURCES_DIVERGE"
             # Secondary timestamps must also precede the claimed event time.
             # Primary v7.4 already verified that claim for the same digest.
-            if b_time > a_time + timedelta(seconds=MAX_TIMESTAMP_DIVERGENCE_SECONDS):
+            if b_time > a_time:
                 return False, "SECONDARY_TIMESTAMP_TOO_LATE"
 
         # Freshness attestations bind BOTH sets of timestamp evidence and
