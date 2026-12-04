@@ -1626,3 +1626,81 @@ test('v7.56 refuses split-view, noncanonical and stale or pre-checkpoint witness
  assert.throws(()=>v56Verify({...a,witnessBytes:v56Proof({
  observed_at:'2026-11-20T09:00:00Z'})}),/Stale/);
 });
+
+
+const {entryFor:v57Entry,entryHash:v57Hash,verifyContinuity:v57Verify}=
+ require('./github-receipt-checkpoint-witness-continuity.cjs');
+const v57WitnessA=v56Proof();
+const v57WitnessB=v56Proof({observation_id:'6'.repeat(64)});
+const v57Context=proof=>({...v55Args(),witnessBytes:proof,witnessTrust:v56Trust});
+const v57ContextA=v57Context(v57WitnessA),v57ContextB=v57Context(v57WitnessB);
+const v57CheckedA=v56Verify(v57ContextA),v57CheckedB=v56Verify(v57ContextB);
+const v57RowA=v57Entry(v57CheckedA,v57WitnessA,v56Trust,1,null);
+const v57RowB=v57Entry(v57CheckedB,v57WitnessB,v56Trust,2,v57RowA.entry_sha256);
+const v57Document=entries=>canonical({
+ schema:'palaco.citadel.atelier.receipt-checkpoint-witness-continuity/1',
+ repository:'Maurits-pixe/PALACO-Citadel',entries,
+ decision:'HOLD',publication:'DENY',release_approved:false});
+const v57Floor={sequence:1,head:v57RowA.entry_sha256};
+const v57VerifyFixtures=(rows=[v57RowA,v57RowB],
+ contexts=[v57ContextA,v57ContextB],floor=v57Floor,
+ receiptPin=v55Head,continuityPin=v52Latest,ledgerPin=v49Pin,
+ publicationDigest=v53PublicationDigest,spent=[])=>
+ v57Verify(v57Document(rows),contexts,floor,receiptPin,continuityPin,
+ ledgerPin,publicationDigest,now,spent);
+test('v7.57 two original signed checkpoint witnesses form HOLD-only SHA-256 chain',()=>{
+ const r=v57VerifyFixtures();
+ assert.equal(r.result,'PINNED_RECEIPT_CHECKPOINT_WITNESS_CONTINUITY_VERIFIED_FOR_REVIEW_ONLY');
+ assert.equal(r.sequence,2);assert.equal(r.observation_count,2);
+ assert.equal(r.head,v57RowB.entry_sha256);
+ assert.equal(r.release_approved,false);assert.equal(r.root_activated,false);
+});
+test('v7.57 denies repeated or externally spent observation and tampered original Ed25519',()=>{
+ const duplicate=v57Entry(v57CheckedA,v57WitnessA,v56Trust,2,v57RowA.entry_sha256);
+ assert.throws(()=>v57VerifyFixtures([v57RowA,duplicate],
+ [v57ContextA,v57ContextA]),/Replayed/);
+ assert.throws(()=>v57VerifyFixtures(undefined,undefined,undefined,
+ undefined,undefined,undefined,undefined,['6'.repeat(64)]),/Replayed/);
+ const modified=JSON.parse(v57WitnessB);
+ modified.payload.observation_id='f'.repeat(64);
+ const forged=canonical(modified),row={...v57RowB,
+ observation_id:'f'.repeat(64),observation_sha256:sha(forged)};
+ row.entry_sha256=v57Hash(row);
+ assert.throws(()=>v57VerifyFixtures([v57RowA,row],
+ [v57ContextA,v57Context(forged)]),/signature/);
+});
+test('v7.57 denies independent floor rollback and current receipt or witness split-view',()=>{
+ assert.throws(()=>v57VerifyFixtures([v57RowA],[v57ContextA],
+ {sequence:2,head:v57RowB.entry_sha256}),/rollback/);
+ assert.throws(()=>v57VerifyFixtures(undefined,undefined,
+ {sequence:1,head:'f'.repeat(64)}),/divergent/);
+ assert.throws(()=>v57VerifyFixtures(undefined,undefined,undefined,
+ {sequence:2,head:'f'.repeat(64)}),/split-view/);
+ assert.throws(()=>v57VerifyFixtures(undefined,undefined,undefined,
+ undefined,{sequence:2,head:'f'.repeat(64)}),/split-view/);
+ assert.throws(()=>v57VerifyFixtures(undefined,undefined,undefined,
+ undefined,undefined,{sequence:2,head:'f'.repeat(64)}),/split-view/);
+});
+test('v7.57 rejects changed signer fingerprint, broken hash linkage and forged authority',()=>{
+ const swapped={...v57RowB,witness_spki_sha256:'f'.repeat(64)};
+ swapped.entry_sha256=v57Hash(swapped);
+ assert.throws(()=>v57VerifyFixtures([v57RowA,swapped],
+ [v57ContextA,{...v57ContextB,witnessTrust:{
+ ...v56Trust,spkiSha256:'f'.repeat(64)}}]),/key substitution/);
+ const broken={...v57RowB,previous_sha256:'f'.repeat(64)};
+ broken.entry_sha256=v57Hash(broken);
+ assert.throws(()=>v57VerifyFixtures([v57RowA,broken]),/Broken/);
+ const forged=canonical({...JSON.parse(v57Document([v57RowA,v57RowB])),
+ release_approved:true});
+ assert.throws(()=>v57Verify(forged,[v57ContextA,v57ContextB],
+ v57Floor,v55Head,v52Latest,v49Pin,v53PublicationDigest,now),/unauthorized/);
+});
+test('v7.57 refuses altered upstream receipt history and noncanonical history',()=>{
+ const tampered={...v57ContextB,receiptHistoryBytes:canonical({
+ ...JSON.parse(v55History),release_approved:true})};
+ assert.throws(()=>v57VerifyFixtures(undefined,[v57ContextA,tampered]),
+ /Missing original|fork|rollback|unauthorized/);
+ const invalid=Buffer.concat([v57Document([v57RowA,v57RowB]),Buffer.from(' ')]);
+ assert.throws(()=>v57Verify(invalid,[v57ContextA,v57ContextB],v57Floor,
+ v55Head,v52Latest,v49Pin,v53PublicationDigest,now),/Noncanonical/);
+});
