@@ -11,6 +11,7 @@ from datetime import datetime
 from typing import Any, Mapping
 
 from cryptography.hazmat.primitives.asymmetric.ed25519 import Ed25519PublicKey
+from cryptography.exceptions import InvalidSignature
 
 from visitcard_v74_trusted_time import (
     _signed, _digest, TSA_DOMAIN, TSA_SCOPE,
@@ -204,7 +205,7 @@ def verify_fresh_dual_source(
                     revoked[witnesses[signer]] <= issued_at)):
                 return False, "WITNESS_STALE_OR_EVIDENCE_DIVERGENCE"
         return True, "VERIFIED_INFORMATIONAL_GO13_HOLD"
-    except (ValueError, KeyError, TypeError, AttributeError, OverflowError):
+    except (ValueError, KeyError, TypeError, AttributeError, OverflowError, InvalidSignature):
         return False, "UNTRUSTED_OR_MALFORMED_FRESHNESS_EVIDENCE"
 
 
