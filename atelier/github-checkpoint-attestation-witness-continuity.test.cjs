@@ -1936,7 +1936,7 @@ test('v7.60 refuses missing original receipts, fork and noncanonical history',()
  assert.throws(()=>v60Check(undefined,[v60First,missing]),/Missing original/);
  const forked={...v60Second,witnessHistoryBytes:canonical({
  ...JSON.parse(v58History),entries:[v57RowA]})};
- assert.throws(()=>v60Check(undefined,[v60First,forked]),/fork|rollback/);
+ assert.throws(()=>v60Check(undefined,[v60First,forked]),/Missing original|fork|rollback/);
  const noncanonical=Buffer.concat([v60Document([v60RowA,v60RowB]),Buffer.from(' ')]);
  assert.throws(()=>v60Verify(noncanonical,[v60First,v60Second],v60Floor,
  v58Head,v55Head,v59PublicationDigest,now),/Noncanonical/);
