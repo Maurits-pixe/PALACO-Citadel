@@ -1704,3 +1704,83 @@ test('v7.57 refuses altered upstream receipt history and noncanonical history',(
  assert.throws(()=>v57Verify(invalid,[v57ContextA,v57ContextB],v57Floor,
  v55Head,v52Latest,v49Pin,v53PublicationDigest,now),/Noncanonical/);
 });
+
+
+const {verifyWitnessContinuityCheckpoint:v58Verify,DOMAIN:V58_DOMAIN}=
+ require('./github-receipt-checkpoint-witness-continuity-checkpoint.cjs');
+const v58History=v57Document([v57RowA,v57RowB]);
+const v58Head={sequence:2,head:v57RowB.entry_sha256};
+const v58Key=crypto.generateKeyPairSync('ed25519');
+const v58Trust={
+ signerId:'independent-receipt-witness-history-checkpoint-reviewer',
+ publicKeyPem:v58Key.publicKey.export({format:'pem',type:'spki'}),
+ spkiSha256:sha(v58Key.publicKey.export({format:'der',type:'spki'})),
+ operatorDomain:'separate-receipt-witness-history-checkpoint-operator',
+ archiveOperatorDomain:'archive-owner',status:'ACTIVE'};
+function v58Proof(patch={}){
+ const p={schema:'palaco.citadel.atelier.receipt-checkpoint-witness-continuity-checkpoint/1',
+ checkpoint_id:'1'.repeat(64),signer_id:v58Trust.signerId,
+ witness_history_sha256:sha(v58History),witness_history_sequence:2,
+ witness_history_head_sha256:v57RowB.entry_sha256,
+ witness_history_floor_sequence:1,witness_history_floor_sha256:v57RowA.entry_sha256,
+ receipt_history_sequence:v55Head.sequence,receipt_history_head_sha256:v55Head.head,
+ continuity_sequence:v52Latest.sequence,continuity_head_sha256:v52Latest.head,
+ ledger_sequence:v49Pin.sequence,ledger_head_sha256:v49Pin.head,
+ publication_digest_sha256:v53PublicationDigest,observation_count:2,
+ observed_at:'2026-11-29T09:00:00Z',
+ action:'ACKNOWLEDGE_PINNED_RECEIPT_CHECKPOINT_WITNESS_HISTORY_FOR_REVIEW_ONLY',
+ decision:'HOLD',publication:'DENY',release_approved:false,
+ remote_custody_proven:false,...patch};
+ return canonical({payload:p,signature:crypto.sign(null,
+ Buffer.concat([Buffer.from(V58_DOMAIN),canonical(p)]),
+ v58Key.privateKey).toString('base64url')});
+}
+const v58Args=()=>({witnessHistoryBytes:v58History,
+ contexts:[v57ContextA,v57ContextB],floor:v57Floor,
+ latestReceiptPin:v55Head,latestContinuityPin:v52Latest,latestLedgerPin:v49Pin,
+ latestPublicationDigest:v53PublicationDigest,now,
+ checkpointBytes:v58Proof(),checkpointTrust:v58Trust,
+ externalWitnessHistoryPin:v58Head});
+test('v7.58 original signed witness continuity checkpoint verifies exactly and remains HOLD',()=>{
+ const r=v58Verify(v58Args());
+ assert.equal(r.result,'PINNED_RECEIPT_CHECKPOINT_WITNESS_HISTORY_CHECKPOINT_VERIFIED_FOR_REVIEW_ONLY');
+ assert.equal(r.witness_history_sha256,sha(v58History));
+ assert.equal(r.witness_history_head_sha256,v57RowB.entry_sha256);
+ assert.equal(r.observation_count,2);assert.equal(r.root_activated,false);
+ assert.equal(r.release_approved,false);assert.equal(r.evidence_usable,false);
+});
+test('v7.58 denies changed original witness history and externally pinned rollback',()=>{
+ const a=v58Args();
+ const altered=canonical({...JSON.parse(v58History),release_approved:true});
+ assert.throws(()=>v58Verify({...a,witnessHistoryBytes:altered}),/unauthorized/);
+ assert.throws(()=>v58Verify({...a,externalWitnessHistoryPin:{
+ sequence:1,head:v57RowA.entry_sha256}}),/split-view/);
+ assert.throws(()=>v58Verify({...a,floor:{sequence:1,head:'f'.repeat(64)}}),
+ /divergent/);
+});
+test('v7.58 rejects modified Ed25519 signature, forged GO and spent checkpoint ID',()=>{
+ const a=v58Args(),altered=JSON.parse(a.checkpointBytes);
+ altered.payload.checkpoint_id='f'.repeat(64);
+ assert.throws(()=>v58Verify({...a,checkpointBytes:canonical(altered)}),/signature/);
+ assert.throws(()=>v58Verify({...a,checkpointBytes:v58Proof({
+ release_approved:true})}),/HOLD boundary/);
+ assert.throws(()=>v58Verify({...a,spentCheckpointIds:['1'.repeat(64)]}),/replay/);
+});
+test('v7.58 denies reused historical signer key/domain and wrong signer SPKI pin',()=>{
+ const a=v58Args();
+ assert.throws(()=>v58Verify({...a,checkpointTrust:{...v58Trust,
+ operatorDomain:v56Trust.operatorDomain}}),/overlaps/);
+ assert.throws(()=>v58Verify({...a,checkpointTrust:{...v58Trust,
+ operatorDomain:v53Trusts[0].operatorDomain}}),/overlaps/);
+ assert.throws(()=>v58Verify({...a,checkpointTrust:{...v58Trust,
+ spkiSha256:'f'.repeat(64)}}),/SPKI pin/);
+});
+test('v7.58 denies missing original witness, noncanonical and stale checkpoint',()=>{
+ const a=v58Args();
+ assert.throws(()=>v58Verify({...a,contexts:[v57ContextA,{
+ ...v57ContextB,witnessBytes:Buffer.from('') }]}),/Missing original/);
+ assert.throws(()=>v58Verify({...a,checkpointBytes:Buffer.concat([
+ a.checkpointBytes,Buffer.from(' ')])}),/Noncanonical/);
+ assert.throws(()=>v58Verify({...a,checkpointBytes:v58Proof({
+ observed_at:'2026-11-20T09:00:00Z'})}),/Stale/);
+});
