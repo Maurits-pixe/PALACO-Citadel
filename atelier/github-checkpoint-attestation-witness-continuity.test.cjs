@@ -1244,3 +1244,80 @@ test('v7.51 denies altered upstream receipts, forged GO and noncanonical history
  assert.throws(()=>v51Verify(noncanonical,[v51ContextA,v51ContextB],
  v51Floor,v49Pin,v46Head,v47Digest,now),/Noncanonical/);
 });
+
+
+const {verifyContinuityCheckpoint:v52Verify,DOMAIN:V52_DOMAIN}=
+ require('./github-ledger-witness-continuity-checkpoint.cjs');
+const v52History=v51Document([v51RowA,v51RowB]);
+const v52Latest={sequence:2,head:v51RowB.entry_sha256};
+const v52Key=crypto.generateKeyPairSync('ed25519');
+const v52Trust={
+ signerId:'independent-continuity-checkpoint-reviewer',
+ publicKeyPem:v52Key.publicKey.export({format:'pem',type:'spki'}),
+ spkiSha256:sha(v52Key.publicKey.export({format:'der',type:'spki'})),
+ operatorDomain:'ledger-separate-continuity-checkpoint-operator',
+ archiveOperatorDomain:'archive-owner',status:'ACTIVE'};
+function v52Proof(patch={}){
+ const p={schema:'palaco.citadel.atelier.ledger-witness-continuity-checkpoint/1',
+ checkpoint_id:'2'.repeat(64),signer_id:v52Trust.signerId,
+ continuity_sha256:sha(v52History),continuity_sequence:2,
+ continuity_head_sha256:v51RowB.entry_sha256,
+ continuity_floor_sequence:1,continuity_floor_sha256:v51RowA.entry_sha256,
+ ledger_sequence:v49Pin.sequence,ledger_head_sha256:v49Pin.head,
+ history_sequence:v46Head.sequence,history_head_sha256:v46Head.head,
+ publication_digest_sha256:v47Digest,observation_count:2,
+ observed_at:'2026-11-29T09:00:00Z',
+ action:'ACKNOWLEDGE_PINNED_LEDGER_WITNESS_CONTINUITY_FOR_REVIEW_ONLY',
+ decision:'HOLD',publication:'DENY',release_approved:false,
+ remote_custody_proven:false,...patch};
+ return canonical({payload:p,signature:crypto.sign(null,
+ Buffer.concat([Buffer.from(V52_DOMAIN),canonical(p)]),
+ v52Key.privateKey).toString('base64url')});
+}
+const v52Args=()=>({
+ continuityBytes:v52History,contexts:[v51ContextA,v51ContextB],
+ floor:v51Floor,latestLedgerPin:v49Pin,latestHistoryPin:v46Head,
+ latestPublicationDigest:v47Digest,now,checkpointBytes:v52Proof(),
+ checkpointTrust:v52Trust,externalContinuityPin:v52Latest});
+test('v7.52 signed checkpoint verifies exact original ledger-witness history under HOLD',()=>{
+ const r=v52Verify(v52Args());
+ assert.equal(r.result,'PINNED_LEDGER_WITNESS_CONTINUITY_CHECKPOINT_VERIFIED_FOR_REVIEW_ONLY');
+ assert.equal(r.continuity_sha256,sha(v52History));
+ assert.equal(r.continuity_head_sha256,v51RowB.entry_sha256);
+ assert.equal(r.observation_count,2);assert.equal(r.root_activated,false);
+ assert.equal(r.release_approved,false);assert.equal(r.evidence_usable,false);
+});
+test('v7.52 detects altered original witness history and independent rollback pins',()=>{
+ const a=v52Args(),altered=canonical({...JSON.parse(v52History),release_approved:true});
+ assert.throws(()=>v52Verify({...a,continuityBytes:altered}),/unauthorized/);
+ assert.throws(()=>v52Verify({...a,externalContinuityPin:{
+  sequence:1,head:v51RowA.entry_sha256}}),/split-view/);
+ assert.throws(()=>v52Verify({...a,floor:{sequence:1,head:'f'.repeat(64)}}),
+ /divergent/);
+});
+test('v7.52 detects forged Ed25519 signature, GO and spent checkpoint replay',()=>{
+ const a=v52Args(),mutated=JSON.parse(a.checkpointBytes);
+ mutated.payload.checkpoint_id='6'.repeat(64);
+ assert.throws(()=>v52Verify({...a,checkpointBytes:canonical(mutated)}),/signature/);
+ assert.throws(()=>v52Verify({...a,checkpointBytes:v52Proof({
+  release_approved:true})}),/HOLD boundary/);
+ assert.throws(()=>v52Verify({...a,spentCheckpointIds:['2'.repeat(64)]}),/replay/);
+});
+test('v7.52 denies historical signer overlap and mutated signer SPKI pin',()=>{
+ const a=v52Args();
+ assert.throws(()=>v52Verify({...a,checkpointTrust:{...v52Trust,
+  operatorDomain:v50Trust.operatorDomain}}),/overlaps/);
+ assert.throws(()=>v52Verify({...a,checkpointTrust:{...v52Trust,
+  operatorDomain:v47Trusts[0].operatorDomain}}),/overlaps/);
+ assert.throws(()=>v52Verify({...a,checkpointTrust:{...v52Trust,
+  spkiSha256:'f'.repeat(64)}}),/SPKI pin/);
+});
+test('v7.52 denies missing original witness, noncanonical and stale checkpoint',()=>{
+ const a=v52Args();
+ assert.throws(()=>v52Verify({...a,contexts:[v51ContextA,{
+  ...v51ContextB,witnessBytes:Buffer.from('') }]}),/Missing original/);
+ assert.throws(()=>v52Verify({...a,checkpointBytes:Buffer.concat([
+  a.checkpointBytes,Buffer.from(' ')])}),/Noncanonical/);
+ assert.throws(()=>v52Verify({...a,checkpointBytes:v52Proof({
+  observed_at:'2026-11-20T09:00:00Z'})}),/Stale/);
+});
