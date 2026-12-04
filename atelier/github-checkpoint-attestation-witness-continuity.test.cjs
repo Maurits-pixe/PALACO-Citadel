@@ -1161,3 +1161,83 @@ test('v7.50 refuses split-view, noncanonical data and stale witness',()=>{
  assert.throws(()=>v50Verify({...a,witnessBytes:v50Proof({
  observed_at:'2026-11-20T09:00:00Z'})}),/Stale/);
 });
+
+
+const {entryFor:v51Entry,entryHash:v51Hash,verifyContinuity:v51Verify}=
+ require('./github-receipt-ledger-witness-continuity.cjs');
+const v51WitnessA=v50Proof({observed_at:'2026-11-29T08:59:58Z'});
+const v51WitnessB=v50Proof({observation_id:'4'.repeat(64),
+ observed_at:'2026-11-29T09:00:00Z'});
+const v51Context=proof=>({...v49Args(),witnessBytes:proof,witnessTrust:v50Trust});
+const v51ContextA=v51Context(v51WitnessA),v51ContextB=v51Context(v51WitnessB);
+const v51ValidatedA=v50Verify(v51ContextA),v51ValidatedB=v50Verify(v51ContextB);
+const v51RowA=v51Entry(v51ValidatedA,v51WitnessA,v50Trust,1,null);
+const v51RowB=v51Entry(v51ValidatedB,v51WitnessB,v50Trust,2,v51RowA.entry_sha256);
+const v51Document=entries=>canonical({
+ schema:'palaco.citadel.atelier.receipt-ledger-witness-continuity/1',
+ repository:'Maurits-pixe/PALACO-Citadel',entries,
+ decision:'HOLD',publication:'DENY',release_approved:false});
+const v51Floor={sequence:1,head:v51RowA.entry_sha256};
+const v51Check=(rows=[v51RowA,v51RowB],
+ contexts=[v51ContextA,v51ContextB],floor=v51Floor,
+ ledgerPin=v49Pin,historyPin=v46Head,digest=v47Digest,spent=[])=>
+ v51Verify(v51Document(rows),contexts,floor,ledgerPin,historyPin,digest,now,spent);
+test('v7.51 two original Ed25519 witnesses form HOLD-only SHA-256 history',()=>{
+ const r=v51Check();
+ assert.equal(r.result,'PINNED_RECEIPT_LEDGER_WITNESS_CONTINUITY_VERIFIED_FOR_REVIEW_ONLY');
+ assert.equal(r.sequence,2);assert.equal(r.observation_count,2);
+ assert.equal(r.head,v51RowB.entry_sha256);
+ assert.equal(r.release_approved,false);assert.equal(r.root_activated,false);
+});
+test('v7.51 denies replayed or externally spent observation and changed original envelope',()=>{
+ const duplicate=v51Entry(v51ValidatedA,v51WitnessA,v50Trust,2,v51RowA.entry_sha256);
+ assert.throws(()=>v51Check([v51RowA,duplicate],[v51ContextA,v51ContextA]),/Replayed/);
+ assert.throws(()=>v51Check(undefined,undefined,undefined,undefined,undefined,
+ undefined,['4'.repeat(64)]),/Replayed/);
+ const modified=JSON.parse(v51WitnessB);
+ modified.payload.observation_id='f'.repeat(64);
+ const forged=canonical(modified),row={...v51RowB,
+ observation_id:'f'.repeat(64),observation_sha256:sha(forged)};
+ row.entry_sha256=v51Hash(row);
+ assert.throws(()=>v51Check([v51RowA,row],[v51ContextA,v51Context(forged)]),/signature/);
+});
+test('v7.51 denies external floor rollback and current ledger/history split-view',()=>{
+ assert.throws(()=>v51Check([v51RowA],[v51ContextA],
+ {sequence:2,head:v51RowB.entry_sha256}),/rollback/);
+ assert.throws(()=>v51Check(undefined,undefined,{sequence:1,head:'f'.repeat(64)}),
+ /divergent/);
+ assert.throws(()=>v51Check(undefined,undefined,undefined,
+ {sequence:2,head:'f'.repeat(64)}),/split-view/);
+ assert.throws(()=>v51Check(undefined,undefined,undefined,undefined,
+ {sequence:2,head:'f'.repeat(64)}),/split-view/);
+ assert.throws(()=>v51Check(undefined,undefined,undefined,undefined,
+ undefined,'f'.repeat(64)),/split-view/);
+});
+test('v7.51 denies silent signer substitution, chronology rollback and broken chain',()=>{
+ const swapped={...v51RowB,witness_spki_sha256:'f'.repeat(64)};
+ swapped.entry_sha256=v51Hash(swapped);
+ assert.throws(()=>v51Check([v51RowA,swapped],[v51ContextA,{
+ ...v51ContextB,witnessTrust:{...v50Trust,spkiSha256:'f'.repeat(64)}
+ }]),/key substitution/);
+ const earlier=v50Proof({observation_id:'4'.repeat(64),
+ observed_at:'2026-11-29T08:59:57Z'});
+ const earlyVerified=v50Verify(v51Context(earlier));
+ const early=v51Entry(earlyVerified,earlier,v50Trust,2,v51RowA.entry_sha256);
+ assert.throws(()=>v51Check([v51RowA,early],[v51ContextA,v51Context(earlier)]),
+ /chronology/);
+ const broken={...v51RowB,previous_sha256:'f'.repeat(64)};
+ broken.entry_sha256=v51Hash(broken);
+ assert.throws(()=>v51Check([v51RowA,broken]),/Broken/);
+});
+test('v7.51 denies altered upstream receipts, forged GO and noncanonical history',()=>{
+ const tampered={...v51ContextB,ledgerBytes:canonical({
+ ...JSON.parse(v49Ledger),release_approved:true})};
+ assert.throws(()=>v51Check(undefined,[v51ContextA,tampered]),/fork|rollback|unauthorized/);
+ const forged=canonical({...JSON.parse(v51Document([v51RowA,v51RowB])),
+ release_approved:true});
+ assert.throws(()=>v51Verify(forged,[v51ContextA,v51ContextB],v51Floor,
+ v49Pin,v46Head,v47Digest,now),/unauthorized/);
+ const noncanonical=Buffer.concat([v51Document([v51RowA,v51RowB]),Buffer.from(' ')]);
+ assert.throws(()=>v51Verify(noncanonical,[v51ContextA,v51ContextB],
+ v51Floor,v49Pin,v46Head,v47Digest,now),/Noncanonical/);
+});
