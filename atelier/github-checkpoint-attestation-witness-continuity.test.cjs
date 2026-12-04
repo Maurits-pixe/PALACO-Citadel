@@ -946,3 +946,73 @@ test('v7.47 denies noncanonical, stale and pre-checkpoint receipts',()=>{
  assert.throws(()=>v47Verify({...a,receipts:[a.receipts[0],v47Receipt(1,{
   observed_at:'2026-11-20T09:00:00Z'})]}),/Stale|pre-checkpoint/);
 });
+
+
+const {entryFor:v48Entry,entryHash:v48Hash,verifyLedger:v48Verify}=
+ require('./github-checkpoint-publication-receipt-continuity.cjs');
+const v48First=v47Args();
+const v48FirstVerified=v47Verify(v48First);
+const v48RowOne=v48Entry(v48FirstVerified,v48First.receipts,1,null);
+const v48CheckpointTwo=v46Proof({checkpoint_id:'8'.repeat(64)});
+const v48Second={...v47Args(),checkpointBytes:v48CheckpointTwo,
+ receipts:[v47Receipt(0,{checkpoint_id:'8'.repeat(64),
+ checkpoint_sha256:sha(v48CheckpointTwo),receipt_id:'9'.repeat(64)}),
+ v47Receipt(1,{checkpoint_id:'8'.repeat(64),
+ checkpoint_sha256:sha(v48CheckpointTwo),receipt_id:'a'.repeat(64)})]};
+const v48SecondVerified=v47Verify(v48Second);
+const v48RowTwo=v48Entry(v48SecondVerified,v48Second.receipts,2,v48RowOne.entry_sha256);
+const v48Document=entries=>canonical({
+ schema:'palaco.citadel.atelier.checkpoint-publication-receipt-continuity/1',
+ repository:'Maurits-pixe/PALACO-Citadel',entries,
+ decision:'HOLD',publication:'DENY',release_approved:false});
+const v48Floor={sequence:1,head:v48RowOne.entry_sha256};
+const v48Check=(rows=[v48RowOne,v48RowTwo],contexts=[v48First,v48Second],
+ floor=v48Floor,latest=v46Head,digest=v47Digest,spent=[],spentCheckpoints=[])=>
+ v48Verify(v48Document(rows),contexts,floor,latest,digest,now,spent,spentCheckpoints);
+test('v7.48 two successive independently signed receipt pairs form HOLD-only ledger',()=>{
+ const r=v48Check();
+ assert.equal(r.result,'PINNED_PUBLICATION_RECEIPT_HISTORY_VERIFIED_FOR_REVIEW_ONLY');
+ assert.equal(r.sequence,2);assert.equal(r.receipt_count,4);
+ assert.equal(r.root_activated,false);assert.equal(r.release_approved,false);
+});
+test('v7.48 rejects replayed receipt IDs, checkpoint and original envelopes',()=>{
+ const duplicated=v48Entry(v48FirstVerified,v48First.receipts,2,v48RowOne.entry_sha256);
+ assert.throws(()=>v48Check([v48RowOne,duplicated],[v48First,v48First]),/Replayed/);
+ assert.throws(()=>v48Check(undefined,undefined,undefined,undefined,undefined,
+ ['1'.repeat(64)]),/Replayed/);
+ assert.throws(()=>v48Check(undefined,undefined,undefined,undefined,undefined,[],
+ [sha(v47Checkpoint)]),/Replayed/);
+});
+test('v7.48 detects rollback, broken hash linkage and historical split-view',()=>{
+ assert.throws(()=>v48Check([v48RowOne],[v48First],
+ {sequence:2,head:v48RowTwo.entry_sha256}),/rollback/);
+ const broken={...v48RowTwo,previous_sha256:'f'.repeat(64)};
+ broken.entry_sha256=v48Hash(broken);
+ assert.throws(()=>v48Check([v48RowOne,broken]),/Broken/);
+ assert.throws(()=>v48Check(undefined,undefined,{sequence:1,head:'f'.repeat(64)}),
+ /divergent/);
+ assert.throws(()=>v48Check(undefined,undefined,undefined,
+ {sequence:2,head:'f'.repeat(64)}),/split-view/);
+});
+test('v7.48 rejects conflicting publication pin and tampered original receipt',()=>{
+ assert.throws(()=>v48Check(undefined,undefined,undefined,undefined,
+ 'f'.repeat(64)),/split-view/);
+ const mutated=JSON.parse(v48Second.receipts[1]);
+ mutated.payload.receipt_id='e'.repeat(64);
+ const altered={...v48Second,receipts:[v48Second.receipts[0],canonical(mutated)]};
+ const row={...v48RowTwo,receipt_b_sha256:sha(altered.receipts[1]),
+ receipt_b_id:'e'.repeat(64)};
+ row.entry_sha256=v48Hash(row);
+ assert.throws(()=>v48Check([v48RowOne,row],[v48First,altered]),/signature/);
+});
+test('v7.48 denies missing receipt, authorization bypass and noncanonical history',()=>{
+ const missing={...v48Second,receipts:[v48Second.receipts[0]]};
+ assert.throws(()=>v48Check(undefined,[v48First,missing]),/Missing exact/);
+ const forged=canonical({...JSON.parse(v48Document([v48RowOne,v48RowTwo])),
+ release_approved:true});
+ assert.throws(()=>v48Verify(forged,[v48First,v48Second],v48Floor,v46Head,
+ v47Digest,now),/unauthorized/);
+ const trailing=Buffer.concat([v48Document([v48RowOne,v48RowTwo]),Buffer.from(' ')]);
+ assert.throws(()=>v48Verify(trailing,[v48First,v48Second],v48Floor,
+ v46Head,v47Digest,now),/Noncanonical/);
+});
