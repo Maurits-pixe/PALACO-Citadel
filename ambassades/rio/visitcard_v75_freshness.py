@@ -121,6 +121,18 @@ def verify_fresh_dual_source(
         if not -MAX_CLOCK_SKEW_SECONDS <= age <= MAX_AGE_SECONDS:
             return False, "REVOCATION_SNAPSHOT_STALE_OR_FUTURE"
 
+        # Apply the same signed revocation snapshot to newly introduced roots.
+        revoked = {}
+        for item in rev_payload["revoked"]:
+            if (not isinstance(item, dict)
+                or set(item) != {"public_key", "revoked_at"}):
+                return False, "REVOCATION_ITEM_INVALID"
+            key = _pub(item["public_key"])
+            effective = _time(item["revoked_at"])
+            if key in revoked or effective > snapshot_at:
+                return False, "REVOCATION_ITEM_INVALID"
+            revoked[key] = effective
+
         # Primary and secondary must cover the identical set of signed
         # records with distinct independent signing identities and bounded
         # timestamp divergence.
@@ -151,7 +163,7 @@ def verify_fresh_dual_source(
             b_time = _time(b["gen_time"])
             if (a["evidence_sha256"] != b["evidence_sha256"]
                 or abs((a_time-b_time).total_seconds()) > MAX_TIMESTAMP_DIVERGENCE_SECONDS
-                or a_time > snapshot_at or b_time > snapshot_at):
+                or a_time > snapshot_at or b_time > snapshot_at\n                or (secondary_tsa_public_key in revoked and\n                    revoked[secondary_tsa_public_key] <= b_time)):
                 return False, "TIMESTAMP_SOURCES_DIVERGE"
             # Secondary timestamps must also precede the claimed event time.
             # Primary v7.4 already verified that claim for the same digest.
@@ -185,7 +197,7 @@ def verify_fresh_dual_source(
             elapsed = (now - issued_at).total_seconds()
             if (p["subject_sha256"] != subject
                 or not -MAX_CLOCK_SKEW_SECONDS <= elapsed <= MAX_AGE_SECONDS
-                or issued_at < snapshot_at):
+                or issued_at < snapshot_at\n                or (witnesses[signer] in revoked and\n                    revoked[witnesses[signer]] <= issued_at)):
                 return False, "WITNESS_STALE_OR_EVIDENCE_DIVERGENCE"
         return True, "VERIFIED_INFORMATIONAL_GO13_HOLD"
     except (ValueError, KeyError, TypeError, AttributeError, OverflowError):
