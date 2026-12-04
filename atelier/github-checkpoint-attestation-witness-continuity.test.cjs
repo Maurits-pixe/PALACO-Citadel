@@ -2095,3 +2095,79 @@ test('v7.62 denies conflicting proof anchors, noncanonical and stale witness',()
  assert.throws(()=>v62Verify({...a,witnessBytes:v62Proof({
  observed_at:'2026-11-20T09:00:00Z'})}),/Stale/);
 });
+
+
+const {entryFor:v63Entry,entryHash:v63Hash,verifyContinuity:v63Verify}=
+ require('./github-publication-checkpoint-witness-continuity.cjs');
+const v63WitnessA=v62Proof();
+const v63WitnessB=v62Proof({observation_id:'6'.repeat(64)});
+const v63Context=proof=>({...v62Args(),witnessBytes:proof});
+const v63ContextA=v63Context(v63WitnessA),v63ContextB=v63Context(v63WitnessB);
+const v63CheckedA=v62Verify(v63ContextA),v63CheckedB=v62Verify(v63ContextB);
+const v63RowA=v63Entry(v63CheckedA,v63WitnessA,v62Trust,1,null);
+const v63RowB=v63Entry(v63CheckedB,v63WitnessB,v62Trust,2,v63RowA.entry_sha256);
+const v63Document=entries=>canonical({
+ schema:'palaco.citadel.atelier.publication-checkpoint-witness-continuity/1',
+ repository:'Maurits-pixe/PALACO-Citadel',entries,
+ decision:'HOLD',publication:'DENY',release_approved:false});
+const v63Floor={sequence:1,head:v63RowA.entry_sha256};
+const v63Check=(rows=[v63RowA,v63RowB],contexts=[v63ContextA,v63ContextB],
+ floor=v63Floor,publicationPin=v61Head,witnessPin=v58Head,
+ receiptPin=v55Head,digest=v59PublicationDigest,spent=[])=>
+ v63Verify(v63Document(rows),contexts,floor,publicationPin,witnessPin,
+ receiptPin,digest,now,spent);
+test('v7.63 original signed publication checkpoint witnesses form HOLD-only SHA-256 chain',()=>{
+ const r=v63Check();
+ assert.equal(r.result,'PINNED_PUBLICATION_CHECKPOINT_WITNESS_CONTINUITY_VERIFIED_FOR_REVIEW_ONLY');
+ assert.equal(r.sequence,2);assert.equal(r.observation_count,2);
+ assert.equal(r.head,v63RowB.entry_sha256);
+ assert.equal(r.release_approved,false);assert.equal(r.root_activated,false);
+});
+test('v7.63 rejects duplicate or spent witness IDs and tampered original Ed25519',()=>{
+ const duplicate=v63Entry(v63CheckedA,v63WitnessA,v62Trust,2,v63RowA.entry_sha256);
+ assert.throws(()=>v63Check([v63RowA,duplicate],[v63ContextA,v63ContextA]),/Replayed/);
+ assert.throws(()=>v63Check(undefined,undefined,undefined,undefined,
+ undefined,undefined,undefined,['6'.repeat(64)]),/Replayed/);
+ const changed=JSON.parse(v63WitnessB);
+ changed.payload.observation_id='f'.repeat(64);
+ const forged=canonical(changed);
+ const altered={...v63RowB,observation_id:'f'.repeat(64),
+ observation_sha256:sha(forged)};
+ altered.entry_sha256=v63Hash(altered);
+ assert.throws(()=>v63Check([v63RowA,altered],
+ [v63ContextA,v63Context(forged)]),/signature/);
+});
+test('v7.63 denies rollback of independently pinned floor or latest proof anchors',()=>{
+ assert.throws(()=>v63Check([v63RowA],[v63ContextA],
+ {sequence:2,head:v63RowB.entry_sha256}),/rollback/);
+ assert.throws(()=>v63Check(undefined,undefined,
+ {sequence:1,head:'f'.repeat(64)}),/divergent/);
+ assert.throws(()=>v63Check(undefined,undefined,undefined,
+ {sequence:2,head:'f'.repeat(64)}),/split-view/);
+ assert.throws(()=>v63Check(undefined,undefined,undefined,undefined,
+ {sequence:2,head:'f'.repeat(64)}),/split-view/);
+ assert.throws(()=>v63Check(undefined,undefined,undefined,undefined,
+ undefined,{sequence:2,head:'f'.repeat(64)}),/split-view/);
+});
+test('v7.63 detects key substitution, broken chain and forged GO history',()=>{
+ const altered={...v63RowB,witness_spki_sha256:'f'.repeat(64)};
+ altered.entry_sha256=v63Hash(altered);
+ assert.throws(()=>v63Check([v63RowA,altered],[v63ContextA,{
+ ...v63ContextB,witnessTrust:{...v62Trust,spkiSha256:'f'.repeat(64)}}]),/key substitution/);
+ const broken={...v63RowB,previous_sha256:'f'.repeat(64)};
+ broken.entry_sha256=v63Hash(broken);
+ assert.throws(()=>v63Check([v63RowA,broken]),/Broken/);
+ const unauthorized=canonical({...JSON.parse(v63Document([v63RowA,v63RowB])),
+ release_approved:true});
+ assert.throws(()=>v63Verify(unauthorized,[v63ContextA,v63ContextB],
+ v63Floor,v61Head,v58Head,v55Head,v59PublicationDigest,now),/unauthorized/);
+});
+test('v7.63 denies altered original publication history and noncanonical history',()=>{
+ const tampered={...v63ContextB,publicationHistoryBytes:canonical({
+ ...JSON.parse(v61History),release_approved:true})};
+ assert.throws(()=>v63Check(undefined,[v63ContextA,tampered]),
+ /Missing original|fork|rollback|unauthorized/);
+ const noncanonical=Buffer.concat([v63Document([v63RowA,v63RowB]),Buffer.from(' ')]);
+ assert.throws(()=>v63Verify(noncanonical,[v63ContextA,v63ContextB],v63Floor,
+ v61Head,v58Head,v55Head,v59PublicationDigest,now),/Noncanonical/);
+});
