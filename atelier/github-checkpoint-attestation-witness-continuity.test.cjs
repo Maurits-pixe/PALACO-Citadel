@@ -1784,3 +1784,80 @@ test('v7.58 denies missing original witness, noncanonical and stale checkpoint',
  assert.throws(()=>v58Verify({...a,checkpointBytes:v58Proof({
  observed_at:'2026-11-20T09:00:00Z'})}),/Stale/);
 });
+
+
+const {verifyPublicationReceipts:v59Verify,DOMAIN:V59_DOMAIN}=
+ require('./github-receipt-witness-history-checkpoint-publication-receipts.cjs');
+const v59Keys=[crypto.generateKeyPairSync('ed25519'),crypto.generateKeyPairSync('ed25519')];
+const v59Trusts=v59Keys.map((key,i)=>({
+ custodianId:'receipt-witness-history-archive-'+(i+1),
+ publicKeyPem:key.publicKey.export({format:'pem',type:'spki'}),
+ spkiSha256:sha(key.publicKey.export({format:'der',type:'spki'})),
+ operatorDomain:'receipt-witness-independent-archive-'+(i+1),
+ archiveOperatorDomain:'archive-owner',status:'ACTIVE'}));
+const v59PublicationDigest='c'.repeat(64);
+function v59Receipt(i,patch={}){
+ const t=v59Trusts[i],p={
+  schema:'palaco.citadel.atelier.receipt-witness-history-checkpoint-publication/1',
+  receipt_id:(i===0?'8':'9').repeat(64),
+  checkpoint_id:'1'.repeat(64),checkpoint_sha256:sha(v58Proof()),
+  witness_history_sha256:sha(v58History),witness_history_sequence:2,
+  witness_history_head_sha256:v57RowB.entry_sha256,
+  witness_history_floor_sequence:1,witness_history_floor_sha256:v57RowA.entry_sha256,
+  receipt_history_sequence:v55Head.sequence,receipt_history_head_sha256:v55Head.head,
+  publication_digest_sha256:v59PublicationDigest,
+  custodian_id:t.custodianId,custodian_spki_sha256:t.spkiSha256,
+  operator_domain:t.operatorDomain,archive_operator_domain:t.archiveOperatorDomain,
+  observed_at:'2026-11-29T09:00:00Z',
+  action:'ACKNOWLEDGE_PINNED_WITNESS_HISTORY_CHECKPOINT_FOR_REVIEW_ONLY',
+  decision:'HOLD',publication:'DENY',release_approved:false,
+  remote_custody_proven:false,...patch};
+ return canonical({payload:p,signature:crypto.sign(null,
+  Buffer.concat([Buffer.from(V59_DOMAIN),canonical(p)]),
+  v59Keys[i].privateKey).toString('base64url')});
+}
+const v59Args=()=>({...v58Args(),publicationDigest:v59PublicationDigest,
+ independentPublicationPin:v59PublicationDigest,
+ receipts:[v59Receipt(0),v59Receipt(1)],trusts:v59Trusts});
+test('v7.59 two separate Ed25519 receipts bind exact v7.58 checkpoint under HOLD',()=>{
+ const r=v59Verify(v59Args());
+ assert.equal(r.result,'TWO_SIGNED_RECEIPT_WITNESS_HISTORY_PUBLICATION_RECEIPTS_VERIFIED_FOR_REVIEW_ONLY');
+ assert.equal(r.receipt_count,2);assert.equal(r.checkpoint_sha256,sha(v58Proof()));
+ assert.equal(r.release_approved,false);assert.equal(r.remote_custody_proven,false);
+});
+test('v7.59 refuses missing or replayed receipt and externally spent receipt ID',()=>{
+ const a=v59Args();
+ assert.throws(()=>v59Verify({...a,receipts:a.receipts.slice(0,1)}),/Two signed receipts/);
+ assert.throws(()=>v59Verify({...a,receipts:[a.receipts[0],v59Receipt(1,{
+  receipt_id:'8'.repeat(64)})]}),/replay/);
+ assert.throws(()=>v59Verify({...a,spentReceiptIds:['9'.repeat(64)]}),/replay/);
+});
+test('v7.59 denies conflicting digest, independent publication pin and checkpoint forgery',()=>{
+ const a=v59Args();
+ assert.throws(()=>v59Verify({...a,receipts:[a.receipts[0],v59Receipt(1,{
+  publication_digest_sha256:'f'.repeat(64)})]}),/conflicting exact/);
+ assert.throws(()=>v59Verify({...a,independentPublicationPin:'f'.repeat(64)}),
+ /independent exact/);
+ const modified=JSON.parse(a.checkpointBytes);
+ modified.payload.checkpoint_id='f'.repeat(64);
+ assert.throws(()=>v59Verify({...a,checkpointBytes:canonical(modified)}),/signature/);
+});
+test('v7.59 refuses forged receipt signature, GO authority and noncanonical bytes',()=>{
+ const a=v59Args(),modified=JSON.parse(a.receipts[1]);
+ modified.payload.receipt_id='e'.repeat(64);
+ assert.throws(()=>v59Verify({...a,receipts:[a.receipts[0],canonical(modified)]}),
+ /signature/);
+ assert.throws(()=>v59Verify({...a,receipts:[a.receipts[0],v59Receipt(1,{
+  release_approved:true})]}),/unauthorized GO/);
+ assert.throws(()=>v59Verify({...a,receipts:[a.receipts[0],
+  Buffer.concat([a.receipts[1],Buffer.from(' ')])]}),/Noncanonical/);
+});
+test('v7.59 denies custodian overlap, previous operator role and stale receipt',()=>{
+ const a=v59Args();
+ assert.throws(()=>v59Verify({...a,trusts:[v59Trusts[0],v59Trusts[0]]}),
+ /independence/);
+ assert.throws(()=>v59Verify({...a,trusts:[v59Trusts[0],{
+  ...v59Trusts[1],operatorDomain:v58Trust.operatorDomain}]}),/independence/);
+ assert.throws(()=>v59Verify({...a,receipts:[a.receipts[0],v59Receipt(1,{
+  observed_at:'2026-11-20T09:00:00Z'})]}),/Stale/);
+});
