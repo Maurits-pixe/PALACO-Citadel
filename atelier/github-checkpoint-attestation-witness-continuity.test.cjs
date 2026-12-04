@@ -2253,3 +2253,80 @@ test('v7.64 denies missing original witness, noncanonical and stale checkpoint',
  assert.throws(()=>v64Verify({...a,checkpointBytes:v64Proof({
  observed_at:'2026-11-20T09:00:00Z'})}),/Stale/);
 });
+
+
+const {verifyCheckpointAttestation:v65Verify,DOMAIN:V65_DOMAIN}=
+ require('./github-publication-witness-checkpoint-attestation.cjs');
+const v65Key=crypto.generateKeyPairSync('ed25519');
+const v65Trust={
+ attesterId:'independent-publication-witness-checkpoint-attester',
+ publicKeyPem:v65Key.publicKey.export({format:'pem',type:'spki'}),
+ spkiSha256:sha(v65Key.publicKey.export({format:'der',type:'spki'})),
+ operatorDomain:'separate-publication-witness-checkpoint-attester-operator',
+ archiveOperatorDomain:'archive-owner',status:'ACTIVE'};
+function v65Proof(patch={}){
+ const p={schema:'palaco.citadel.atelier.publication-witness-checkpoint-attestation/1',
+ attestation_id:'8'.repeat(64),attester_id:v65Trust.attesterId,
+ checkpoint_id:'d'.repeat(64),checkpoint_sha256:sha(v64Proof()),
+ witness_history_sha256:sha(v64History),witness_history_sequence:2,
+ witness_history_head_sha256:v63RowB.entry_sha256,
+ witness_history_floor_sequence:1,witness_history_floor_sha256:v63RowA.entry_sha256,
+ publication_history_sequence:v61Head.sequence,
+ publication_history_head_sha256:v61Head.head,
+ upstream_witness_sequence:v58Head.sequence,
+ upstream_witness_head_sha256:v58Head.head,
+ receipt_history_sequence:v55Head.sequence,receipt_history_head_sha256:v55Head.head,
+ publication_digest_sha256:v59PublicationDigest,observation_count:2,
+ observed_at:'2026-11-29T09:00:00Z',
+ action:'ACKNOWLEDGE_PINNED_PUBLICATION_WITNESS_CHECKPOINT_FOR_REVIEW_ONLY',
+ decision:'HOLD',publication:'DENY',release_approved:false,
+ remote_custody_proven:false,...patch};
+ return canonical({payload:p,signature:crypto.sign(null,
+ Buffer.concat([Buffer.from(V65_DOMAIN),canonical(p)]),
+ v65Key.privateKey).toString('base64url')});
+}
+const v65Args=()=>({...v64Args(),externalCheckpointSha256:sha(v64Proof()),
+ attestationBytes:v65Proof(),attesterTrust:v65Trust});
+test('v7.65 independent signed attestation binds original v7.64 checkpoint under HOLD',()=>{
+ const r=v65Verify(v65Args());
+ assert.equal(r.result,'PINNED_PUBLICATION_WITNESS_CHECKPOINT_ATTESTED_FOR_REVIEW_ONLY');
+ assert.equal(r.checkpoint_sha256,sha(v64Proof()));
+ assert.equal(r.witness_history_sha256,sha(v64History));
+ assert.equal(r.observation_count,2);assert.equal(r.root_activated,false);
+ assert.equal(r.release_approved,false);assert.equal(r.evidence_usable,false);
+});
+test('v7.65 denies tampered original checkpoint and independent pin divergence',()=>{
+ const a=v65Args(),changed=JSON.parse(a.checkpointBytes);
+ changed.payload.checkpoint_id='f'.repeat(64);
+ assert.throws(()=>v65Verify({...a,checkpointBytes:canonical(changed)}),/independent exact/);
+ assert.throws(()=>v65Verify({...a,externalCheckpointSha256:'f'.repeat(64)}),
+ /independent exact/);
+ assert.throws(()=>v65Verify({...a,externalCheckpointSha256:undefined}),
+ /independent exact/);
+});
+test('v7.65 rejects forged signature, GO authorization and spent attestation replay',()=>{
+ const a=v65Args(),changed=JSON.parse(a.attestationBytes);
+ changed.payload.attestation_id='f'.repeat(64);
+ assert.throws(()=>v65Verify({...a,attestationBytes:canonical(changed)}),/signature/);
+ assert.throws(()=>v65Verify({...a,attestationBytes:v65Proof({
+ release_approved:true})}),/forged GO/);
+ assert.throws(()=>v65Verify({...a,spentAttestationIds:['8'.repeat(64)]}),/replay/);
+});
+test('v7.65 denies checkpoint signer and earlier operator overlap or wrong SPKI pin',()=>{
+ const a=v65Args();
+ assert.throws(()=>v65Verify({...a,attesterTrust:{...v65Trust,
+ operatorDomain:v64Trust.operatorDomain}}),/overlaps/);
+ assert.throws(()=>v65Verify({...a,attesterTrust:{...v65Trust,
+ operatorDomain:v59Trusts[0].operatorDomain}}),/overlaps/);
+ assert.throws(()=>v65Verify({...a,attesterTrust:{...v65Trust,
+ spkiSha256:'f'.repeat(64)}}),/SPKI pin/);
+});
+test('v7.65 denies altered anchor, noncanonical signed envelope and stale attestation',()=>{
+ const a=v65Args();
+ assert.throws(()=>v65Verify({...a,attestationBytes:v65Proof({
+ witness_history_head_sha256:'f'.repeat(64)})}),/split-view/);
+ assert.throws(()=>v65Verify({...a,attestationBytes:Buffer.concat([
+ a.attestationBytes,Buffer.from(' ')])}),/Noncanonical/);
+ assert.throws(()=>v65Verify({...a,attestationBytes:v65Proof({
+ observed_at:'2026-11-20T09:00:00Z'})}),/Stale/);
+});
