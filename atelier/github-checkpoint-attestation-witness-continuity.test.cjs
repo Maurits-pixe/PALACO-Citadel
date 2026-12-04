@@ -1321,3 +1321,81 @@ test('v7.52 denies missing original witness, noncanonical and stale checkpoint',
  assert.throws(()=>v52Verify({...a,checkpointBytes:v52Proof({
   observed_at:'2026-11-20T09:00:00Z'})}),/Stale/);
 });
+
+
+const {verifyPublicationReceipts:v53Verify,DOMAIN:V53_DOMAIN}=
+ require('./github-ledger-witness-checkpoint-publication-receipts.cjs');
+const v53Keys=[crypto.generateKeyPairSync('ed25519'),crypto.generateKeyPairSync('ed25519')];
+const v53Trusts=v53Keys.map((key,i)=>({
+ custodianId:'ledger-checkpoint-archive-'+(i+1),
+ publicKeyPem:key.publicKey.export({format:'pem',type:'spki'}),
+ spkiSha256:sha(key.publicKey.export({format:'der',type:'spki'})),
+ operatorDomain:'ledger-checkpoint-independent-archive-'+(i+1),
+ archiveOperatorDomain:'archive-owner',status:'ACTIVE'}));
+const v53PublicationDigest='b'.repeat(64);
+function v53Receipt(i,patch={}){
+ const t=v53Trusts[i],p={
+  schema:'palaco.citadel.atelier.ledger-witness-checkpoint-publication-receipt/1',
+  receipt_id:(i===0?'8':'9').repeat(64),
+  checkpoint_id:'2'.repeat(64),checkpoint_sha256:sha(v52Proof()),
+  continuity_sha256:sha(v52History),continuity_sequence:2,
+  continuity_head_sha256:v51RowB.entry_sha256,
+  continuity_floor_sequence:1,continuity_floor_sha256:v51RowA.entry_sha256,
+  ledger_sequence:v49Pin.sequence,ledger_head_sha256:v49Pin.head,
+  publication_digest_sha256:v53PublicationDigest,
+  custodian_id:t.custodianId,custodian_spki_sha256:t.spkiSha256,
+  operator_domain:t.operatorDomain,archive_operator_domain:t.archiveOperatorDomain,
+  observed_at:'2026-11-29T09:00:00Z',
+  action:'ACKNOWLEDGE_PINNED_CHECKPOINT_PUBLICATION_FOR_REVIEW_ONLY',
+  decision:'HOLD',publication:'DENY',release_approved:false,
+  remote_custody_proven:false,...patch};
+ return canonical({payload:p,signature:crypto.sign(null,
+  Buffer.concat([Buffer.from(V53_DOMAIN),canonical(p)]),
+  v53Keys[i].privateKey).toString('base64url')});
+}
+const v53Args=()=>({...v52Args(),
+ publicationDigest:v53PublicationDigest,
+ independentPublicationPin:v53PublicationDigest,
+ receipts:[v53Receipt(0),v53Receipt(1)],trusts:v53Trusts});
+test('v7.53 two separate Ed25519 receipts bind exact v7.52 checkpoint with HOLD/DENY',()=>{
+ const r=v53Verify(v53Args());
+ assert.equal(r.result,'TWO_SIGNED_LEDGER_WITNESS_CHECKPOINT_PUBLICATION_RECEIPTS_VERIFIED_FOR_REVIEW_ONLY');
+ assert.equal(r.receipt_count,2);assert.equal(r.checkpoint_sha256,sha(v52Proof()));
+ assert.equal(r.release_approved,false);assert.equal(r.remote_custody_proven,false);
+});
+test('v7.53 missing second receipt, replay and externally spent IDs fail closed',()=>{
+ const a=v53Args();
+ assert.throws(()=>v53Verify({...a,receipts:a.receipts.slice(0,1)}),/Two receipts/);
+ assert.throws(()=>v53Verify({...a,receipts:[a.receipts[0],v53Receipt(1,{
+  receipt_id:'8'.repeat(64)})]}),/replay/);
+ assert.throws(()=>v53Verify({...a,spentReceiptIds:['9'.repeat(64)]}),/replay/);
+});
+test('v7.53 rejects inconsistent digest, missing independent pin and altered checkpoint',()=>{
+ const a=v53Args();
+ assert.throws(()=>v53Verify({...a,receipts:[a.receipts[0],v53Receipt(1,{
+  publication_digest_sha256:'f'.repeat(64)})]}),/conflicting anchor/);
+ assert.throws(()=>v53Verify({...a,independentPublicationPin:'f'.repeat(64)}),
+ /independent exact/);
+ const changed=JSON.parse(a.checkpointBytes);
+ changed.payload.checkpoint_id='f'.repeat(64);
+ assert.throws(()=>v53Verify({...a,checkpointBytes:canonical(changed)}),/signature/);
+});
+test('v7.53 detects forged signature, forged GO and altered receipt encoding',()=>{
+ const a=v53Args(),modified=JSON.parse(a.receipts[1]);
+ modified.payload.receipt_id='e'.repeat(64);
+ assert.throws(()=>v53Verify({...a,receipts:[a.receipts[0],canonical(modified)]}),
+ /signature/);
+ assert.throws(()=>v53Verify({...a,receipts:[a.receipts[0],v53Receipt(1,{
+  release_approved:true})]}),/unauthorized GO/);
+ assert.throws(()=>v53Verify({...a,receipts:[a.receipts[0],
+  Buffer.concat([a.receipts[1],Buffer.from(' ')])]}),/Noncanonical/);
+});
+test('v7.53 denies overlapping custodians, reused historical operator and stale receipts',()=>{
+ const a=v53Args();
+ assert.throws(()=>v53Verify({...a,trusts:[v53Trusts[0],v53Trusts[0]]}),
+ /independence/);
+ assert.throws(()=>v53Verify({...a,trusts:[v53Trusts[0],{
+  ...v53Trusts[1],operatorDomain:v52Trust.operatorDomain}]}),/independence/);
+ assert.throws(()=>v53Verify({...a,receipts:[a.receipts[0],v53Receipt(1,{
+  observed_at:'2026-11-20T09:00:00Z'})]}),/Stale/);
+});
