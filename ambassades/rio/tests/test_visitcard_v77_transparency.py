@@ -27,8 +27,8 @@ class V77TransparencyTests(unittest.TestCase):
         return dict(
             v75_parameters=self.f.params(),
             revocation_events=self.f.events,
-            revocation_authority_id=self.f.v.v.v.rev_id,
-            revocation_authority_public_key=self.f.v.v.v.rev_pub,
+            revocation_authority_id=self.f.v.v.rev_id,
+            revocation_authority_public_key=self.f.v.v.rev_pub,
             custody_receipts=self.f.receipts,
             independent_custodians=self.f.custodians,
             independently_pinned_sequence=self.f.sequence,
@@ -37,11 +37,11 @@ class V77TransparencyTests(unittest.TestCase):
         )
 
     def sign(self, signer, payload):
-        return self.f.v.v.v.sign(payload, self.f.private[signer], DOMAIN, signer)
+        return self.f.v.v.sign(payload, self.f.private[signer], DOMAIN, signer)
 
     def build_histories(self, epochs=2):
         out = {}
-        snapshot = self.f.v.v.v.snapshot
+        snapshot = self.f.v.v.snapshot
         for signer in self.f.custodians:
             prior = GENESIS
             events = []
