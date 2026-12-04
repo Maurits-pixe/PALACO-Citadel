@@ -1165,10 +1165,13 @@ test('v7.50 refuses split-view, noncanonical data and stale witness',()=>{
 
 const {entryFor:v51Entry,entryHash:v51Hash,verifyContinuity:v51Verify}=
  require('./github-receipt-ledger-witness-continuity.cjs');
-const v51WitnessA=v50Proof({observed_at:'2026-11-29T08:59:58Z'});
-const v51WitnessB=v50Proof({observation_id:'4'.repeat(64),
- observed_at:'2026-11-29T09:00:00Z'});
-const v51Context=proof=>({...v49Args(),witnessBytes:proof,witnessTrust:v50Trust});
+const v51Checkpoint=v49Proof({observed_at:'2026-11-29T08:59:56Z'});
+const v51WitnessA=v50Proof({checkpoint_sha256:sha(v51Checkpoint),
+ observed_at:'2026-11-29T08:59:58Z'});
+const v51WitnessB=v50Proof({checkpoint_sha256:sha(v51Checkpoint),
+ observation_id:'4'.repeat(64),observed_at:'2026-11-29T09:00:00Z'});
+const v51Context=proof=>({...v49Args(),checkpointBytes:v51Checkpoint,
+ witnessBytes:proof,witnessTrust:v50Trust});
 const v51ContextA=v51Context(v51WitnessA),v51ContextB=v51Context(v51WitnessB);
 const v51ValidatedA=v50Verify(v51ContextA),v51ValidatedB=v50Verify(v51ContextB);
 const v51RowA=v51Entry(v51ValidatedA,v51WitnessA,v50Trust,1,null);
@@ -1219,8 +1222,8 @@ test('v7.51 denies silent signer substitution, chronology rollback and broken ch
  assert.throws(()=>v51Check([v51RowA,swapped],[v51ContextA,{
  ...v51ContextB,witnessTrust:{...v50Trust,spkiSha256:'f'.repeat(64)}
  }]),/key substitution/);
- const earlier=v50Proof({observation_id:'4'.repeat(64),
- observed_at:'2026-11-29T08:59:57Z'});
+ const earlier=v50Proof({checkpoint_sha256:sha(v51Checkpoint),
+ observation_id:'4'.repeat(64),observed_at:'2026-11-29T08:59:57Z'});
  const earlyVerified=v50Verify(v51Context(earlier));
  const early=v51Entry(earlyVerified,earlier,v50Trust,2,v51RowA.entry_sha256);
  assert.throws(()=>v51Check([v51RowA,early],[v51ContextA,v51Context(earlier)]),
