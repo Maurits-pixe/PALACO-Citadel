@@ -1,0 +1,38 @@
+name: Atelier v7.92 late historical proof gaps (DRAFT HOLD)
+on:
+  push:
+    branches:
+      - feature/citadel-atelier-v792-late-gap-qa-20261205
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  late-gap:
+    name: Five original historical proofs v7.${{ matrix.stage }}
+    runs-on: ubuntu-latest
+    timeout-minutes: 37
+    strategy:
+      fail-fast: false
+      matrix:
+        stage: ['70','71','73','74']
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+      - name: Materialize exact original proof prefix
+        run: node atelier/github-proof-mid-regression-slice.cjs 72
+      - name: Verify five original regressions and strict source SHA-256
+        run: node atelier/github-proof-v792-late-gap-scope.cjs "${{ matrix.stage }}"
+      - name: Execute original source proofs within independent limit
+        shell: bash
+        env:
+          PROOF_STAGE: ${{ matrix.stage }}
+        run: |
+          echo 'Only original stage-specific regression; full history remains a separate gate.'
+          timeout --signal=TERM --kill-after=5s 2100s node --test --test-reporter=spec --test-name-pattern="^v7\\.${PROOF_STAGE} " atelier/.generated-proof-regression-v72.test.cjs
+      - name: Reassert GO-13 DRAFT HOLD DENY
+        run: |
+          echo 'GO-13: DRAFT / HOLD / DENY. No merge, key release, public rollout or root activation.'
