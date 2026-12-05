@@ -5,6 +5,8 @@ const DOMAIN=Buffer.from('PALACO-CITADEL-DETACHED-READER-KEY-ROSTER-V1\n');
 const CLAIM=['schema','registryKey','generation','previousRosterSha256','activeSignerId',
  'activeSignerFingerprint','revokedSignerFingerprints'];
 const ENVELOPE=['claim','governorPublicJwk','governorFingerprint','signatureBase64Url'];
+// Pin the own-property predicate before untrusted runtime mutation.
+const pinnedHasOwn=Object.hasOwn;
 // ASCII validators use character codes rather than mutable String/RegExp
 // prototype methods. All supported alphabets are closed, bounded ranges.
 // Code-unit comparisons avoid mutable String.prototype.charCodeAt.
@@ -68,7 +70,7 @@ function exact(o,fields){
   if(!found)return null;
  }
  const r={};
- for(let i=0;i<fields.length;i++){const k=fields[i];const d=Object.getOwnPropertyDescriptor(o,k);if(!d||!Object.hasOwn(d,'value'))return null;Object.defineProperty(r,k,{value:d.value,writable:true,enumerable:true,configurable:true});}
+ for(let i=0;i<fields.length;i++){const k=fields[i];const d=Object.getOwnPropertyDescriptor(o,k);if(!d||!pinnedHasOwn(d,'value'))return null;Object.defineProperty(r,k,{value:d.value,writable:true,enumerable:true,configurable:true});}
  return r;
 }
 // Snapshot a bounded revocation set without getters, holes, inherited indices,
@@ -78,7 +80,7 @@ function fingerprintList(value){
  // A Proxy may lie about .length through its get trap. Read the actual own
  // array length descriptor once, then use that fixed bound for enumeration.
  const lengthDescriptor=Object.getOwnPropertyDescriptor(value,'length');
- if(!lengthDescriptor||!Object.hasOwn(lengthDescriptor,'value')||
+ if(!lengthDescriptor||!pinnedHasOwn(lengthDescriptor,'value')||
     !safeNonnegativeInteger(lengthDescriptor.value)||
     lengthDescriptor.value>64)return null;
  const n=lengthDescriptor.value,keys=Reflect.ownKeys(value);
@@ -97,7 +99,7 @@ function fingerprintList(value){
  const out=[];
  for(let i=0;i<n;i++){
   const descriptor=Object.getOwnPropertyDescriptor(value,`${i}`);
-  if(!descriptor||!Object.hasOwn(descriptor,'value')||
+  if(!descriptor||!pinnedHasOwn(descriptor,'value')||
      !hex(descriptor.value))return null;
   // Define an own slot: an inherited numeric setter or overridden push
   // must never execute while snapshotting untrusted revocation history.
