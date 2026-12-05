@@ -87,7 +87,7 @@ test('extra fields and accessor injection are rejected without invocation',()=>{
 });
 
 
-test('roster reads revocation indices once across verification and signature',()=>{
+test('roster rejects revocation proxy before reading any index',()=>{
  const x=fixture();const revocations=x.envelope.claim.revokedSignerFingerprints;
  let reads=0;
  x.envelope.claim.revokedSignerFingerprints=new Proxy(revocations,{
@@ -97,9 +97,9 @@ test('roster reads revocation indices once across verification and signature',()
   }
  });
  const result=inspect(x);
- assert.equal(result.rosterValid,true,JSON.stringify(result));
+ assert.equal(result.rosterValid,false,JSON.stringify(result));
  assert.equal(result.authorization,'DENY');
- assert.equal(reads,1);
+ assert.equal(reads,0);
 });
 
 test('roster never executes revoked fingerprint index getter',()=>{
@@ -129,7 +129,7 @@ test('roster rejects sparse or custom-property revocation arrays',()=>{
  deny(extra,'INVALID_KEY_ROSTER');
 });
 
-test('changing revocation proxy cannot change claim after single snapshot',()=>{
+test('changing revocation proxy is rejected before snapshot',()=>{
  const x=fixture();const originals=x.envelope.claim.revokedSignerFingerprints;
  let reads=0;
  x.envelope.claim.revokedSignerFingerprints=new Proxy(originals,{
@@ -146,7 +146,7 @@ test('changing revocation proxy cannot change claim after single snapshot',()=>{
  assert.equal(out.rosterValid,false,JSON.stringify(out));
  assert.equal(out.authorization,'DENY');
  assert.equal(out.releaseAllowed,false);
- assert.equal(reads,1);
+ assert.equal(reads,0);
 });
 
 
@@ -269,7 +269,7 @@ test('authentic governor P-256 point remains immutable DENY-only evidence',()=>{
 });
 
 
-test('standalone roster digest reads each revocation index once',()=>{
+test('standalone roster digest rejects revocation proxy without reading indices',()=>{
  const x=fixture(),claim=x.envelope.claim,original=claim.revokedSignerFingerprints;
  let reads=0;
  claim.revokedSignerFingerprints=new Proxy(original,{
@@ -278,8 +278,8 @@ test('standalone roster digest reads each revocation index once',()=>{
    return Reflect.getOwnPropertyDescriptor(target,key);
   }
  });
- assert.equal(hash(claim),hash(fixture().envelope.claim));
- assert.equal(reads,1);
+ assert.equal(hash(claim),null);
+ assert.equal(reads,0);
 });
 
 test('standalone roster digest never executes revocation index getter',()=>{
@@ -300,7 +300,7 @@ test('standalone roster digest rejects sparse and extra-property arrays',()=>{
  assert.equal(hash(y.envelope.claim),null);
 });
 
-test('standalone roster digest refuses changing proxy revocation snapshot',()=>{
+test('standalone roster digest rejects changing proxy before snapshot',()=>{
  const x=fixture(),source=x.envelope.claim.revokedSignerFingerprints;
  let reads=0;
  x.envelope.claim.revokedSignerFingerprints=new Proxy(source,{
@@ -313,22 +313,22 @@ test('standalone roster digest refuses changing proxy revocation snapshot',()=>{
    return descriptor;
   }
  });
- assert.notEqual(hash(x.envelope.claim),hash(fixture().envelope.claim));
- assert.equal(reads,1);
+ assert.equal(hash(x.envelope.claim),null);
+ assert.equal(reads,0);
 });
 
-test('standalone roster digest fails closed on hostile ownKeys proxy',()=>{
+test('standalone roster digest rejects proxy without executing ownKeys',()=>{
  const x=fixture();let calls=0;
  x.envelope.claim.revokedSignerFingerprints=new Proxy(
   x.envelope.claim.revokedSignerFingerprints,{
    ownKeys(){calls++;throw Error('hostile list keys');}
   });
  assert.equal(hash(x.envelope.claim),null);
- assert.equal(calls,1);
+ assert.equal(calls,0);
 });
 
 
-test('roster never calls proxy get trap for revoked array length',()=>{
+test('roster rejects proxy before array length get trap',()=>{
  const x=fixture();let calls=0;
  x.envelope.claim.revokedSignerFingerprints=new Proxy(
   x.envelope.claim.revokedSignerFingerprints,{
@@ -338,12 +338,12 @@ test('roster never calls proxy get trap for revoked array length',()=>{
    }
   });
  const out=inspect(x);
- assert.equal(out.rosterValid,true,JSON.stringify(out));
+ assert.equal(out.rosterValid,false,JSON.stringify(out));
  assert.equal(out.authorization,'DENY');
  assert.equal(calls,0);
 });
 
-test('roster ignores proxy forged length when taking revoked snapshot',()=>{
+test('roster rejects proxy with forged length without reading it',()=>{
  const x=fixture();let calls=0;
  x.envelope.claim.revokedSignerFingerprints=new Proxy(
   x.envelope.claim.revokedSignerFingerprints,{
@@ -353,12 +353,12 @@ test('roster ignores proxy forged length when taking revoked snapshot',()=>{
    }
   });
  const out=inspect(x);
- assert.equal(out.rosterValid,true,JSON.stringify(out));
- assert.deepEqual(out.revokedSignerFingerprints,['1'.repeat(64)]);
+ assert.equal(out.rosterValid,false,JSON.stringify(out));
+ assert.equal(out.releaseAllowed,false);
  assert.equal(calls,0);
 });
 
-test('standalone digest never reads untrusted revocation length through proxy get',()=>{
+test('standalone digest rejects proxy before reading length',()=>{
  const x=fixture();let calls=0;
  x.envelope.claim.revokedSignerFingerprints=new Proxy(
   x.envelope.claim.revokedSignerFingerprints,{
@@ -367,11 +367,11 @@ test('standalone digest never reads untrusted revocation length through proxy ge
     return Reflect.get(target,key,receiver);
    }
   });
- assert.equal(hash(x.envelope.claim),hash(fixture().envelope.claim));
+ assert.equal(hash(x.envelope.claim),null);
  assert.equal(calls,0);
 });
 
-test('roster rejects length descriptor trap fail-closed without running get',()=>{
+test('roster rejects proxy without executing length descriptor or get',()=>{
  const x=fixture();let gets=0,descriptors=0;
  x.envelope.claim.revokedSignerFingerprints=new Proxy(
   x.envelope.claim.revokedSignerFingerprints,{
@@ -389,10 +389,10 @@ test('roster rejects length descriptor trap fail-closed without running get',()=
  assert.equal(out.authorization,'DENY');
  assert.equal(out.releaseAllowed,false);
  assert.equal(gets,0);
- assert.equal(descriptors,1);
+ assert.equal(descriptors,0);
 });
 
-test('standalone digest rejects hostile length descriptor fail-closed',()=>{
+test('standalone digest rejects proxy without executing length descriptor',()=>{
  const x=fixture();let gets=0,descriptors=0;
  x.envelope.claim.revokedSignerFingerprints=new Proxy(
   x.envelope.claim.revokedSignerFingerprints,{
@@ -407,7 +407,7 @@ test('standalone digest rejects hostile length descriptor fail-closed',()=>{
   });
  assert.equal(hash(x.envelope.claim),null);
  assert.equal(gets,0);
- assert.equal(descriptors,1);
+ assert.equal(descriptors,0);
 });
 
 
@@ -481,16 +481,16 @@ test('roster rejects an out-of-range index substituted for an existing index',()
  deny(x,'INVALID_KEY_ROSTER');
 });
 
-test('roster accepts exact ownKeys in alternate order without granting authority',()=>{
- const x=fixture(),array=x.envelope.claim.revokedSignerFingerprints;
+test('roster rejects proxy even with exact ownKeys in alternate order',()=>{
+ const x=fixture(),array=x.envelope.claim.revokedSignerFingerprints;let calls=0;
  x.envelope.claim.revokedSignerFingerprints=new Proxy(array,{
-  ownKeys(){return ['length','0'];}
+  ownKeys(){calls++;return ['length','0'];}
  });
  const out=inspect(x);
- assert.equal(out.rosterValid,true,JSON.stringify(out));
+ assert.equal(out.rosterValid,false,JSON.stringify(out));
  assert.equal(out.authorization,'DENY');
- assert.equal(out.releaseAllowed,false);
- assert.equal(hash(x.envelope.claim),hash(fixture().envelope.claim));
+ assert.equal(out.releaseAllowed,false);assert.equal(calls,0);
+ assert.equal(hash(x.envelope.claim),null);
 });
 
 
