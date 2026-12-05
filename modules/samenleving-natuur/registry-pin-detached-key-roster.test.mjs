@@ -707,3 +707,39 @@ test('canonical roster digest retains the original JSON wire representation',()=
   .update(wire).digest('hex');
  assert.equal(hash(claim),expected);
 });
+
+test('valid signed roster and canonical digest do not require mutable RegExp.test',()=>{
+ const x=fixture(),expected=hash(x.envelope.claim);
+ const saved=Object.getOwnPropertyDescriptor(RegExp.prototype,'test');
+ let out,actual;
+ try{
+  Object.defineProperty(RegExp.prototype,'test',{configurable:true,writable:true,
+   value(){throw Error('hostile regular expression method');}});
+  out=inspect(x);
+  actual=hash(x.envelope.claim);
+ }finally{Object.defineProperty(RegExp.prototype,'test',saved);}
+ assert.equal(out.rosterValid,true,JSON.stringify(out));
+ assert.equal(out.authorization,'DENY');
+ assert.equal(actual,expected);
+});
+
+test('bad signature alphabet is denied without RegExp.test',()=>{
+ const x=fixture();x.envelope.signatureBase64Url='!'+x.envelope.signatureBase64Url.slice(1);
+ const saved=Object.getOwnPropertyDescriptor(RegExp.prototype,'test');
+ let out;
+ try{
+  Object.defineProperty(RegExp.prototype,'test',{configurable:true,writable:true,
+   value(){throw Error('hostile regular expression method');}});
+  out=inspect(x);
+ }finally{Object.defineProperty(RegExp.prototype,'test',saved);}
+ assert.equal(out.rosterValid,false);
+ assert.equal(out.reason,'INVALID_ROSTER_SIGNATURE_ENCODING');
+ assert.equal(out.authorization,'DENY');
+});
+
+test('invalid revocation fingerprint is denied with unchanged canonical hash rule',()=>{
+ const x=fixture();
+ x.envelope.claim.revokedSignerFingerprints[0]='G'.repeat(64);
+ assert.equal(hash(x.envelope.claim),null);
+ deny(x,'INVALID_KEY_ROSTER');
+});
