@@ -69,6 +69,14 @@ function fingerprintList(value){
  return out;
 }
 const hex=x=>typeof x==='string'&&HEX.test(x);
+// Rebuild immutable evidence without consulting a mutable array iterator.
+function frozenFingerprintCopy(values){
+ const copy=[];
+ for(let i=0;i<values.length;i++)
+  Object.defineProperty(copy,String(i),{value:values[i],
+   writable:false,enumerable:true,configurable:false});
+ return Object.freeze(copy);
+}
 // Pinned predecessor revocations must be canonical: ascending, without
 // duplicates. Their absence cannot be inferred from a repeated entry.
 const canonicalFingerprints=values=>
@@ -103,7 +111,6 @@ function validateClaim(c){
   Number.isSafeInteger(c.generation)&&c.generation>0&&hex(c.previousRosterSha256)&&
   id(c.activeSignerId)&&hex(c.activeSignerFingerprint)&&
   Array.isArray(revoked)&&revoked.length<=64&&revoked.every(hex)&&
-  new Set(revoked).size===revoked.length&&
   revoked.every((x,i)=>i===0||revoked[i-1]<x)&&
   !revoked.includes(c.activeSignerFingerprint);
 }
@@ -163,7 +170,7 @@ export function inspectDetachedKeyRoster(input={}){
   return Object.freeze({schema:DETACHED_KEY_ROSTER_SCHEMA,rosterValid:true,
    rosterSha256:computeDetachedRosterSha256(c),generation:c.generation,
    activeSignerId:c.activeSignerId,activeSignerFingerprint:c.activeSignerFingerprint,
-   revokedSignerFingerprints:Object.freeze([...c.revokedSignerFingerprints]),
+   revokedSignerFingerprints:frozenFingerprintCopy(c.revokedSignerFingerprints),
    unresolvedGates:Object.freeze(['TRUSTED_INDEPENDENT_GOVERNOR_KEY_CUSTODY',
     'EXTERNAL_MONOTONIC_ROSTER_CHECKPOINT','FRESH_REVOCATION',
     'AUTHENTICATED_STORAGE_READER','DURABLE_COMMIT_ATTESTATION']),
