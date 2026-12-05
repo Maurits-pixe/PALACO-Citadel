@@ -84,3 +84,20 @@ test('v7.80 historical regression names track v7.72 and v7.75 fixtures',()=>{
   assert.equal(section.split("test('"+stale).length-1,0,stale+' stale regression name');
  }
 });
+
+// v7.80.1: ensure the v7.76→v7.77 proof test fixtures cannot silently roll back to stale anchors.
+test('v7.80.1 checkpoint and witness fixtures bind the correct historical proof heads',()=>{
+ const source=fs.readFileSync(path.join(base,'github-checkpoint-attestation-witness-continuity.test.cjs'),'utf8');
+ const a=source.indexOf('const {verifyWitnessContinuityCheckpoint:v76Verify');
+ const b=source.indexOf('const {verifyCheckpointWitness:v77Verify',a);
+ assert.ok(a>=0&&b>a,'Missing v7.76 fixture boundary');
+ const v76=source.slice(a,b),v77=source.slice(b);
+ assert.match(v76,/latestAttestationPin:v73Head,latestWitnessPin:v70Head,/);
+ assert.match(v76,/latestPublicationPin:v61Head,latestUpstreamWitnessPin:v64Head,/);
+ assert.match(v76,/externalWitnessHistoryPin:v76Head/);
+ assert.doesNotMatch(v76,/latestUpstreamWitnessPin:v58Head/);
+ assert.match(v77,/checkpoint_sha256:sha\(v76Proof\(\)\)/);
+ assert.match(v77,/witness_history_sha256:sha\(v76History\)/);
+ assert.match(v77,/externalCheckpointSha256:sha\(v76Proof\(\)\)/);
+ assert.match(v77,/upstream_witness_sequence:v70Head.sequence/);
+});
