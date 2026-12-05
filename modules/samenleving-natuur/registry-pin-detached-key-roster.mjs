@@ -22,6 +22,8 @@ const pinnedIsArray=Array.isArray;
 // the original ordinary-object and array prototype identities instead.
 const pinnedObjectPrototype=Object.prototype;
 const pinnedArrayPrototype=Array.prototype;
+// Preserve numeric parsing used for P-256 coordinate and DER scalar checks.
+const pinnedBigInt=BigInt;
 // ASCII validators use character codes rather than mutable String/RegExp
 // prototype methods. All supported alphabets are closed, bounded ranges.
 // Code-unit comparisons avoid mutable String.prototype.charCodeAt.
@@ -47,9 +49,9 @@ function indexName(value){
  if(value.length>1&&value[0]==='0')return false;
  return asciiIn(value,1,2,'digit');
 }
-const P256_ORDER=BigInt('0xffffffff00000000ffffffffffffffffbce6faada7179e84f3b9cac2fc632551');
-const P256_FIELD=BigInt('0xffffffff00000001000000000000000000000000ffffffffffffffffffffffff');
-const P256_B=BigInt('0x5ac635d8aa3a93e7b3ebbd55769886bc651d06b0cc53b0f63bce3c3e27d2604b');
+const P256_ORDER=pinnedBigInt('0xffffffff00000000ffffffffffffffffbce6faada7179e84f3b9cac2fc632551');
+const P256_FIELD=pinnedBigInt('0xffffffff00000001000000000000000000000000ffffffffffffffffffffffff');
+const P256_B=pinnedBigInt('0x5ac635d8aa3a93e7b3ebbd55769886bc651d06b0cc53b0f63bce3c3e27d2604b');
 const modField=value=>((value%P256_FIELD)+P256_FIELD)%P256_FIELD;
 // Exact, nonnegative IEEE-754 integers without mutable Number.isSafeInteger.
 const safeNonnegativeInteger=value=>typeof value==='number'&&
@@ -66,7 +68,7 @@ function canonicalGovernorSignature(bytes){
   if((first&0x80)||(length>1&&first===0&&!(next&0x80))||
      (length===33&&first!==0)||(length===1&&first===0))return false;
   let scalar=0n;
-  for(let i=0;i<length;i++)scalar=(scalar<<8n)|BigInt(bytes[offset+i]);
+  for(let i=0;i<length;i++)scalar=(scalar<<8n)|pinnedBigInt(bytes[offset+i]);
   if(scalar===0n||scalar>=P256_ORDER)return false;
   offset+=length;
  }
@@ -157,8 +159,8 @@ function publicKey(record){
     xBytes.toString('base64url')!==jwk.x||
     yBytes.toString('base64url')!==jwk.y)return null;
  // Reject out-of-field or off-curve affine points before importing the JWK.
- const pointX=BigInt('0x'+xBytes.toString('hex'));
- const pointY=BigInt('0x'+yBytes.toString('hex'));
+ const pointX=pinnedBigInt('0x'+xBytes.toString('hex'));
+ const pointY=pinnedBigInt('0x'+yBytes.toString('hex'));
  if(pointX>=P256_FIELD||pointY>=P256_FIELD||
     modField(pointY*pointY)!==
       modField(pointX*pointX*pointX-3n*pointX+P256_B))return null;
