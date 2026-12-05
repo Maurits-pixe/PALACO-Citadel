@@ -33,7 +33,13 @@ const deny=reason=>Object.freeze({schema:DETACHED_KEY_ROSTER_SCHEMA,rosterValid:
 function exact(o,fields){
  if(!o||typeof o!=='object'||Array.isArray(o)||Object.getPrototypeOf(o)!==Object.prototype)return null;
  const keys=Reflect.ownKeys(o);
- if(keys.length!==fields.length||keys.some(k=>typeof k!=='string'||!fields.includes(k)))return null;
+ if(keys.length!==fields.length)return null;
+ for(let i=0;i<keys.length;i++){
+  const key=keys[i];let found=false;
+  if(typeof key!=='string')return null;
+  for(let j=0;j<fields.length;j++)if(fields[j]===key){found=true;break;}
+  if(!found)return null;
+ }
  const r={};
  for(let i=0;i<fields.length;i++){const k=fields[i];const d=Object.getOwnPropertyDescriptor(o,k);if(!d||!Object.hasOwn(d,'value'))return null;Object.defineProperty(r,k,{value:d.value,writable:true,enumerable:true,configurable:true});}
  return r;
@@ -52,10 +58,15 @@ function fingerprintList(value){
  // Count alone is insufficient: an extensible Proxy can replace an index
  // in ownKeys with an unrelated name while still supplying its descriptor.
  // Require exactly the canonical indexed own-property set plus length.
- if(keys.length!==n+1||!keys.includes('length')||
-    keys.some(key=>key!=='length'&&
-      (typeof key!=='string'||!/^(0|[1-9][0-9]*)$/.test(key)||
-       Number(key)>=n)))return null;
+ if(keys.length!==n+1)return null;
+ let hasLength=false;
+ for(let i=0;i<keys.length;i++){
+  const key=keys[i];
+  if(key==='length'){hasLength=true;continue;}
+  if(typeof key!=='string'||!/^(0|[1-9][0-9]*)$/.test(key)||
+     Number(key)>=n)return null;
+ }
+ if(!hasLength)return null;
  const out=[];
  for(let i=0;i<n;i++){
   const descriptor=Object.getOwnPropertyDescriptor(value,String(i));
@@ -79,8 +90,18 @@ function frozenFingerprintCopy(values){
 }
 // Pinned predecessor revocations must be canonical: ascending, without
 // duplicates. Their absence cannot be inferred from a repeated entry.
-const canonicalFingerprints=values=>
- values.every((fingerprint,index)=>index===0||values[index-1]<fingerprint);
+function canonicalFingerprints(values){
+ for(let i=1;i<values.length;i++)if(values[i-1]>=values[i])return false;
+ return true;
+}
+function containsFingerprint(values,value){
+ for(let i=0;i<values.length;i++)if(values[i]===value)return true;
+ return false;
+}
+function revocationsPreserved(prior,current){
+ for(let i=0;i<prior.length;i++)if(!containsFingerprint(current,prior[i]))return false;
+ return true;
+}
 const id=x=>typeof x==='string'&&/^[a-z0-9-]{3,80}$/.test(x);
 function publicKey(record){
  const jwk=exact(record,['kty','crv','x','y']);
@@ -110,9 +131,8 @@ function validateClaim(c){
  return c.schema===DETACHED_KEY_ROSTER_SCHEMA&&id(c.registryKey)&&
   Number.isSafeInteger(c.generation)&&c.generation>0&&hex(c.previousRosterSha256)&&
   id(c.activeSignerId)&&hex(c.activeSignerFingerprint)&&
-  Array.isArray(revoked)&&revoked.length<=64&&revoked.every(hex)&&
-  revoked.every((x,i)=>i===0||revoked[i-1]<x)&&
-  !revoked.includes(c.activeSignerFingerprint);
+  Array.isArray(revoked)&&revoked.length<=64&&canonicalFingerprints(revoked)&&
+  !containsFingerprint(revoked,c.activeSignerFingerprint);
 }
 export function computeDetachedRosterSha256(claim){
  try{
@@ -149,10 +169,10 @@ export function inspectDetachedKeyRoster(input={}){
   // a retired or revoked one. Check canonical snapshot history before JWK
   // import so key-role reuse fails closed at the trust boundary.
   if(c.activeSignerFingerprint===x.expectedGovernorFingerprint||
-     revoked.includes(x.expectedGovernorFingerprint)||
-     prior.includes(x.expectedGovernorFingerprint))
+     containsFingerprint(revoked,x.expectedGovernorFingerprint)||
+     containsFingerprint(prior,x.expectedGovernorFingerprint))
    return deny('NON_DISTINCT_GOVERNOR_SIGNER_KEY');
-  if(prior.some(fp=>!revoked.includes(fp)))
+  if(!revocationsPreserved(prior,revoked))
    return deny('REVOCATION_ROLLBACK');
   // Malformed signature transport must be denied before inspecting the
   // caller-owned governor JWK or importing any public key.
