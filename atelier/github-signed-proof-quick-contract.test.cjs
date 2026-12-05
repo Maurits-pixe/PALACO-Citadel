@@ -68,3 +68,19 @@ test('v7.79 independent checkpoint fingerprint cannot be substituted',()=>{
  const randomKey=crypto.generateKeyPairSync('ed25519');
  assert.ok(randomKey.publicKey.asymmetricKeyType==='ed25519');
 });
+
+// v7.80: regression provenance labels must follow their actual fixture modules.
+test('v7.80 historical regression names track v7.72 and v7.75 fixtures',()=>{
+ const source=fs.readFileSync(path.join(base,'github-checkpoint-attestation-witness-continuity.test.cjs'),'utf8');
+ const sections=[
+  ['const {entryFor:v72Entry','const {verifyAttestationContinuityCheckpoint:v73Verify','v7.72','v7.66'],
+  ['const {entryFor:v75Entry','const {verifyWitnessContinuityCheckpoint:v76Verify','v7.75','v7.69']
+ ];
+ for(const [begin,end,expected,stale] of sections){
+  const a=source.indexOf(begin),b=source.indexOf(end,a);
+  assert.ok(a>=0&&b>a,'Missing module-boundary markers: '+expected);
+  const section=source.slice(a,b);
+  assert.equal(section.split("test('"+expected).length-1,5,expected+' expected five regression names');
+  assert.equal(section.split("test('"+stale).length-1,0,stale+' stale regression name');
+ }
+});
