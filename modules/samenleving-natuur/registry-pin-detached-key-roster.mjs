@@ -5,8 +5,13 @@ const DOMAIN=Buffer.from('PALACO-CITADEL-DETACHED-READER-KEY-ROSTER-V1\n');
 const CLAIM=['schema','registryKey','generation','previousRosterSha256','activeSignerId',
  'activeSignerFingerprint','revokedSignerFingerprints'];
 const ENVELOPE=['claim','governorPublicJwk','governorFingerprint','signatureBase64Url'];
-// Pin the own-property predicate before untrusted runtime mutation.
+// Pin reflection primitives before untrusted runtime mutation. These are
+// used to reject accessors and snapshot caller-owned object descriptors.
 const pinnedHasOwn=Object.hasOwn;
+const pinnedGetOwnPropertyDescriptor=Object.getOwnPropertyDescriptor;
+const pinnedGetPrototypeOf=Object.getPrototypeOf;
+const pinnedOwnKeys=Reflect.ownKeys;
+const pinnedDefineProperty=Object.defineProperty;
 // ASCII validators use character codes rather than mutable String/RegExp
 // prototype methods. All supported alphabets are closed, bounded ranges.
 // Code-unit comparisons avoid mutable String.prototype.charCodeAt.
@@ -60,8 +65,8 @@ function canonicalGovernorSignature(bytes){
 const deny=reason=>Object.freeze({schema:DETACHED_KEY_ROSTER_SCHEMA,rosterValid:false,reason,
  trust:'NOT_ESTABLISHED',authorization:'DENY',executionAllowed:false,stateChanged:false,releaseAllowed:false});
 function exact(o,fields){
- if(!o||typeof o!=='object'||Array.isArray(o)||Object.getPrototypeOf(o)!==Object.prototype)return null;
- const keys=Reflect.ownKeys(o);
+ if(!o||typeof o!=='object'||Array.isArray(o)||pinnedGetPrototypeOf(o)!==Object.prototype)return null;
+ const keys=pinnedOwnKeys(o);
  if(keys.length!==fields.length)return null;
  for(let i=0;i<keys.length;i++){
   const key=keys[i];let found=false;
@@ -70,20 +75,20 @@ function exact(o,fields){
   if(!found)return null;
  }
  const r={};
- for(let i=0;i<fields.length;i++){const k=fields[i];const d=Object.getOwnPropertyDescriptor(o,k);if(!d||!pinnedHasOwn(d,'value'))return null;Object.defineProperty(r,k,{value:d.value,writable:true,enumerable:true,configurable:true});}
+ for(let i=0;i<fields.length;i++){const k=fields[i];const d=pinnedGetOwnPropertyDescriptor(o,k);if(!d||!pinnedHasOwn(d,'value'))return null;pinnedDefineProperty(r,k,{value:d.value,writable:true,enumerable:true,configurable:true});}
  return r;
 }
 // Snapshot a bounded revocation set without getters, holes, inherited indices,
  // custom array properties or stateful index reads between checks and signature.
 function fingerprintList(value){
- if(!Array.isArray(value)||Object.getPrototypeOf(value)!==Array.prototype)return null;
+ if(!Array.isArray(value)||pinnedGetPrototypeOf(value)!==Array.prototype)return null;
  // A Proxy may lie about .length through its get trap. Read the actual own
  // array length descriptor once, then use that fixed bound for enumeration.
- const lengthDescriptor=Object.getOwnPropertyDescriptor(value,'length');
+ const lengthDescriptor=pinnedGetOwnPropertyDescriptor(value,'length');
  if(!lengthDescriptor||!pinnedHasOwn(lengthDescriptor,'value')||
     !safeNonnegativeInteger(lengthDescriptor.value)||
     lengthDescriptor.value>64)return null;
- const n=lengthDescriptor.value,keys=Reflect.ownKeys(value);
+ const n=lengthDescriptor.value,keys=pinnedOwnKeys(value);
  // Count alone is insufficient: an extensible Proxy can replace an index
  // in ownKeys with an unrelated name while still supplying its descriptor.
  // Require exactly the canonical indexed own-property set plus length.
@@ -98,12 +103,12 @@ function fingerprintList(value){
  if(!hasLength)return null;
  const out=[];
  for(let i=0;i<n;i++){
-  const descriptor=Object.getOwnPropertyDescriptor(value,`${i}`);
+  const descriptor=pinnedGetOwnPropertyDescriptor(value,`${i}`);
   if(!descriptor||!pinnedHasOwn(descriptor,'value')||
      !hex(descriptor.value))return null;
   // Define an own slot: an inherited numeric setter or overridden push
   // must never execute while snapshotting untrusted revocation history.
-  Object.defineProperty(out,`${i}`, {value:descriptor.value,
+  pinnedDefineProperty(out,`${i}`, {value:descriptor.value,
    writable:true,enumerable:true,configurable:true});
  }
  return out;
@@ -112,7 +117,7 @@ function fingerprintList(value){
 function frozenFingerprintCopy(values){
  const copy=[];
  for(let i=0;i<values.length;i++)
-  Object.defineProperty(copy,`${i}`, {value:values[i],
+  pinnedDefineProperty(copy,`${i}`, {value:values[i],
    writable:false,enumerable:true,configurable:false});
  return Object.freeze(copy);
 }
