@@ -406,6 +406,8 @@ jobs:
         run: node --test modules/samenleving-natuur/registry-pin-evidence-root-cas-ci.test.mjs
       - name: Signed commit readback attestation QA
         run: node --test modules/samenleving-natuur/registry-pin-signed-commit-attestation-ci.test.mjs
+      - name: Durable populated attestation challenge QA
+        run: node --test modules/samenleving-natuur/registry-pin-durable-attestation-challenge-ci.test.mjs
       - name: Install dependencies
         run: npm ci --ignore-scripts
       - name: Install Chromium
