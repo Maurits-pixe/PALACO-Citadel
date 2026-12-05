@@ -1,0 +1,32 @@
+name: Atelier v7.86 original witness proof QA (DRAFT HOLD)
+on:
+  push:
+    branches:
+      - feature/citadel-atelier-v786-final-witness-qa-20261205
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  witness-proof:
+    name: Five original v7.77 witness proofs (bounded)
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    steps:
+      - name: Checkout exact isolated candidate revision
+        uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - name: Set up Node.js
+        uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+      - name: Verify five exact test names, complete suite count and source fingerprint
+        run: node atelier/github-proof-v77-source-manifest.cjs
+      - name: Run only five unchanged original signed-witness regressions
+        shell: bash
+        run: |
+          echo 'v7.77 only; original source, no changed verifier or historical trust policy.'
+          timeout --signal=TERM --kill-after=5s 1680s node --test --test-reporter=spec --test-name-pattern='^v7\.77 ' atelier/github-checkpoint-attestation-witness-continuity.test.cjs
+      - name: Reassert fail-closed governance
+        run: |
+          echo 'GO-13 DRAFT/HOLD/DENY. No merge, activation, issuance or public release.'
