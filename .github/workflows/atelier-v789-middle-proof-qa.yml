@@ -1,0 +1,34 @@
+name: Atelier v7.89 middle proof regression QA (DRAFT HOLD)
+on:
+  push:
+    branches:
+      - feature/citadel-atelier-v789-middle-proof-qa-20261205
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  middle-proof:
+    name: 25 original middle proof regressions v7.58-v7.62
+    runs-on: ubuntu-latest
+    timeout-minutes: 12
+    steps:
+      - name: Checkout exact staged source
+        uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - name: Set up Node.js
+        uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+      - name: Generate original proof prefix through v7.62 with SHA-256
+        run: node atelier/github-proof-mid-regression-slice.cjs 57
+      - name: Validate 25 original source regression names and exclusions
+        run: node atelier/github-proof-v789-middle-scope-audit.cjs
+      - name: Run 25 original mid-history signed-proof regressions
+        shell: bash
+        run: |
+          echo 'Only v7.58-v7.62 is covered; no full-history PASS or release authorization.'
+          timeout --signal=TERM --kill-after=5s 600s node --test --test-reporter=spec --test-name-pattern='^v7\.(58|59|60|61|62) ' atelier/.generated-proof-regression-v57.test.cjs
+      - name: Enforce GO-13 HOLD
+        run: |
+          echo 'DRAFT / HOLD / DENY. No merge, key release, custody transfer or deployment.'
