@@ -1340,34 +1340,34 @@ test('standalone roster hash is independent of hostile SHA-256 update',()=>{
  assert.equal(digest,expected);
 });
 
-test('revoked-array Proxy throwing during descriptor inspection fails closed',()=>{
+test('revoked-array Proxy fails closed before descriptor traps execute',()=>{
  const x=fixture();let calls=0;
  x.envelope.claim.revokedSignerFingerprints=new Proxy(
   x.envelope.claim.revokedSignerFingerprints,{
    getOwnPropertyDescriptor(){calls++;throw Error('hostile descriptor trap');}
   });
  const out=inspect(x),digest=hash(x.envelope.claim);
- assert.ok(calls>0);
+ assert.equal(calls,0);
  assert.equal(out.rosterValid,false);
- assert.equal(out.reason,'MALFORMED_UNTRUSTED_ROSTER');
+ assert.equal(out.reason,'INVALID_KEY_ROSTER');
  assert.equal(out.authorization,'DENY');
  assert.equal(digest,null);
 });
 
-test('top-level Proxy throwing during ownKeys inspection fails closed',()=>{
+test('top-level Proxy fails closed before enumeration traps execute',()=>{
  const x=fixture();let calls=0;
  const input=new Proxy(x,{
   ownKeys(){calls++;throw Error('hostile enumeration trap');}
  });
  const out=inspect(input);
- assert.equal(calls,1);
+ assert.equal(calls,0);
  assert.equal(out.rosterValid,false);
- assert.equal(out.reason,'MALFORMED_UNTRUSTED_ROSTER');
+ assert.equal(out.reason,'INVALID_KEY_ROSTER');
  assert.equal(out.authorization,'DENY');
  assert.equal(out.executionAllowed,false);
 });
 
-test('Proxy accessor descriptor is rejected without running getter',()=>{
+test('Proxy descriptor accessor is quarantined without invoking getter or trap',()=>{
  const x=fixture();let getters=0,descriptors=0;
  x.envelope.claim=new Proxy(x.envelope.claim,{
   getOwnPropertyDescriptor(target,key){
@@ -1378,7 +1378,7 @@ test('Proxy accessor descriptor is rejected without running getter',()=>{
   }
  });
  const out=inspect(x),digest=hash(x.envelope.claim);
- assert.ok(descriptors>0);
+ assert.equal(descriptors,0);
  assert.equal(getters,0);
  assert.equal(out.rosterValid,false);
  assert.equal(out.reason,'INVALID_KEY_ROSTER');
