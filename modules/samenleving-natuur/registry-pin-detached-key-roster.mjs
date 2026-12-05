@@ -35,7 +35,7 @@ function exact(o,fields){
  const keys=Reflect.ownKeys(o);
  if(keys.length!==fields.length||keys.some(k=>typeof k!=='string'||!fields.includes(k)))return null;
  const r={};
- for(const k of fields){const d=Object.getOwnPropertyDescriptor(o,k);if(!d||!Object.hasOwn(d,'value'))return null;r[k]=d.value;}
+ for(let i=0;i<fields.length;i++){const k=fields[i];const d=Object.getOwnPropertyDescriptor(o,k);if(!d||!Object.hasOwn(d,'value'))return null;Object.defineProperty(r,k,{value:d.value,writable:true,enumerable:true,configurable:true});}
  return r;
 }
 // Snapshot a bounded revocation set without getters, holes, inherited indices,
