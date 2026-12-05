@@ -34,6 +34,9 @@ const P256_ORDER=BigInt('0xffffffff00000000ffffffffffffffffbce6faada7179e84f3b9c
 const P256_FIELD=BigInt('0xffffffff00000001000000000000000000000000ffffffffffffffffffffffff');
 const P256_B=BigInt('0x5ac635d8aa3a93e7b3ebbd55769886bc651d06b0cc53b0f63bce3c3e27d2604b');
 const modField=value=>((value%P256_FIELD)+P256_FIELD)%P256_FIELD;
+// Exact, nonnegative IEEE-754 integers without mutable Number.isSafeInteger.
+const safeNonnegativeInteger=value=>typeof value==='number'&&
+ value>=0&&value<=9007199254740991&&value%1===0;
 // Strict DER with minimal positive, nonzero, in-range P-256 scalars.
 function canonicalGovernorSignature(bytes){
  if(bytes.length<8||bytes.length>72||bytes[0]!==0x30||bytes[1]!==bytes.length-2)return false;
@@ -76,7 +79,7 @@ function fingerprintList(value){
  // array length descriptor once, then use that fixed bound for enumeration.
  const lengthDescriptor=Object.getOwnPropertyDescriptor(value,'length');
  if(!lengthDescriptor||!Object.hasOwn(lengthDescriptor,'value')||
-    !Number.isSafeInteger(lengthDescriptor.value)||
+    !safeNonnegativeInteger(lengthDescriptor.value)||
     lengthDescriptor.value>64)return null;
  const n=lengthDescriptor.value,keys=Reflect.ownKeys(value);
  // Count alone is insufficient: an extensible Proxy can replace an index
@@ -169,7 +172,7 @@ function signature(e,key,data,raw){
 function validateClaim(c){
  const revoked=c.revokedSignerFingerprints;
  return c.schema===DETACHED_KEY_ROSTER_SCHEMA&&id(c.registryKey)&&
-  Number.isSafeInteger(c.generation)&&c.generation>0&&hex(c.previousRosterSha256)&&
+  safeNonnegativeInteger(c.generation)&&c.generation>0&&hex(c.previousRosterSha256)&&
   id(c.activeSignerId)&&hex(c.activeSignerFingerprint)&&
   Array.isArray(revoked)&&revoked.length<=64&&canonicalFingerprints(revoked)&&
   !containsFingerprint(revoked,c.activeSignerFingerprint);
@@ -199,7 +202,7 @@ export function inspectDetachedKeyRoster(input={}){
    return deny('INVALID_KEY_ROSTER');
   const c={...rawClaim,revokedSignerFingerprints:revoked};
   if(!x||!e||!hex(x.expectedGovernorFingerprint)||!id(x.expectedRegistryKey)||
-   !Number.isSafeInteger(x.expectedGeneration)||x.expectedGeneration<1||
+   !safeNonnegativeInteger(x.expectedGeneration)||x.expectedGeneration<1||
    !hex(x.expectedPreviousRosterSha256)||!validateClaim(c)||
    !hex(e.governorFingerprint))return deny('INVALID_KEY_ROSTER');
   if(c.registryKey!==x.expectedRegistryKey||c.generation!==x.expectedGeneration||
