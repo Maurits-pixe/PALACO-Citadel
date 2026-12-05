@@ -1385,3 +1385,28 @@ test('Proxy accessor descriptor is rejected without running getter',()=>{
  assert.equal(out.authorization,'DENY');
  assert.equal(digest,null);
 });
+
+test('successful roster evidence has canonical digest for the exact signed snapshot',()=>{
+ const x=fixture(),out=inspect(x);
+ assert.equal(out.rosterValid,true,JSON.stringify(out));
+ assert.match(out.rosterSha256,/^[0-9a-f]{64}$/);
+ assert.equal(out.rosterSha256,hash(x.envelope.claim));
+ const canonical=JSON.stringify(x.envelope.claim);
+ const independent=createHash('sha256')
+  .update(Buffer.from('PALACO-CITADEL-DETACHED-READER-KEY-ROSTER-V1\n'))
+  .update(canonical).digest('hex');
+ assert.equal(out.rosterSha256,independent);
+ assert.equal(out.authorization,'DENY');
+ assert.equal(out.trust,'NOT_ESTABLISHED');
+});
+
+test('invalid signed roster never emits a positive evidence digest',()=>{
+ const x=fixture();
+ x.envelope.claim.activeSignerFingerprint='f'.repeat(64);
+ const out=inspect(x);
+ assert.equal(out.rosterValid,false);
+ assert.equal(out.reason,'INVALID_ROSTER_SIGNATURE');
+ assert.equal(Object.hasOwn(out,'rosterSha256'),false);
+ assert.equal(out.authorization,'DENY');
+ assert.equal(out.executionAllowed,false);
+});
