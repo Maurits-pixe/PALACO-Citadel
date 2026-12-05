@@ -2884,3 +2884,88 @@ test('v7.66 rejects altered original witness history and noncanonical continuity
 });
 
 
+
+const {verifyAttestationContinuityCheckpoint:v73Verify,DOMAIN:V73_DOMAIN}=
+ require('./github-attestation-witness-checkpoint-attestation-continuity-checkpoint.cjs');
+const v73History=v72Document([v72RowA,v72RowB]);
+const v73Head={sequence:2,head:v72RowB.entry_sha256};
+const v73Key=crypto.generateKeyPairSync('ed25519');
+const v73Trust={
+ signerId:'independent-attestation-witness-attester-history-checkpoint-reviewer',
+ publicKeyPem:v73Key.publicKey.export({format:'pem',type:'spki'}),
+ spkiSha256:sha(v73Key.publicKey.export({format:'der',type:'spki'})),
+ operatorDomain:'separate-attestation-witness-attester-history-checkpoint-operator',
+ archiveOperatorDomain:'archive-owner',status:'ACTIVE'};
+function v73Proof(patch={}){
+ const p={schema:'palaco.citadel.atelier.attestation-witness-checkpoint-attestation-continuity-checkpoint/1',
+ checkpoint_id:'e'.repeat(64),signer_id:v73Trust.signerId,
+ attestation_history_sha256:sha(v73History),attestation_history_sequence:2,
+ attestation_history_head_sha256:v72RowB.entry_sha256,
+ attestation_history_floor_sequence:1,attestation_history_floor_sha256:v72RowA.entry_sha256,
+ witness_history_sequence:v70Head.sequence,witness_history_head_sha256:v70Head.head,
+ publication_history_sequence:v61Head.sequence,
+ publication_history_head_sha256:v61Head.head,
+ upstream_witness_sequence:v64Head.sequence,
+ upstream_witness_head_sha256:v64Head.head,
+ receipt_history_sequence:v55Head.sequence,receipt_history_head_sha256:v55Head.head,
+ publication_digest_sha256:v59PublicationDigest,attestation_count:2,
+ observed_at:'2026-11-29T09:00:00Z',
+ action:'ACKNOWLEDGE_PINNED_ATTESTATION_WITNESS_CHECKPOINT_ATTESTATION_HISTORY_FOR_REVIEW_ONLY',
+ decision:'HOLD',publication:'DENY',release_approved:false,
+ remote_custody_proven:false,...patch};
+ return canonical({payload:p,signature:crypto.sign(null,
+ Buffer.concat([Buffer.from(V73_DOMAIN),canonical(p)]),
+ v73Key.privateKey).toString('base64url')});
+}
+const v73Args=()=>({attestationHistoryBytes:v73History,
+ contexts:[v72ContextA,v72ContextB],floor:v72Floor,
+ latestWitnessPin:v70Head,latestPublicationPin:v61Head,
+ latestUpstreamWitnessPin:v64Head,latestReceiptPin:v55Head,
+ latestPublicationDigest:v59PublicationDigest,now,
+ checkpointBytes:v73Proof(),checkpointTrust:v73Trust,
+ externalAttestationHistoryPin:v73Head});
+test('v7.73 independently signed checkpoint binds exact original v7.72 history under HOLD',()=>{
+ const r=v73Verify(v73Args());
+ assert.equal(r.result,'PINNED_ATTESTATION_WITNESS_CHECKPOINT_ATTESTATION_HISTORY_CHECKPOINT_VERIFIED_FOR_REVIEW_ONLY');
+ assert.equal(r.attestation_history_sha256,sha(v73History));
+ assert.equal(r.attestation_history_head_sha256,v72RowB.entry_sha256);
+ assert.equal(r.attestation_count,2);assert.equal(r.root_activated,false);
+ assert.equal(r.release_approved,false);assert.equal(r.evidence_usable,false);
+});
+test('v7.73 rejects changed attestation bytes and independently pinned rollback',()=>{
+ const a=v73Args();
+ assert.throws(()=>v73Verify({...a,attestationHistoryBytes:canonical({
+ ...JSON.parse(v73History),release_approved:true})}),/unauthorized/);
+ assert.throws(()=>v73Verify({...a,externalAttestationHistoryPin:{
+ sequence:1,head:v72RowA.entry_sha256}}),/split-view/);
+ assert.throws(()=>v73Verify({...a,floor:{sequence:1,head:'f'.repeat(64)}}),
+ /divergent/);
+});
+test('v7.73 rejects forged checkpoint signature, replay and GO authorization',()=>{
+ const a=v73Args(),changed=JSON.parse(a.checkpointBytes);
+ changed.payload.checkpoint_id='f'.repeat(64);
+ assert.throws(()=>v73Verify({...a,checkpointBytes:canonical(changed)}),/signature/);
+ assert.throws(()=>v73Verify({...a,spentCheckpointIds:['e'.repeat(64)]}),/replay/);
+ assert.throws(()=>v73Verify({...a,checkpointBytes:v73Proof({
+ release_approved:true})}),/HOLD boundary/);
+});
+test('v7.73 refuses attester/custodian operator reuse and incorrect SPKI pin',()=>{
+ const a=v73Args();
+ assert.throws(()=>v73Verify({...a,checkpointTrust:{...v73Trust,
+ operatorDomain:v65Trust.operatorDomain}}),/overlaps/);
+ assert.throws(()=>v73Verify({...a,checkpointTrust:{...v73Trust,
+ operatorDomain:v59Trusts[0].operatorDomain}}),/overlaps/);
+ assert.throws(()=>v73Verify({...a,checkpointTrust:{...v73Trust,
+ spkiSha256:'f'.repeat(64)}}),/SPKI pin/);
+});
+test('v7.73 refuses missing signed original, noncanonical and stale checkpoint',()=>{
+ const a=v73Args();
+ assert.throws(()=>v73Verify({...a,contexts:[v72ContextA,{
+ ...v72ContextB,attestationBytes:Buffer.from('') }]}),/Missing original/);
+ assert.throws(()=>v73Verify({...a,checkpointBytes:Buffer.concat([
+ a.checkpointBytes,Buffer.from(' ')])}),/Noncanonical/);
+ assert.throws(()=>v73Verify({...a,checkpointBytes:v73Proof({
+ observed_at:'2026-11-20T09:00:00Z'})}),/Stale/);
+});
+
+
