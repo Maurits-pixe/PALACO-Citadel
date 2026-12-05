@@ -83,7 +83,7 @@ class V98WitnessGossipTests(unittest.TestCase):
 
     def check(self,*,mock_v97=True,**kw):
         histories=kw.get("histories",self.histories)
-        history_pin,root_pin=self.heads(histories)
+        history_pin,root_pin=(self.heads(histories) if set(histories)==set(self.keys) else self.heads(self.histories))
         args=dict(
             v97_parameters=kw.get("v97",self.v97()),
             independent_gossip_witnesses=kw.get("keys",self.keys),
