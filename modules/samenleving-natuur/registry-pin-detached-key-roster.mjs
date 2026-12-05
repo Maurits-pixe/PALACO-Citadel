@@ -5,20 +5,28 @@ const DOMAIN=Buffer.from('PALACO-CITADEL-DETACHED-READER-KEY-ROSTER-V1\n');
 const CLAIM=['schema','registryKey','generation','previousRosterSha256','activeSignerId',
  'activeSignerFingerprint','revokedSignerFingerprints'];
 const ENVELOPE=['claim','governorPublicJwk','governorFingerprint','signatureBase64Url'];
-// Bounded ASCII checks do not call mutable RegExp.prototype methods.
-function asciiIn(value,min,max,alphabet){
+// ASCII validators use character codes rather than mutable String/RegExp
+// prototype methods. All supported alphabets are closed, bounded ranges.
+const digit=c=>c>=48&&c<=57;
+const lower=c=>c>=97&&c<=122;
+const upper=c=>c>=65&&c<=90;
+function asciiIn(value,min,max,kind){
  if(typeof value!=='string'||value.length<min||value.length>max)return false;
- for(let i=0;i<value.length;i++)if(!alphabet.includes(value[i]))return false;
+ for(let i=0;i<value.length;i++){
+  const c=value.charCodeAt(i);
+  if(kind==='hex'?(digit(c)||(c>=97&&c<=102)):
+     kind==='id'?(digit(c)||lower(c)||c===45):
+     kind==='base64url'?(digit(c)||lower(c)||upper(c)||c===45||c===95):
+     kind==='digit'?digit(c):false)continue;
+  return false;
+ }
  return true;
 }
-const LOWHEX='0123456789abcdef';
-const IDCHARS='abcdefghijklmnopqrstuvwxyz0123456789-';
-const B64URL='ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789_-';
-function hex(value){return asciiIn(value,64,64,LOWHEX);}
+function hex(value){return asciiIn(value,64,64,'hex');}
 function indexName(value){
  if(typeof value!=='string'||value.length===0||value.length>2)return false;
  if(value.length>1&&value[0]==='0')return false;
- return asciiIn(value,1,2,'0123456789');
+ return asciiIn(value,1,2,'digit');
 }
 const P256_ORDER=BigInt('0xffffffff00000000ffffffffffffffffbce6faada7179e84f3b9cac2fc632551');
 const P256_FIELD=BigInt('0xffffffff00000001000000000000000000000000ffffffffffffffffffffffff');
@@ -115,12 +123,12 @@ function revocationsPreserved(prior,current){
  for(let i=0;i<prior.length;i++)if(!containsFingerprint(current,prior[i]))return false;
  return true;
 }
-const id=x=>asciiIn(x,3,80,IDCHARS);
+const id=x=>asciiIn(x,3,80,'id');
 function publicKey(record){
  const jwk=exact(record,['kty','crv','x','y']);
  if(!jwk||jwk.kty!=='EC'||jwk.crv!=='P-256'||typeof jwk.x!=='string'||
-  typeof jwk.y!=='string'||!asciiIn(jwk.x,43,43,B64URL)||
-  !asciiIn(jwk.y,43,43,B64URL))return null;
+  typeof jwk.y!=='string'||!asciiIn(jwk.x,43,43,'base64url')||
+  !asciiIn(jwk.y,43,43,'base64url'))return null;
  const xBytes=Buffer.from(jwk.x,'base64url');
  const yBytes=Buffer.from(jwk.y,'base64url');
  if(xBytes.length!==32||yBytes.length!==32||
@@ -207,7 +215,7 @@ export function inspectDetachedKeyRoster(input={}){
   // Malformed signature transport must be denied before inspecting the
   // caller-owned governor JWK or importing any public key.
   if(typeof e.signatureBase64Url!=='string'|| 
-     !asciiIn(e.signatureBase64Url,11,96,B64URL))
+     !asciiIn(e.signatureBase64Url,11,96,'base64url'))
    return deny('INVALID_ROSTER_SIGNATURE_ENCODING');
   const raw=Buffer.from(e.signatureBase64Url,'base64url');
   if(raw.toString('base64url')!==e.signatureBase64Url||
