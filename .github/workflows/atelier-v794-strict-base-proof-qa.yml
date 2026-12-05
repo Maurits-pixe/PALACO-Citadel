@@ -1,0 +1,35 @@
+name: Atelier v7.94 exact six baseline proof QA (DRAFT HOLD)
+on:
+  push:
+    branches:
+      - feature/citadel-atelier-v794-strict-base-selection-20261205
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  strict-original-six:
+    name: Exactly six original baseline proofs (source-sliced)
+    runs-on: ubuntu-latest
+    timeout-minutes: 8
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+      - name: Materialize strict six-test original source prefix and SHA-256
+        run: node atelier/github-proof-v794-strict-baseline-slice.cjs
+      - name: Execute the six original baseline regressions without name filters
+        shell: bash
+        run: |
+          set -euo pipefail
+          echo 'Only original six cases exist in this exact unmodified source prefix.'
+          timeout --signal=TERM --kill-after=5s 360s node --test --test-reporter=tap atelier/.generated-original-six-baseline.test.cjs | tee /tmp/original-six-tap.txt
+          grep -qx '# tests 6' /tmp/original-six-tap.txt
+          grep -qx '# pass 6' /tmp/original-six-tap.txt
+          grep -qx '# fail 0' /tmp/original-six-tap.txt
+          grep -qx '# skipped 0' /tmp/original-six-tap.txt
+      - name: Reject release authorization
+        run: |
+          echo 'GO-13: DRAFT / HOLD / DENY. Static source integrity and six PASS do not replace full history.'
