@@ -1,7 +1,7 @@
 import {createHash,createPublicKey,verify} from 'node:crypto';
 
 export const DETACHED_KEY_ROSTER_SCHEMA='palaco-citadel-detached-reader-key-roster-v1';
-const DOMAIN=Buffer.from('PALACO-CITADEL-DETACHED-READER-KEY-ROSTER-V1\n');
+const DOMAIN=pinnedBufferFrom('PALACO-CITADEL-DETACHED-READER-KEY-ROSTER-V1\n');
 const CLAIM=['schema','registryKey','generation','previousRosterSha256','activeSignerId',
  'activeSignerFingerprint','revokedSignerFingerprints'];
 const ENVELOPE=['claim','governorPublicJwk','governorFingerprint','signatureBase64Url'];
@@ -24,6 +24,10 @@ const pinnedObjectPrototype=Object.prototype;
 const pinnedArrayPrototype=Array.prototype;
 // Preserve numeric parsing used for P-256 coordinate and DER scalar checks.
 const pinnedBigInt=BigInt;
+// Preserve cryptographic input assembly when globally exposed Buffer
+// factory methods are reassigned by unrelated runtime code.
+const pinnedBufferFrom=Buffer.from;
+const pinnedBufferConcat=Buffer.concat;
 // ASCII validators use character codes rather than mutable String/RegExp
 // prototype methods. All supported alphabets are closed, bounded ranges.
 // Code-unit comparisons avoid mutable String.prototype.charCodeAt.
@@ -153,8 +157,8 @@ function publicKey(record){
  if(!jwk||jwk.kty!=='EC'||jwk.crv!=='P-256'||typeof jwk.x!=='string'||
   typeof jwk.y!=='string'||!asciiIn(jwk.x,43,43,'base64url')||
   !asciiIn(jwk.y,43,43,'base64url'))return null;
- const xBytes=Buffer.from(jwk.x,'base64url');
- const yBytes=Buffer.from(jwk.y,'base64url');
+ const xBytes=pinnedBufferFrom(jwk.x,'base64url');
+ const yBytes=pinnedBufferFrom(jwk.y,'base64url');
  if(xBytes.length!==32||yBytes.length!==32||
     xBytes.toString('base64url')!==jwk.x||
     yBytes.toString('base64url')!==jwk.y)return null;
@@ -186,7 +190,7 @@ function canonicalClaimJson(c){
  return out+']}';
 }
 function signature(e,key,data,raw){
- return verify('sha256',Buffer.concat([DOMAIN,Buffer.from(canonicalClaimJson(data))]),key,raw);
+ return verify('sha256',pinnedBufferConcat([DOMAIN,pinnedBufferFrom(canonicalClaimJson(data))]),key,raw);
 }
 function validateClaim(c){
  const revoked=c.revokedSignerFingerprints;
@@ -241,7 +245,7 @@ export function inspectDetachedKeyRoster(input={}){
   if(typeof e.signatureBase64Url!=='string'|| 
      !asciiIn(e.signatureBase64Url,11,96,'base64url'))
    return deny('INVALID_ROSTER_SIGNATURE_ENCODING');
-  const raw=Buffer.from(e.signatureBase64Url,'base64url');
+  const raw=pinnedBufferFrom(e.signatureBase64Url,'base64url');
   if(raw.toString('base64url')!==e.signatureBase64Url||
      !canonicalGovernorSignature(raw))
    return deny('INVALID_ROSTER_SIGNATURE_ENCODING');
