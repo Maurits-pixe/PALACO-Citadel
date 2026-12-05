@@ -1191,3 +1191,51 @@ test('invalid DER signature transport remains denied with replaced BigInt',()=>{
  assert.equal(out.reason,'INVALID_ROSTER_SIGNATURE_ENCODING');
  assert.equal(out.authorization,'DENY');
 });
+
+test('valid signed roster and digest ignore replaced Buffer factories',()=>{
+ const x=fixture(),expected=hash(x.envelope.claim);
+ const savedFrom=Buffer.from,savedConcat=Buffer.concat;
+ let out,digest;
+ try{
+  Buffer.from=()=>{throw Error('hostile Buffer.from');};
+  Buffer.concat=()=>{throw Error('hostile Buffer.concat');};
+  out=inspect(x);
+  digest=hash(x.envelope.claim);
+ }finally{
+  Buffer.from=savedFrom;
+  Buffer.concat=savedConcat;
+ }
+ assert.equal(out.rosterValid,true,JSON.stringify(out));
+ assert.equal(out.authorization,'DENY');
+ assert.equal(digest,expected);
+});
+
+test('wrong governor key remains denied with forged Buffer.from',()=>{
+ const x=fixture(),saved=Buffer.from;
+ x.envelope.governorPublicJwk=jwk(attacker);
+ let out;
+ try{
+  Buffer.from=()=>{throw Error('hostile Buffer.from');};
+  out=inspect(x);
+ }finally{Buffer.from=saved;}
+ assert.equal(out.rosterValid,false);
+ assert.equal(out.reason,'GOVERNOR_KEY_SUBSTITUTION');
+ assert.equal(out.authorization,'DENY');
+});
+
+test('noncanonical signature remains denied with replaced Buffer factories',()=>{
+ const x=fixture(),savedFrom=Buffer.from,savedConcat=Buffer.concat;
+ x.envelope.signatureBase64Url=Buffer.from([0x30,0x06,0x02,0x01,0x00,0x02,0x01,0x01]).toString('base64url');
+ let out;
+ try{
+  Buffer.from=()=>{throw Error('hostile Buffer.from');};
+  Buffer.concat=()=>{throw Error('hostile Buffer.concat');};
+  out=inspect(x);
+ }finally{
+  Buffer.from=savedFrom;
+  Buffer.concat=savedConcat;
+ }
+ assert.equal(out.rosterValid,false);
+ assert.equal(out.reason,'INVALID_ROSTER_SIGNATURE_ENCODING');
+ assert.equal(out.authorization,'DENY');
+});
