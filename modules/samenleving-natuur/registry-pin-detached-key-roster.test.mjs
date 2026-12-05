@@ -863,3 +863,48 @@ test('roster rejects untrusted revocation with replaced global String',()=>{
  assert.equal(out.authorization,'DENY');
  assert.equal(digest,null);
 });
+
+test('valid signed roster and digest ignore poisoned Number.isSafeInteger',()=>{
+ const x=fixture(),expected=hash(x.envelope.claim);
+ const saved=Object.getOwnPropertyDescriptor(Number,'isSafeInteger');
+ let out,actual;
+ try{
+  Object.defineProperty(Number,'isSafeInteger',{configurable:true,writable:true,
+   value(){throw Error('hostile integer checker');}});
+  out=inspect(x);
+  actual=hash(x.envelope.claim);
+ }finally{Object.defineProperty(Number,'isSafeInteger',saved);}
+ assert.equal(out.rosterValid,true,JSON.stringify(out));
+ assert.equal(out.authorization,'DENY');
+ assert.equal(actual,expected);
+});
+
+test('fractional generation remains rejected if Number.isSafeInteger is forged',()=>{
+ const x=fixture();x.envelope.claim.generation=9.5;
+ const saved=Object.getOwnPropertyDescriptor(Number,'isSafeInteger');
+ let out,digest;
+ try{
+  Object.defineProperty(Number,'isSafeInteger',{configurable:true,writable:true,
+   value(){return true;}});
+  out=inspect(x);
+  digest=hash(x.envelope.claim);
+ }finally{Object.defineProperty(Number,'isSafeInteger',saved);}
+ assert.equal(out.rosterValid,false);
+ assert.equal(out.reason,'INVALID_KEY_ROSTER');
+ assert.equal(out.authorization,'DENY');
+ assert.equal(digest,null);
+});
+
+test('unsafe generation cannot be accepted by forged integer predicate',()=>{
+ const x=fixture();x.envelope.claim.generation=9007199254740992;
+ const saved=Object.getOwnPropertyDescriptor(Number,'isSafeInteger');
+ let out;
+ try{
+  Object.defineProperty(Number,'isSafeInteger',{configurable:true,writable:true,
+   value(){return true;}});
+  out=inspect(x);
+ }finally{Object.defineProperty(Number,'isSafeInteger',saved);}
+ assert.equal(out.rosterValid,false);
+ assert.equal(out.reason,'INVALID_KEY_ROSTER');
+ assert.equal(out.authorization,'DENY');
+});
