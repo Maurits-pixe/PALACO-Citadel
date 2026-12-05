@@ -908,3 +908,53 @@ test('unsafe generation cannot be accepted by forged integer predicate',()=>{
  assert.equal(out.reason,'INVALID_KEY_ROSTER');
  assert.equal(out.authorization,'DENY');
 });
+
+test('valid signed roster and digest ignore replaced Object.hasOwn',()=>{
+ const x=fixture(),expected=hash(x.envelope.claim);
+ const saved=Object.getOwnPropertyDescriptor(Object,'hasOwn');
+ let calls=0,out,actual;
+ try{
+  Object.defineProperty(Object,'hasOwn',{configurable:true,writable:true,
+   value(){calls++;throw Error('hostile Object.hasOwn');}});
+  out=inspect(x);
+  actual=hash(x.envelope.claim);
+ }finally{Object.defineProperty(Object,'hasOwn',saved);}
+ assert.equal(calls,0);
+ assert.equal(out.rosterValid,true,JSON.stringify(out));
+ assert.equal(out.authorization,'DENY');
+ assert.equal(actual,expected);
+});
+
+test('accessor-injected roster cannot bypass pinned own-property predicate',()=>{
+ const x=fixture(),saved=Object.getOwnPropertyDescriptor(Object,'hasOwn');
+ let getterCalls=0,out;
+ Object.defineProperty(x.envelope.claim,'generation',{
+  configurable:true,enumerable:true,get(){getterCalls++;return 9;}
+ });
+ try{
+  Object.defineProperty(Object,'hasOwn',{configurable:true,writable:true,
+   value(){return true;}});
+  out=inspect(x);
+ }finally{Object.defineProperty(Object,'hasOwn',saved);}
+ assert.equal(getterCalls,0);
+ assert.equal(out.rosterValid,false);
+ assert.equal(out.reason,'INVALID_KEY_ROSTER');
+ assert.equal(out.authorization,'DENY');
+});
+
+test('revocation array getter is rejected with a forged Object.hasOwn',()=>{
+ const x=fixture(),saved=Object.getOwnPropertyDescriptor(Object,'hasOwn');
+ let getterCalls=0,out;
+ Object.defineProperty(x.envelope.claim.revokedSignerFingerprints,'0',{
+  configurable:true,enumerable:true,get(){getterCalls++;return '1'.repeat(64);}
+ });
+ try{
+  Object.defineProperty(Object,'hasOwn',{configurable:true,writable:true,
+   value(){return true;}});
+  out=inspect(x);
+ }finally{Object.defineProperty(Object,'hasOwn',saved);}
+ assert.equal(getterCalls,0);
+ assert.equal(out.rosterValid,false);
+ assert.equal(out.reason,'INVALID_KEY_ROSTER');
+ assert.equal(out.authorization,'DENY');
+});
