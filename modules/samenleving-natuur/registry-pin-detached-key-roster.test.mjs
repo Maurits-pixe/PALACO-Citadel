@@ -1438,3 +1438,48 @@ test('prior revocation Proxy is denied before property traps execute',()=>{
  assert.equal(out.authorization,'DENY');
  assert.equal(out.releaseAllowed,false);
 });
+
+test('valid signed roster and digest ignore replaced Reflect.apply',()=>{
+ const x=fixture(),expected=hash(x.envelope.claim);
+ const saved=Reflect.apply;
+ let calls=0,out,digest;
+ try{
+  Reflect.apply=()=>{calls++;throw Error('hostile Reflect.apply');};
+  out=inspect(x);
+  digest=hash(x.envelope.claim);
+ }finally{Reflect.apply=saved;}
+ assert.equal(calls,0);
+ assert.equal(out.rosterValid,true,JSON.stringify(out));
+ assert.equal(out.rosterSha256,expected);
+ assert.equal(digest,expected);
+ assert.equal(out.authorization,'DENY');
+});
+
+test('hostile Reflect.apply cannot approve substituted governor key',()=>{
+ const x=fixture();x.envelope.governorPublicJwk=jwk(attacker);
+ const saved=Reflect.apply;
+ let calls=0,out;
+ try{
+  Reflect.apply=()=>{calls++;return x.expectedGovernorFingerprint;};
+  out=inspect(x);
+ }finally{Reflect.apply=saved;}
+ assert.equal(calls,0);
+ assert.equal(out.rosterValid,false);
+ assert.equal(out.reason,'GOVERNOR_KEY_SUBSTITUTION');
+ assert.equal(out.authorization,'DENY');
+});
+
+test('invalid signature remains denied under changed Reflect.apply',()=>{
+ const x=fixture(),saved=Reflect.apply;
+ x.envelope.signatureBase64Url=Buffer.from(
+  [0x30,0x06,0x02,0x01,0x00,0x02,0x01,0x01]).toString('base64url');
+ let calls=0,out;
+ try{
+  Reflect.apply=()=>{calls++;throw Error('hostile Reflect.apply');};
+  out=inspect(x);
+ }finally{Reflect.apply=saved;}
+ assert.equal(calls,0);
+ assert.equal(out.rosterValid,false);
+ assert.equal(out.reason,'INVALID_ROSTER_SIGNATURE_ENCODING');
+ assert.equal(out.authorization,'DENY');
+});
