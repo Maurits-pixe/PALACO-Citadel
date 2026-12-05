@@ -7,16 +7,18 @@ const CLAIM=['schema','registryKey','generation','previousRosterSha256','activeS
 const ENVELOPE=['claim','governorPublicJwk','governorFingerprint','signatureBase64Url'];
 // ASCII validators use character codes rather than mutable String/RegExp
 // prototype methods. All supported alphabets are closed, bounded ranges.
-const digit=c=>c>=48&&c<=57;
-const lower=c=>c>=97&&c<=122;
-const upper=c=>c>=65&&c<=90;
+// Code-unit comparisons avoid mutable String.prototype.charCodeAt.
+// Every allowed character is a single ASCII UTF-16 code unit.
+const digit=c=>c>='0'&&c<='9';
+const lower=c=>c>='a'&&c<='z';
+const upper=c=>c>='A'&&c<='Z';
 function asciiIn(value,min,max,kind){
  if(typeof value!=='string'||value.length<min||value.length>max)return false;
  for(let i=0;i<value.length;i++){
-  const c=value.charCodeAt(i);
-  if(kind==='hex'?(digit(c)||(c>=97&&c<=102)):
-     kind==='id'?(digit(c)||lower(c)||c===45):
-     kind==='base64url'?(digit(c)||lower(c)||upper(c)||c===45||c===95):
+  const c=value[i];
+  if(kind==='hex'?(digit(c)||(c>='a'&&c<='f')):
+     kind==='id'?(digit(c)||lower(c)||c==='-'):
+     kind==='base64url'?(digit(c)||lower(c)||upper(c)||c==='-'||c==='_'):
      kind==='digit'?digit(c):false)continue;
   return false;
  }
