@@ -1,0 +1,49 @@
+name: Atelier v7.91 historical gap proofs (DRAFT HOLD)
+on:
+  push:
+    branches:
+      - feature/citadel-atelier-v791-history-gap-qa-20261205
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  gap-regressions:
+    name: Five original signed-history proofs v7.${{ matrix.stage }}
+    runs-on: ubuntu-latest
+    timeout-minutes: 18
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - stage: '64'
+            prefix_stage: '63'
+          - stage: '65'
+            prefix_stage: '63'
+          - stage: '67'
+            prefix_stage: '66'
+          - stage: '68'
+            prefix_stage: '66'
+    steps:
+      - name: Checkout exact isolated candidate
+        uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - name: Use Node 22
+        uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+      - name: Generate the exact original pre-next-stage prefix
+        run: node atelier/github-proof-mid-regression-slice.cjs "${{ matrix.prefix_stage }}"
+      - name: Require 5 matching original regressions and full source binding
+        run: node atelier/github-proof-v791-gap-scope.cjs "${{ matrix.stage }}"
+      - name: Execute the five original historical signature regressions
+        shell: bash
+        env:
+          PROOF_STAGE: ${{ matrix.stage }}
+          PREFIX_STAGE: ${{ matrix.prefix_stage }}
+        run: |
+          echo 'Bounded source-original cryptographic regression only; not full-history authorization.'
+          timeout --signal=TERM --kill-after=5s 960s node --test --test-reporter=spec --test-name-pattern="^v7\\.${PROOF_STAGE} " "atelier/.generated-proof-regression-v${PREFIX_STAGE}.test.cjs"
+      - name: Preserve fail-closed GO-13
+        run: |
+          echo 'DRAFT / HOLD / DENY. No merge, key release, custody transfer or deployment.'
