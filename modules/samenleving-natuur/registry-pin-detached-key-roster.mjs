@@ -5,6 +5,10 @@ export const DETACHED_KEY_ROSTER_SCHEMA='palaco-citadel-detached-reader-key-rost
 // factory methods are reassigned by unrelated runtime code.
 const pinnedBufferFrom=Buffer.from;
 const pinnedBufferConcat=Buffer.concat;
+// Preserve canonical binary encodings if Buffer.prototype.toString is
+// replaced after module initialization.
+const pinnedBufferToString=Buffer.prototype.toString;
+const encodeBuffer=(bytes,encoding)=>pinnedBufferToString.call(bytes,encoding);
 const DOMAIN=pinnedBufferFrom('PALACO-CITADEL-DETACHED-READER-KEY-ROSTER-V1\n');
 const CLAIM=['schema','registryKey','generation','previousRosterSha256','activeSignerId',
  'activeSignerFingerprint','revokedSignerFingerprints'];
@@ -160,11 +164,11 @@ function publicKey(record){
  const xBytes=pinnedBufferFrom(jwk.x,'base64url');
  const yBytes=pinnedBufferFrom(jwk.y,'base64url');
  if(xBytes.length!==32||yBytes.length!==32||
-    xBytes.toString('base64url')!==jwk.x||
-    yBytes.toString('base64url')!==jwk.y)return null;
+    encodeBuffer(xBytes,'base64url')!==jwk.x||
+    encodeBuffer(yBytes,'base64url')!==jwk.y)return null;
  // Reject out-of-field or off-curve affine points before importing the JWK.
- const pointX=pinnedBigInt('0x'+xBytes.toString('hex'));
- const pointY=pinnedBigInt('0x'+yBytes.toString('hex'));
+ const pointX=pinnedBigInt('0x'+encodeBuffer(xBytes,'hex'));
+ const pointY=pinnedBigInt('0x'+encodeBuffer(yBytes,'hex'));
  if(pointX>=P256_FIELD||pointY>=P256_FIELD||
     modField(pointY*pointY)!==
       modField(pointX*pointX*pointX-3n*pointX+P256_B))return null;
@@ -246,7 +250,7 @@ export function inspectDetachedKeyRoster(input={}){
      !asciiIn(e.signatureBase64Url,11,96,'base64url'))
    return deny('INVALID_ROSTER_SIGNATURE_ENCODING');
   const raw=pinnedBufferFrom(e.signatureBase64Url,'base64url');
-  if(raw.toString('base64url')!==e.signatureBase64Url||
+  if(encodeBuffer(raw,'base64url')!==e.signatureBase64Url||
      !canonicalGovernorSignature(raw))
    return deny('INVALID_ROSTER_SIGNATURE_ENCODING');
   const key=publicKey(e.governorPublicJwk);
