@@ -1,6 +1,10 @@
 import {createHash,createPublicKey,verify} from 'node:crypto';
 
 export const DETACHED_KEY_ROSTER_SCHEMA='palaco-citadel-detached-reader-key-roster-v1';
+// Preserve cryptographic input assembly when globally exposed Buffer
+// factory methods are reassigned by unrelated runtime code.
+const pinnedBufferFrom=Buffer.from;
+const pinnedBufferConcat=Buffer.concat;
 const DOMAIN=pinnedBufferFrom('PALACO-CITADEL-DETACHED-READER-KEY-ROSTER-V1\n');
 const CLAIM=['schema','registryKey','generation','previousRosterSha256','activeSignerId',
  'activeSignerFingerprint','revokedSignerFingerprints'];
@@ -24,10 +28,6 @@ const pinnedObjectPrototype=Object.prototype;
 const pinnedArrayPrototype=Array.prototype;
 // Preserve numeric parsing used for P-256 coordinate and DER scalar checks.
 const pinnedBigInt=BigInt;
-// Preserve cryptographic input assembly when globally exposed Buffer
-// factory methods are reassigned by unrelated runtime code.
-const pinnedBufferFrom=Buffer.from;
-const pinnedBufferConcat=Buffer.concat;
 // ASCII validators use character codes rather than mutable String/RegExp
 // prototype methods. All supported alphabets are closed, bounded ranges.
 // Code-unit comparisons avoid mutable String.prototype.charCodeAt.
