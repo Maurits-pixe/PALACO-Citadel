@@ -30,9 +30,13 @@ from visitcard_release_review import _hex
 MAX_OUTPUT=2*1024*1024
 TIMEOUT=15
 TIME_LABEL=re.compile(
-    r"(?m)^\s*Time stamp:\s*"
-    r"([A-Z][a-z]{2}\s+\d{1,2},\s+\d{4}\s+"
-    r"\d{2}:\d{2}:\d{2}(?:\.\d{1,6})?\s+GMT)\s*$"
+    r"(?m)^[ \t]*Time stamp:[ \t]*([^\r\n]+?)[ \t]*$"
+)
+TIME_FORMATS=(
+    "%b %d %H:%M:%S %Y GMT",  # OpenSSL 3.x actual ts -reply -text
+    "%b %d %H:%M:%S.%f %Y GMT",
+    "%b %d, %Y %H:%M:%S GMT",  # alternate formatter
+    "%b %d, %Y %H:%M:%S.%f GMT",
 )
 
 
@@ -53,11 +57,12 @@ def _time_from_verified_response(output:bytes)->datetime:
     if len(found)!=1:
         raise ValueError("missing or duplicate time stamp")
     observed=found[0].strip()
-    if "." in observed:
-        stamp=datetime.strptime(observed,"%b %d, %Y %H:%M:%S.%f GMT")
-    else:
-        stamp=datetime.strptime(observed,"%b %d, %Y %H:%M:%S GMT")
-    return stamp.replace(tzinfo=timezone.utc)
+    for fmt in TIME_FORMATS:
+        try:
+            return datetime.strptime(observed,fmt).replace(tzinfo=timezone.utc)
+        except ValueError:
+            continue
+    raise ValueError("unrecognized UTC genTime formatting")
 
 
 def _extract_and_verify(*, executable:str, reply:bytes,
