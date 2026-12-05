@@ -9,10 +9,15 @@ const stage=names.filter(name=>name.startsWith('v7.77 '));
 if(names.length!==167||stage.length!==5||new Set(names).size!==names.length){
  throw new Error('Unapproved proof regression source/test count drift');
 }
-for(const label of stage){
- if(!label.includes('v7.76')&&!/(signature|SPKI|historic anchor|replay)/i.test(label)){
-  throw new Error('Unexpected final witness regression label: '+label);
- }
+const expected=[
+ 'v7.77 Ed25519 witness independently binds exact v7.76 checkpoint under HOLD',
+ 'v7.77 refuses changed original checkpoint and missing or divergent SHA-256 pin',
+ 'v7.77 rejects invalid signature, forged GO and spent attestation replay',
+ 'v7.77 denies checkpoint signer/historical operator overlap and forged SPKI',
+ 'v7.77 rejects altered historic anchor, noncanonical signed envelope and stale time'
+];
+if(JSON.stringify(stage)!==JSON.stringify(expected)){
+ throw new Error('Final witness proof regression labels or order changed unexpectedly');
 }
 process.stdout.write(JSON.stringify({
  module:'atelier/github-checkpoint-attestation-witness-continuity.test.cjs',
