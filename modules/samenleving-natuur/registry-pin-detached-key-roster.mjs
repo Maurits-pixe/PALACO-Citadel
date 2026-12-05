@@ -5,7 +5,21 @@ const DOMAIN=Buffer.from('PALACO-CITADEL-DETACHED-READER-KEY-ROSTER-V1\n');
 const CLAIM=['schema','registryKey','generation','previousRosterSha256','activeSignerId',
  'activeSignerFingerprint','revokedSignerFingerprints'];
 const ENVELOPE=['claim','governorPublicJwk','governorFingerprint','signatureBase64Url'];
-const HEX=/^[0-9a-f]{64}$/;
+// Bounded ASCII checks do not call mutable RegExp.prototype methods.
+function asciiIn(value,min,max,alphabet){
+ if(typeof value!=='string'||value.length<min||value.length>max)return false;
+ for(let i=0;i<value.length;i++)if(!alphabet.includes(value[i]))return false;
+ return true;
+}
+const LOWHEX='0123456789abcdef';
+const IDCHARS='abcdefghijklmnopqrstuvwxyz0123456789-';
+const B64URL='ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789_-';
+function hex(value){return asciiIn(value,64,64,LOWHEX);}
+function indexName(value){
+ if(typeof value!=='string'||value.length===0||value.length>2)return false;
+ if(value.length>1&&value[0]==='0')return false;
+ return asciiIn(value,1,2,'0123456789');
+}
 const P256_ORDER=BigInt('0xffffffff00000000ffffffffffffffffbce6faada7179e84f3b9cac2fc632551');
 const P256_FIELD=BigInt('0xffffffff00000001000000000000000000000000ffffffffffffffffffffffff');
 const P256_B=BigInt('0x5ac635d8aa3a93e7b3ebbd55769886bc651d06b0cc53b0f63bce3c3e27d2604b');
@@ -63,7 +77,7 @@ function fingerprintList(value){
  for(let i=0;i<keys.length;i++){
   const key=keys[i];
   if(key==='length'){hasLength=true;continue;}
-  if(typeof key!=='string'||!/^(0|[1-9][0-9]*)$/.test(key)||
+  if(!indexName(key)||
      Number(key)>=n)return null;
  }
  if(!hasLength)return null;
@@ -71,7 +85,7 @@ function fingerprintList(value){
  for(let i=0;i<n;i++){
   const descriptor=Object.getOwnPropertyDescriptor(value,String(i));
   if(!descriptor||!Object.hasOwn(descriptor,'value')||
-     typeof descriptor.value!=='string'||!HEX.test(descriptor.value))return null;
+     !hex(descriptor.value))return null;
   // Define an own slot: an inherited numeric setter or overridden push
   // must never execute while snapshotting untrusted revocation history.
   Object.defineProperty(out,String(i),{value:descriptor.value,
@@ -79,7 +93,6 @@ function fingerprintList(value){
  }
  return out;
 }
-const hex=x=>typeof x==='string'&&HEX.test(x);
 // Rebuild immutable evidence without consulting a mutable array iterator.
 function frozenFingerprintCopy(values){
  const copy=[];
@@ -102,12 +115,12 @@ function revocationsPreserved(prior,current){
  for(let i=0;i<prior.length;i++)if(!containsFingerprint(current,prior[i]))return false;
  return true;
 }
-const id=x=>typeof x==='string'&&/^[a-z0-9-]{3,80}$/.test(x);
+const id=x=>asciiIn(x,3,80,IDCHARS);
 function publicKey(record){
  const jwk=exact(record,['kty','crv','x','y']);
  if(!jwk||jwk.kty!=='EC'||jwk.crv!=='P-256'||typeof jwk.x!=='string'||
-  typeof jwk.y!=='string'||!/^[A-Za-z0-9_-]{43}$/.test(jwk.x)||
-  !/^[A-Za-z0-9_-]{43}$/.test(jwk.y))return null;
+  typeof jwk.y!=='string'||!asciiIn(jwk.x,43,43,B64URL)||
+  !asciiIn(jwk.y,43,43,B64URL))return null;
  const xBytes=Buffer.from(jwk.x,'base64url');
  const yBytes=Buffer.from(jwk.y,'base64url');
  if(xBytes.length!==32||yBytes.length!==32||
@@ -194,7 +207,7 @@ export function inspectDetachedKeyRoster(input={}){
   // Malformed signature transport must be denied before inspecting the
   // caller-owned governor JWK or importing any public key.
   if(typeof e.signatureBase64Url!=='string'|| 
-     !/^[A-Za-z0-9_-]{11,96}$/.test(e.signatureBase64Url))
+     !asciiIn(e.signatureBase64Url,11,96,B64URL))
    return deny('INVALID_ROSTER_SIGNATURE_ENCODING');
   const raw=Buffer.from(e.signatureBase64Url,'base64url');
   if(raw.toString('base64url')!==e.signatureBase64Url||
