@@ -563,3 +563,28 @@ test('separate historical signer keys preserve immutable DENY-only evidence',()=
  assert.equal(Object.isFrozen(out),true);
  assert.equal(Object.isFrozen(out.revokedSignerFingerprints),true);
 });
+
+test('inspection does not call inherited Array.prototype.push when snapshotting revocations',()=>{
+ const x=fixture();let calls=0,out;
+ const original=Array.prototype.push;
+ try{
+  Array.prototype.push=function(){calls++;throw Error('mutable push forbidden');};
+  out=inspect(x);
+ }finally{Array.prototype.push=original;}
+ assert.equal(calls,0);
+ assert.equal(out.rosterValid,true,JSON.stringify(out));
+ assert.equal(out.authorization,'DENY');
+ assert.deepEqual(out.revokedSignerFingerprints,['1'.repeat(64)]);
+});
+
+test('standalone digest remains stable without inherited array push',()=>{
+ const x=fixture(),expected=hash(x.envelope.claim);
+ let calls=0,actual;
+ const original=Array.prototype.push;
+ try{
+  Array.prototype.push=function(){calls++;throw Error('mutable push forbidden');};
+  actual=hash(x.envelope.claim);
+ }finally{Array.prototype.push=original;}
+ assert.equal(calls,0);
+ assert.equal(actual,expected);
+});
