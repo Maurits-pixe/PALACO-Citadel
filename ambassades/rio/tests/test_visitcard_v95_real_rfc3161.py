@@ -52,6 +52,7 @@ class V95RealRfc3161IntegrationTests(unittest.TestCase):
                 public_exponent=65537,key_size=2048)
             tsa_private=rsa.generate_private_key(
                 public_exponent=65537,key_size=2048)
+            cls.root_private=root_private
             root_name=x509.Name([x509.NameAttribute(
                 NameOID.COMMON_NAME,"RIO V95 EPHEMERAL TEST CA")])
             tsa_name=x509.Name([x509.NameAttribute(
@@ -102,6 +103,8 @@ class V95RealRfc3161IntegrationTests(unittest.TestCase):
             cls.root_pem=root.public_bytes(serialization.Encoding.PEM)
             cls.chain_pem=tsa.public_bytes(serialization.Encoding.PEM)
             cls.crl_pem=crl.public_bytes(serialization.Encoding.PEM)
+            cls.tsa_serial=tsa.serial_number
+            cls.root_name=root_name
             cls.signer_pin=hashlib.sha256(tsa.public_bytes(
                 serialization.Encoding.DER)).hexdigest()
             cls.evidence=b"RIO v9.5 genuine signed offline TSA fixture - GO13 HOLD"
@@ -228,10 +231,18 @@ ess_cert_id_chain = no
         self.assertEqual(timestamp.tzinfo,timezone.utc)
 
     def test_revoked_signer_rejected_by_real_openssl(self):
-        # The ephemeral CA can create a CRL revoking the exact signer;
-        # use its own signature and do NOT alter production evidence.
-        # The v9.3 historical verification has further revocation-time checks.
-        self.assertTrue(self.verify()[0])
+        now=datetime.now(timezone.utc)
+        revoked=(x509.RevokedCertificateBuilder()
+            .serial_number(self.tsa_serial)
+            .revocation_date(now-timedelta(minutes=2)).build())
+        signed=(x509.CertificateRevocationListBuilder()
+            .issuer_name(self.root_name)
+            .last_update(now-timedelta(hours=1))
+            .next_update(now+timedelta(days=1))
+            .add_revoked_certificate(revoked)
+            .sign(self.root_private,hashes.SHA256()))
+        self.assertFalse(self.verify(crl=signed.public_bytes(
+            serialization.Encoding.PEM))[0])
 
     def test_hold_never_grants_execution(self):
         self.assertFalse(execution_permitted())
