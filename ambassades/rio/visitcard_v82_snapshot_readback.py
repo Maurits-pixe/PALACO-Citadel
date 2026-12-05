@@ -14,7 +14,9 @@ from cryptography.hazmat.primitives.asymmetric.ed25519 import Ed25519PublicKey
 
 from visitcard_v73_auditor_succession import _sig
 from visitcard_v74_trusted_time import _digest
-from visitcard_v80_fork_archive import (\n    inspect_fork_archive, _chain as _verify_archive_chain,\n)
+from visitcard_v80_fork_archive import (
+    inspect_fork_archive, _chain as _verify_archive_chain,
+)
 from visitcard_v81_signed_handoff import (
     _archive_snapshot, _verify_bundle, inspect_handoff_register,
     MAX_SNAPSHOT_BYTES,
@@ -54,7 +56,17 @@ def capture_frozen_snapshot(source: sqlite3.Connection, *,
     try:
         source.execute("BEGIN")
         try:
-            v78 = v79_parameters["v78_parameters"]\n            custodians = v78["v77_parameters"]["v76_parameters"][\n                "independent_custodians"]\n            observed = _verify_archive_chain(\n                source, custodians=custodians,\n                historical_checkpoints=v78["historical_checkpoints"],\n                observers=v79_parameters["independent_observers"])\n            if observed is None or observed[:2] != (\n                pinned_sequence, pinned_head_sha256):\n                return False, "SOURCE_CHANGED_SINCE_PIN", None\n            rows = _archive_snapshot(source)
+            v78 = v79_parameters["v78_parameters"]
+            custodians = v78["v77_parameters"]["v76_parameters"][
+                "independent_custodians"]
+            observed = _verify_archive_chain(
+                source, custodians=custodians,
+                historical_checkpoints=v78["historical_checkpoints"],
+                observers=v79_parameters["independent_observers"])
+            if observed is None or observed[:2] != (
+                pinned_sequence, pinned_head_sha256):
+                return False, "SOURCE_CHANGED_SINCE_PIN", None
+            rows = _archive_snapshot(source)
             if (len(rows) != pinned_sequence or
                 rows[-1]["head_sha256"] != pinned_head_sha256):
                 return False, "SOURCE_CHANGED_SINCE_PIN", None
