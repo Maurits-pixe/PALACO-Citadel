@@ -1149,3 +1149,45 @@ test('constructor replacement does not let array subclass masquerade as plain hi
  assert.equal(out.authorization,'DENY');
  assert.equal(digest,null);
 });
+
+test('valid signed roster and digest ignore replaced global BigInt',()=>{
+ const x=fixture(),expected=hash(x.envelope.claim),original=globalThis.BigInt;
+ let calls=0,out,actual;
+ try{
+  globalThis.BigInt=function(){calls++;throw Error('hostile BigInt');};
+  out=inspect(x);
+  actual=hash(x.envelope.claim);
+ }finally{globalThis.BigInt=original;}
+ assert.equal(calls,0);
+ assert.equal(out.rosterValid,true,JSON.stringify(out));
+ assert.equal(out.authorization,'DENY');
+ assert.equal(actual,expected);
+});
+
+test('wrong governor public key remains denied with forged global BigInt',()=>{
+ const x=fixture(),original=globalThis.BigInt;
+ x.envelope.governorPublicJwk=jwk(attacker);
+ let calls=0,out;
+ try{
+  globalThis.BigInt=function(){calls++;return 1n;};
+  out=inspect(x);
+ }finally{globalThis.BigInt=original;}
+ assert.equal(calls,0);
+ assert.equal(out.rosterValid,false);
+ assert.equal(out.reason,'GOVERNOR_KEY_SUBSTITUTION');
+ assert.equal(out.authorization,'DENY');
+});
+
+test('invalid DER signature transport remains denied with replaced BigInt',()=>{
+ const x=fixture(),original=globalThis.BigInt;
+ x.envelope.signatureBase64Url=Buffer.from([0x30,0x06,0x02,0x01,0x00,0x02,0x01,0x01]).toString('base64url');
+ let calls=0,out;
+ try{
+  globalThis.BigInt=function(){calls++;throw Error('hostile BigInt');};
+  out=inspect(x);
+ }finally{globalThis.BigInt=original;}
+ assert.equal(calls,0);
+ assert.equal(out.rosterValid,false);
+ assert.equal(out.reason,'INVALID_ROSTER_SIGNATURE_ENCODING');
+ assert.equal(out.authorization,'DENY');
+});
