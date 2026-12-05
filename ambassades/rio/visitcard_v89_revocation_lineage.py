@@ -129,8 +129,8 @@ def verify_authenticated_revocation_lineage(*,
             or _digest(root)!=independently_pinned_root_sha256):
             return False,"SIGNED_REVOCATION_ROOT_MISMATCH"
         root_time=_time(rp["effective_at"])
-        if (root_time-trusted_now).total_seconds()>30 or
-            (trusted_now-root_time).total_seconds()>300:
+        if ((root_time-trusted_now).total_seconds()>30 or
+            (trusted_now-root_time).total_seconds()>300):
             return False,"SIGNED_ROOT_TIME_OUTSIDE_WINDOW"
         if _digest(witnessed_transitions)!=independently_pinned_time_evidence_sha256:
             return False,"INDEPENDENT_TIME_EVIDENCE_PIN_MISMATCH"
