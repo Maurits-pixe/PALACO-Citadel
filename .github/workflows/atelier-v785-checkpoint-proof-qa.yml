@@ -1,0 +1,30 @@
+name: Atelier v7.85 checkpoint proof QA (DRAFT HOLD)
+on:
+  push:
+    branches:
+      - feature/citadel-atelier-v785-final-checkpoint-qa-20261205
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  checkpoint-proof:
+    name: Original v7.76 signed checkpoint proof (bounded)
+    runs-on: ubuntu-latest
+    timeout-minutes: 22
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+      - name: Materialize exact original-source prefix and SHA-256 manifest
+        run: node atelier/github-proof-mid-regression-slice.cjs 76
+      - name: Execute five original signed-history checkpoint tests
+        shell: bash
+        run: |
+          echo 'v7.76 only; v7.77 and complete proof lineage remain unverified.'
+          timeout --signal=TERM --kill-after=5s 1200s node --test --test-reporter=spec --test-name-pattern='^v7\.76 ' atelier/.generated-proof-regression-v76.test.cjs
+      - name: Preserve GO-13 HOLD/DENY
+        run: |
+          echo 'DRAFT / HOLD / DENY. No merge, key release, custody transfer or deployment.'
