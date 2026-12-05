@@ -1,0 +1,26 @@
+name: Atelier v7.81 fixture initialization trace (DRAFT HOLD)
+on:
+  pull_request:
+    paths:
+      - 'atelier/github-fixture-init-trace.cjs'
+      - '.github/workflows/atelier-fixture-trace.yml'
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  trace:
+    name: Pinpoint slow top-level signed-proof fixture
+    runs-on: ubuntu-latest
+    timeout-minutes: 4
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+      - name: Trace initialization without running test bodies (90s hard limit)
+        shell: bash
+        run: |
+          echo 'Diagnostic only, not a deep-test PASS. GO-13 HOLD/DENY.'
+          timeout --signal=TERM --kill-after=5s 90s node --require ./atelier/github-fixture-init-trace.cjs --test-name-pattern='^PALACO_DIAGNOSTIC_NO_MATCH$' atelier/github-checkpoint-attestation-witness-continuity.test.cjs
