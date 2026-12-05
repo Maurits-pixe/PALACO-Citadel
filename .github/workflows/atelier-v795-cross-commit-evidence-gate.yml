@@ -1,0 +1,30 @@
+name: Atelier v7.95 pinned signed-proof CI evidence gate (HOLD)
+on:
+  push:
+    branches:
+      - feature/citadel-atelier-v795-proof-evidence-gate-20261205
+  workflow_dispatch:
+permissions:
+  contents: read
+  actions: read
+  checks: read
+jobs:
+  verify-source-and-check-lineage:
+    name: 167-case source and pinned CI lineage gate
+    runs-on: ubuntu-latest
+    timeout-minutes: 8
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+      - name: Validate every scoped original test against the exact GitHub check and source
+        env:
+          GITHUB_TOKEN: ${{ github.token }}
+        run: node atelier/github-proof-v795-cross-commit-evidence-gate.cjs
+      - name: Preserve release denial even if 167 independent cases are validated
+        run: |
+          echo 'Independent version-scoped cases are not a unified 167-case full-history PASS.'
+          echo 'GO-13: DRAFT / HOLD / DENY. No merge, public rollout, key release or root activation.'
