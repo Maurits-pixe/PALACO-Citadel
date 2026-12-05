@@ -6,18 +6,20 @@ export const DETACHED_KEY_ROSTER_SCHEMA='palaco-citadel-detached-reader-key-rost
 // factory methods are reassigned by unrelated runtime code.
 const pinnedBufferFrom=Buffer.from;
 const pinnedBufferConcat=Buffer.concat;
+// Use a stable invocation primitive for original crypto and Buffer methods.
+const pinnedApply=Reflect.apply;
 // Preserve canonical binary encodings if Buffer.prototype.toString is
 // replaced after module initialization.
 const pinnedBufferToString=Buffer.prototype.toString;
-const encodeBuffer=(bytes,encoding)=>pinnedBufferToString.call(bytes,encoding);
+const encodeBuffer=(bytes,encoding)=>pinnedApply(pinnedBufferToString,bytes,[encoding]);
 const DOMAIN=pinnedBufferFrom('PALACO-CITADEL-DETACHED-READER-KEY-ROSTER-V1\n');
 // Preserve SHA-256 method identities against later Hash.prototype mutation.
 const pinnedHashUpdate=createHash('sha256').update;
 const pinnedHashDigest=createHash('sha256').digest;
 function sha256Hex(...chunks){
  const h=createHash('sha256');
- for(let i=0;i<chunks.length;i++)pinnedHashUpdate.call(h,chunks[i]);
- return pinnedHashDigest.call(h,'hex');
+ for(let i=0;i<chunks.length;i++)pinnedApply(pinnedHashUpdate,h,[chunks[i]]);
+ return pinnedApply(pinnedHashDigest,h,['hex']);
 }
 const CLAIM=['schema','registryKey','generation','previousRosterSha256','activeSignerId',
  'activeSignerFingerprint','revokedSignerFingerprints'];
