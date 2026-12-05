@@ -398,6 +398,8 @@ jobs:
         run: node --test modules/samenleving-natuur/registry-pin-historical-issuance-membership-ci.test.mjs
       - name: Sparse issuance transition proof QA
         run: node --test modules/samenleving-natuur/registry-pin-sparse-issuance-transition-ci.test.mjs
+      - name: Dual index sparse issuance transition QA
+        run: node --test modules/samenleving-natuur/registry-pin-dual-index-issuance-ci.test.mjs
       - name: Install dependencies
         run: npm ci --ignore-scripts
       - name: Install Chromium
