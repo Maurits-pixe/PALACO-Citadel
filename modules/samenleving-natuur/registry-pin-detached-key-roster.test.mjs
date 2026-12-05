@@ -588,3 +588,36 @@ test('standalone digest remains stable without inherited array push',()=>{
  assert.equal(calls,0);
  assert.equal(actual,expected);
 });
+
+test('inspection does not call poisoned array iterator during evidence copy',()=>{
+ const x=fixture();let calls=0,out;
+ const original=Object.getOwnPropertyDescriptor(Array.prototype,Symbol.iterator);
+ try{
+  Object.defineProperty(Array.prototype,Symbol.iterator,{configurable:true,
+   writable:true,value(){calls++;throw Error('mutable iterator forbidden');}});
+  out=inspect(x);
+ }finally{Object.defineProperty(Array.prototype,Symbol.iterator,original);}
+ assert.equal(calls,0);
+ assert.equal(out.rosterValid,true,JSON.stringify(out));
+ assert.equal(out.authorization,'DENY');
+ assert.deepEqual(out.revokedSignerFingerprints,['1'.repeat(64)]);
+ assert.equal(Object.isFrozen(out.revokedSignerFingerprints),true);
+});
+
+test('standalone roster digest does not require array iterator',()=>{
+ const x=fixture(),expected=hash(x.envelope.claim);
+ const original=Object.getOwnPropertyDescriptor(Array.prototype,Symbol.iterator);
+ let calls=0,actual;
+ try{
+  Object.defineProperty(Array.prototype,Symbol.iterator,{configurable:true,
+   writable:true,value(){calls++;throw Error('mutable iterator forbidden');}});
+  actual=hash(x.envelope.claim);
+ }finally{Object.defineProperty(Array.prototype,Symbol.iterator,original);}
+ assert.equal(calls,0);
+ assert.equal(actual,expected);
+});
+
+test('canonical revocation duplicate remains denied without Set iteration',()=>{
+ const x=fixture();x.envelope.claim.revokedSignerFingerprints=['1'.repeat(64),'1'.repeat(64)];
+ deny(x,'INVALID_KEY_ROSTER');
+});
