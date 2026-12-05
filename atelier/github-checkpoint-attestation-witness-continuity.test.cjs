@@ -2984,13 +2984,13 @@ function v74Proof(patch={}){
  observation_id:'4'.repeat(64),witness_id:v74Trust.witnessId,
  checkpoint_id:'e'.repeat(64),checkpoint_sha256:sha(v73Proof()),
  attestation_history_sha256:sha(v73History),attestation_history_sequence:2,
- attestation_history_head_sha256:v66RowB.entry_sha256,
- attestation_history_floor_sequence:1,attestation_history_floor_sha256:v66RowA.entry_sha256,
+ attestation_history_head_sha256:v72RowB.entry_sha256,
+ attestation_history_floor_sequence:1,attestation_history_floor_sha256:v72RowA.entry_sha256,
  witness_history_sequence:v70Head.sequence,witness_history_head_sha256:v70Head.head,
  publication_history_sequence:v61Head.sequence,
  publication_history_head_sha256:v61Head.head,
- upstream_witness_sequence:v58Head.sequence,
- upstream_witness_head_sha256:v58Head.head,
+ upstream_witness_sequence:v64Head.sequence,
+ upstream_witness_head_sha256:v64Head.head,
  receipt_history_sequence:v55Head.sequence,receipt_history_head_sha256:v55Head.head,
  publication_digest_sha256:v59PublicationDigest,attestation_count:2,
  observed_at:'2026-11-29T09:00:00Z',
@@ -3003,7 +3003,7 @@ function v74Proof(patch={}){
 }
 const v74Args=()=>({...v73Args(),externalCheckpointSha256:sha(v73Proof()),
  witnessBytes:v74Proof(),witnessTrust:v74Trust});
-test('v7.74 independent Ed25519 witness binds exact v7.67 checkpoint under HOLD',()=>{
+test('v7.74 independent Ed25519 witness binds exact v7.73 checkpoint under HOLD',()=>{
  const r=v74Verify(v74Args());
  assert.equal(r.result,'PINNED_ATTESTATION_WITNESS_ATTESTATION_CONTINUITY_CHECKPOINT_WITNESSED_FOR_REVIEW_ONLY');
  assert.equal(r.checkpoint_sha256,sha(v73Proof()));
