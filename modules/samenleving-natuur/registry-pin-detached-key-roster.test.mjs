@@ -1339,3 +1339,52 @@ test('standalone roster hash is independent of hostile SHA-256 update',()=>{
  assert.equal(called,0);
  assert.equal(digest,expected);
 });
+
+test('untrusted Proxy claim is rejected before any traps are invoked',()=>{
+ const x=fixture();let calls=0;
+ x.envelope.claim=new Proxy(x.envelope.claim,{
+  getPrototypeOf(){calls++;throw Error('hostile prototype trap');},
+  ownKeys(){calls++;throw Error('hostile key enumeration');},
+  getOwnPropertyDescriptor(){calls++;throw Error('hostile descriptor trap');},
+  get(){calls++;throw Error('hostile property read');}
+ });
+ const out=inspect(x),digest=hash(x.envelope.claim);
+ assert.equal(calls,0);
+ assert.equal(out.rosterValid,false);
+ assert.equal(out.reason,'INVALID_KEY_ROSTER');
+ assert.equal(out.authorization,'DENY');
+ assert.equal(digest,null);
+});
+
+test('untrusted Proxy revoked history is rejected without running traps',()=>{
+ const x=fixture();let calls=0;
+ x.envelope.claim.revokedSignerFingerprints=new Proxy(
+  x.envelope.claim.revokedSignerFingerprints,{
+   getPrototypeOf(){calls++;throw Error('hostile prototype trap');},
+   ownKeys(){calls++;throw Error('hostile enumeration trap');},
+   getOwnPropertyDescriptor(){calls++;throw Error('hostile descriptor trap');},
+   get(){calls++;throw Error('hostile index read');}
+  });
+ const out=inspect(x),digest=hash(x.envelope.claim);
+ assert.equal(calls,0);
+ assert.equal(out.rosterValid,false);
+ assert.equal(out.reason,'INVALID_KEY_ROSTER');
+ assert.equal(out.authorization,'DENY');
+ assert.equal(digest,null);
+});
+
+test('untrusted top-level Proxy is denied without trap evaluation',()=>{
+ const x=fixture();let calls=0;
+ const input=new Proxy(x,{
+  getPrototypeOf(){calls++;throw Error('hostile prototype trap');},
+  ownKeys(){calls++;throw Error('hostile enumeration trap');},
+  getOwnPropertyDescriptor(){calls++;throw Error('hostile descriptor trap');},
+  get(){calls++;throw Error('hostile top-level read');}
+ });
+ const out=inspect(input);
+ assert.equal(calls,0);
+ assert.equal(out.rosterValid,false);
+ assert.equal(out.reason,'INVALID_KEY_ROSTER');
+ assert.equal(out.authorization,'DENY');
+ assert.equal(out.executionAllowed,false);
+});
