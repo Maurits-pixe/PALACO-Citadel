@@ -400,6 +400,8 @@ jobs:
         run: node --test modules/samenleving-natuur/registry-pin-sparse-issuance-transition-ci.test.mjs
       - name: Dual index sparse issuance transition QA
         run: node --test modules/samenleving-natuur/registry-pin-dual-index-issuance-ci.test.mjs
+      - name: Transactional dual-root issuance CAS QA
+        run: node --test modules/samenleving-natuur/registry-pin-dual-root-cas-ci.test.mjs
       - name: Install dependencies
         run: npm ci --ignore-scripts
       - name: Install Chromium
