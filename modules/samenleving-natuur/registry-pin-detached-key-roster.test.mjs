@@ -1012,3 +1012,38 @@ test('forged ownKeys cannot conceal unexpected roster claim property',()=>{
  assert.equal(out.reason,'INVALID_KEY_ROSTER');
  assert.equal(out.authorization,'DENY');
 });
+
+test('valid roster evidence stays deeply frozen with replaced Object.freeze',()=>{
+ const x=fixture(),saved=Object.getOwnPropertyDescriptor(Object,'freeze');
+ let calls=0,out;
+ try{
+  Object.defineProperty(Object,'freeze',{configurable:true,writable:true,
+   value(value){calls++;return value;}});
+  out=inspect(x);
+ }finally{Object.defineProperty(Object,'freeze',saved);}
+ assert.equal(calls,0);
+ assert.equal(out.rosterValid,true,JSON.stringify(out));
+ assert.equal(out.authorization,'DENY');
+ assert.equal(Object.isFrozen(out),true);
+ assert.equal(Object.isFrozen(out.revokedSignerFingerprints),true);
+ assert.equal(Object.isFrozen(out.unresolvedGates),true);
+ assert.throws(()=>{out.authorization='ALLOW';},TypeError);
+ assert.throws(()=>{out.revokedSignerFingerprints[0]='0'.repeat(64);},TypeError);
+});
+
+test('malformed roster DENY verdict stays frozen when Object.freeze is forged',()=>{
+ const x=fixture(),saved=Object.getOwnPropertyDescriptor(Object,'freeze');
+ x.envelope.claim.generation=0;
+ let calls=0,out;
+ try{
+  Object.defineProperty(Object,'freeze',{configurable:true,writable:true,
+   value(value){calls++;return value;}});
+  out=inspect(x);
+ }finally{Object.defineProperty(Object,'freeze',saved);}
+ assert.equal(calls,0);
+ assert.equal(out.rosterValid,false);
+ assert.equal(out.reason,'INVALID_KEY_ROSTER');
+ assert.equal(out.authorization,'DENY');
+ assert.equal(Object.isFrozen(out),true);
+ assert.throws(()=>{out.executionAllowed=true;},TypeError);
+});
