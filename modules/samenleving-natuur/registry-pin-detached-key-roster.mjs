@@ -88,17 +88,17 @@ function fingerprintList(value){
   const key=keys[i];
   if(key==='length'){hasLength=true;continue;}
   if(!indexName(key)||
-     Number(key)>=n)return null;
+     (+key)>=n)return null;
  }
  if(!hasLength)return null;
  const out=[];
  for(let i=0;i<n;i++){
-  const descriptor=Object.getOwnPropertyDescriptor(value,String(i));
+  const descriptor=Object.getOwnPropertyDescriptor(value,`${i}`);
   if(!descriptor||!Object.hasOwn(descriptor,'value')||
      !hex(descriptor.value))return null;
   // Define an own slot: an inherited numeric setter or overridden push
   // must never execute while snapshotting untrusted revocation history.
-  Object.defineProperty(out,String(i),{value:descriptor.value,
+  Object.defineProperty(out,`${i}`, {value:descriptor.value,
    writable:true,enumerable:true,configurable:true});
  }
  return out;
@@ -107,7 +107,7 @@ function fingerprintList(value){
 function frozenFingerprintCopy(values){
  const copy=[];
  for(let i=0;i<values.length;i++)
-  Object.defineProperty(copy,String(i),{value:values[i],
+  Object.defineProperty(copy,`${i}`, {value:values[i],
    writable:false,enumerable:true,configurable:false});
  return Object.freeze(copy);
 }
@@ -151,7 +151,7 @@ function publicKey(record){
 // No toJSON hook, inherited serializer, iterator or mutable join is consulted.
 function canonicalClaimJson(c){
  let out='{"schema":"'+c.schema+'","registryKey":"'+c.registryKey+
-  '","generation":'+String(c.generation)+
+  '","generation":'+`${c.generation}`+
   ',"previousRosterSha256":"'+c.previousRosterSha256+
   '","activeSignerId":"'+c.activeSignerId+
   '","activeSignerFingerprint":"'+c.activeSignerFingerprint+
