@@ -392,6 +392,8 @@ jobs:
         run: node --test modules/samenleving-natuur/registry-pin-pinned-issuance-journal-ci.test.mjs
       - name: Externally anchored issuance snapshot QA
         run: node --test modules/samenleving-natuur/registry-pin-anchored-issuance-journal-ci.test.mjs
+      - name: Dual witnessed issuance checkpoint succession QA
+        run: node --test modules/samenleving-natuur/registry-pin-witnessed-issuance-succession-ci.test.mjs
       - name: Install dependencies
         run: npm ci --ignore-scripts
       - name: Install Chromium
