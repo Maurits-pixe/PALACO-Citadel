@@ -1,0 +1,29 @@
+name: Atelier v7.81 early proof regression (DRAFT HOLD)
+on:
+  pull_request:
+    paths:
+      - 'atelier/github-proof-early-regression-slice.cjs'
+      - 'atelier/github-checkpoint-attestation-witness-continuity.test.cjs'
+      - '.github/workflows/atelier-early-proof-regression.yml'
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  early-proof:
+    name: Early historical proof regression v7.46 (bounded)
+    runs-on: ubuntu-latest
+    timeout-minutes: 8
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+      - name: Materialize exact original v7.45-v7.56 fixture prefix
+        run: node atelier/github-proof-early-regression-slice.cjs
+      - name: Execute original v7.46 regressions within 5-minute bound
+        shell: bash
+        run: |
+          echo 'Early-slice only; no v7.57+ coverage and no GO authorization.'
+          timeout --signal=TERM --kill-after=5s 300s node --test --test-reporter=spec --test-name-pattern='^v7\.46 ' atelier/.generated-early-proof-regressions.test.cjs
