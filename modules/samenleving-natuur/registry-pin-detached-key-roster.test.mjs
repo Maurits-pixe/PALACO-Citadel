@@ -660,3 +660,50 @@ test('roster canonical digest remains stable under polluted array predicates',()
  }
  assert.equal(actual,expected);
 });
+
+test('signed roster inspection ignores inherited Object.prototype.toJSON',()=>{
+ const x=fixture(),expected=hash(x.envelope.claim);
+ const previous=Object.getOwnPropertyDescriptor(Object.prototype,'toJSON');
+ let calls=0,out,actual;
+ try{
+  Object.defineProperty(Object.prototype,'toJSON',{configurable:true,
+   value(){calls++;throw Error('hostile object serializer');}});
+  out=inspect(x);
+  actual=hash(x.envelope.claim);
+ }finally{
+  if(previous)Object.defineProperty(Object.prototype,'toJSON',previous);
+  else delete Object.prototype.toJSON;
+ }
+ assert.equal(calls,0);
+ assert.equal(out.rosterValid,true,JSON.stringify(out));
+ assert.equal(out.authorization,'DENY');
+ assert.equal(actual,expected);
+});
+
+test('signed roster inspection ignores inherited Array.prototype.toJSON',()=>{
+ const x=fixture(),expected=hash(x.envelope.claim);
+ const previous=Object.getOwnPropertyDescriptor(Array.prototype,'toJSON');
+ let calls=0,out,actual;
+ try{
+  Object.defineProperty(Array.prototype,'toJSON',{configurable:true,
+   value(){calls++;throw Error('hostile revocation serializer');}});
+  out=inspect(x);
+  actual=hash(x.envelope.claim);
+ }finally{
+  if(previous)Object.defineProperty(Array.prototype,'toJSON',previous);
+  else delete Array.prototype.toJSON;
+ }
+ assert.equal(calls,0);
+ assert.equal(out.rosterValid,true,JSON.stringify(out));
+ assert.equal(out.authorization,'DENY');
+ assert.equal(actual,expected);
+});
+
+test('canonical roster digest retains the original JSON wire representation',()=>{
+ const x=fixture(),claim=x.envelope.claim;
+ const wire=JSON.stringify(claim);
+ const expected=createHash('sha256')
+  .update(Buffer.from('PALACO-CITADEL-DETACHED-READER-KEY-ROSTER-V1\n'))
+  .update(wire).digest('hex');
+ assert.equal(hash(claim),expected);
+});
