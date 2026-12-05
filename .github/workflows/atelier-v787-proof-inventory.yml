@@ -1,0 +1,26 @@
+name: Atelier v7.87 static proof inventory (DRAFT HOLD)
+on:
+  push:
+    branches:
+      - feature/citadel-atelier-v787-coverage-audit-20261205
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  source-inventory:
+    name: 167-test source and proof scope accounting
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+      - name: Audit original test declaration count and signed-proof coverage scope
+        run: node atelier/github-proof-test-coverage-audit.cjs
+      - name: Preserve hard governance boundary
+        run: |
+          echo 'Static inventory is not runtime PASS evidence.'
+          echo 'GO-13: DRAFT / HOLD / DENY. No merge or release.'
