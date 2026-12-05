@@ -1099,3 +1099,53 @@ test('forged Array.isArray cannot reclassify a top-level array as a claim',()=>{
  assert.equal(out.authorization,'DENY');
  assert.equal(digest,null);
 });
+
+test('valid signed roster survives global Object and Array constructor replacement',()=>{
+ const x=fixture(),expected=hash(x.envelope.claim);
+ const originalObject=globalThis.Object,originalArray=globalThis.Array;
+ let out,digest;
+ try{
+  globalThis.Object=function FakeObject(){};
+  globalThis.Array=function FakeArray(){};
+  out=inspect(x);
+  digest=hash(x.envelope.claim);
+ }finally{
+  globalThis.Object=originalObject;
+  globalThis.Array=originalArray;
+ }
+ assert.equal(out.rosterValid,true,JSON.stringify(out));
+ assert.equal(out.authorization,'DENY');
+ assert.equal(digest,expected);
+ assert.equal(Object.isFrozen(out),true);
+});
+
+test('constructor replacement cannot disguise unrelated prototype in claim',()=>{
+ const x=fixture(),originalObject=globalThis.Object;
+ x.envelope.claim=Object.assign(Object.create(null),x.envelope.claim);
+ let out,digest;
+ try{
+  globalThis.Object=function FakeObject(){};
+  out=inspect(x);
+  digest=hash(x.envelope.claim);
+ }finally{globalThis.Object=originalObject;}
+ assert.equal(out.rosterValid,false);
+ assert.equal(out.reason,'INVALID_KEY_ROSTER');
+ assert.equal(out.authorization,'DENY');
+ assert.equal(digest,null);
+});
+
+test('constructor replacement does not let array subclass masquerade as plain history',()=>{
+ const x=fixture(),originalArray=globalThis.Array;
+ class RevocationSubclass extends Array {}
+ x.envelope.claim.revokedSignerFingerprints=new RevocationSubclass('1'.repeat(64));
+ let out,digest;
+ try{
+  globalThis.Array=function FakeArray(){};
+  out=inspect(x);
+  digest=hash(x.envelope.claim);
+ }finally{globalThis.Array=originalArray;}
+ assert.equal(out.rosterValid,false);
+ assert.equal(out.reason,'INVALID_KEY_ROSTER');
+ assert.equal(out.authorization,'DENY');
+ assert.equal(digest,null);
+});
