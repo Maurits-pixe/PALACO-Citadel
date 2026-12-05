@@ -194,5 +194,28 @@ class V89RevocationLineageTests(unittest.TestCase):
     def test_truncated_transition_history_denied(self):
         self.assertFalse(self.check(times=[],time_pin=_digest([]))[0])
 
+    def second_root(self,first):
+        p={"version":1,"scope":ROOT_SCOPE,
+           "authority_id":self.authority_id,"sequence":2,
+           "previous_sha256":_digest(first),
+           "revocations_sha256":_digest(self.f.revocations),
+           "effective_at":self.f.now.isoformat(),"go13":"HOLD"}
+        return {"payload":p,"signature":encoded(
+            self.authority_private.sign(
+                ROOT_DOMAIN+self.authority_id.encode()+b"\\x00"+_canonical(p)))}
+
+    def test_two_linked_revocation_roots_accepted(self):
+        older=self.sign_root(observed=self.f.now-timedelta(seconds=20))
+        latest=self.second_root(older)
+        self.assertTrue(self.check(roots=[older,latest],
+            root_pin=_digest(latest))[0])
+
+    def test_older_root_predecessor_substitution_denied(self):
+        older=self.sign_root(observed=self.f.now-timedelta(seconds=20))
+        latest=self.second_root(older)
+        latest["payload"]["previous_sha256"]="f"*64
+        self.assertFalse(self.check(roots=[older,latest],
+            root_pin=_digest(latest))[0])
+
     def test_go13_immutable(self):
         self.assertFalse(execution_permitted())
