@@ -1047,3 +1047,55 @@ test('malformed roster DENY verdict stays frozen when Object.freeze is forged',(
  assert.equal(Object.isFrozen(out),true);
  assert.throws(()=>{out.executionAllowed=true;},TypeError);
 });
+
+test('valid signed roster and standalone digest ignore replaced Array.isArray',()=>{
+ const x=fixture(),expected=hash(x.envelope.claim);
+ const saved=Object.getOwnPropertyDescriptor(Array,'isArray');
+ let calls=0,out,actual;
+ try{
+  Object.defineProperty(Array,'isArray',{configurable:true,writable:true,
+   value(){calls++;throw Error('hostile array brand predicate');}});
+  out=inspect(x);
+  actual=hash(x.envelope.claim);
+ }finally{Object.defineProperty(Array,'isArray',saved);}
+ assert.equal(calls,0);
+ assert.equal(out.rosterValid,true,JSON.stringify(out));
+ assert.equal(out.authorization,'DENY');
+ assert.equal(actual,expected);
+});
+
+test('forged Array.isArray cannot reclassify plain revoked history as an array',()=>{
+ const x=fixture(),saved=Object.getOwnPropertyDescriptor(Array,'isArray');
+ x.envelope.claim.revokedSignerFingerprints={'0':'1'.repeat(64),length:1};
+ let out,digest;
+ try{
+  Object.defineProperty(Array,'isArray',{configurable:true,writable:true,
+   value(){return true;}});
+  out=inspect(x);
+  digest=hash(x.envelope.claim);
+ }finally{Object.defineProperty(Array,'isArray',saved);}
+ assert.equal(out.rosterValid,false);
+ assert.equal(out.reason,'INVALID_KEY_ROSTER');
+ assert.equal(out.authorization,'DENY');
+ assert.equal(digest,null);
+});
+
+test('forged Array.isArray cannot reclassify a top-level array as a claim',()=>{
+ const x=fixture(),saved=Object.getOwnPropertyDescriptor(Array,'isArray');
+ const fields=['schema','registryKey','generation','previousRosterSha256',
+  'activeSignerId','activeSignerFingerprint','revokedSignerFingerprints'];
+ const claim=[];
+ for(const field of fields)claim[field]=x.envelope.claim[field];
+ x.envelope.claim=claim;
+ let out,digest;
+ try{
+  Object.defineProperty(Array,'isArray',{configurable:true,writable:true,
+   value(){return false;}});
+  out=inspect(x);
+  digest=hash(claim);
+ }finally{Object.defineProperty(Array,'isArray',saved);}
+ assert.equal(out.rosterValid,false);
+ assert.equal(out.reason,'INVALID_KEY_ROSTER');
+ assert.equal(out.authorization,'DENY');
+ assert.equal(digest,null);
+});
