@@ -8,6 +8,15 @@ const pinnedBufferFrom=Buffer.from;
 const pinnedBufferConcat=Buffer.concat;
 // Use a stable invocation primitive for original crypto and Buffer methods.
 const pinnedApply=Reflect.apply;
+// Resolve the genuine PublicKeyObject.export method once using the P-256
+// standard generator point. A later prototype override must not forge the
+// SPKI hash that pins the independent governor key.
+const pinnedPublicKeyExport=Object.getPrototypeOf(createPublicKey({
+ format:'jwk',
+ key:{kty:'EC',crv:'P-256',
+  x:'axfR8uEsQkf4vOblY6RA8ncDfYEt6zOg9KE5RdiYwpY',
+  y:'T-NC4v4af5uO5-tKfA-eFivOM1drMV7Oy7ZAaDe_UfU'}
+})).export;
 // Preserve canonical binary encodings if Buffer.prototype.toString is
 // replaced after module initialization.
 const pinnedBufferToString=Buffer.prototype.toString;
@@ -268,7 +277,7 @@ export function inspectDetachedKeyRoster(input={}){
      !canonicalGovernorSignature(raw))
    return deny('INVALID_ROSTER_SIGNATURE_ENCODING');
   const key=publicKey(e.governorPublicJwk);
-  if(!key||sha256Hex(key.export({format:'der',type:'spki'}))!==
+  if(!key||sha256Hex(pinnedApply(pinnedPublicKeyExport,key,[{format:'der',type:'spki'}]))!==
     x.expectedGovernorFingerprint)return deny('GOVERNOR_KEY_SUBSTITUTION');
   if(!signature(e,key,c,raw))return deny('INVALID_ROSTER_SIGNATURE');
   // Bind positive evidence to the exact already-validated signed snapshot.
