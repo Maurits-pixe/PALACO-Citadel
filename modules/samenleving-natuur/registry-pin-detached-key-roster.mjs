@@ -61,7 +61,10 @@ function fingerprintList(value){
   const descriptor=Object.getOwnPropertyDescriptor(value,String(i));
   if(!descriptor||!Object.hasOwn(descriptor,'value')||
      typeof descriptor.value!=='string'||!HEX.test(descriptor.value))return null;
-  out.push(descriptor.value);
+  // Define an own slot: an inherited numeric setter or overridden push
+  // must never execute while snapshotting untrusted revocation history.
+  Object.defineProperty(out,String(i),{value:descriptor.value,
+   writable:true,enumerable:true,configurable:true});
  }
  return out;
 }
