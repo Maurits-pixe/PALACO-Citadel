@@ -123,8 +123,25 @@ function publicKey(record){
  if(key.asymmetricKeyType!=='ec'||key.asymmetricKeyDetails?.namedCurve!=='prime256v1')return null;
  return key;
 }
+// Canonical, schema-specific JSON: only call after strict validation. All
+// interpolated strings are constrained to ASCII schema/ID/hex alphabets.
+// No toJSON hook, inherited serializer, iterator or mutable join is consulted.
+function canonicalClaimJson(c){
+ let out='{"schema":"'+c.schema+'","registryKey":"'+c.registryKey+
+  '","generation":'+String(c.generation)+
+  ',"previousRosterSha256":"'+c.previousRosterSha256+
+  '","activeSignerId":"'+c.activeSignerId+
+  '","activeSignerFingerprint":"'+c.activeSignerFingerprint+
+  '","revokedSignerFingerprints":[';
+ const revoked=c.revokedSignerFingerprints;
+ for(let i=0;i<revoked.length;i++){
+  if(i!==0)out+=',';
+  out+='"'+revoked[i]+'"';
+ }
+ return out+']}';
+}
 function signature(e,key,data,raw){
- return verify('sha256',Buffer.concat([DOMAIN,Buffer.from(JSON.stringify(data))]),key,raw);
+ return verify('sha256',Buffer.concat([DOMAIN,Buffer.from(canonicalClaimJson(data))]),key,raw);
 }
 function validateClaim(c){
  const revoked=c.revokedSignerFingerprints;
@@ -143,7 +160,7 @@ export function computeDetachedRosterSha256(claim){
   if(!revoked)return null;
   const c={...source,revokedSignerFingerprints:revoked};
   if(!validateClaim(c))return null;
-  return createHash('sha256').update(DOMAIN).update(JSON.stringify(c)).digest('hex');
+  return createHash('sha256').update(DOMAIN).update(canonicalClaimJson(c)).digest('hex');
  }catch{return null;}
 }
 /** Read-only, pinned governor validation; never authorizes signer operations. */
