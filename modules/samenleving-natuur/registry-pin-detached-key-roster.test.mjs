@@ -1239,3 +1239,50 @@ test('noncanonical signature remains denied with replaced Buffer factories',()=>
  assert.equal(out.reason,'INVALID_ROSTER_SIGNATURE_ENCODING');
  assert.equal(out.authorization,'DENY');
 });
+
+test('valid roster survives hostile Buffer.prototype.toString after module load',()=>{
+ const x=fixture(),expected=hash(x.envelope.claim);
+ const saved=Object.getOwnPropertyDescriptor(Buffer.prototype,'toString');
+ let calls=0,out,actual;
+ try{
+  Object.defineProperty(Buffer.prototype,'toString',{configurable:true,writable:true,
+   value(){calls++;throw Error('hostile binary encoding');}});
+  out=inspect(x);
+  actual=hash(x.envelope.claim);
+ }finally{Object.defineProperty(Buffer.prototype,'toString',saved);}
+ assert.equal(calls,0);
+ assert.equal(out.rosterValid,true,JSON.stringify(out));
+ assert.equal(out.authorization,'DENY');
+ assert.equal(actual,expected);
+});
+
+test('hostile Buffer.prototype.toString cannot conceal governor key replacement',()=>{
+ const x=fixture();x.envelope.governorPublicJwk=jwk(attacker);
+ const saved=Object.getOwnPropertyDescriptor(Buffer.prototype,'toString');
+ let calls=0,out;
+ try{
+  Object.defineProperty(Buffer.prototype,'toString',{configurable:true,writable:true,
+   value(){calls++;return '0'.repeat(64);}});
+  out=inspect(x);
+ }finally{Object.defineProperty(Buffer.prototype,'toString',saved);}
+ assert.equal(calls,0);
+ assert.equal(out.rosterValid,false);
+ assert.equal(out.reason,'GOVERNOR_KEY_SUBSTITUTION');
+ assert.equal(out.authorization,'DENY');
+});
+
+test('hostile Buffer.prototype.toString cannot canonicalize invalid DER',()=>{
+ const x=fixture();
+ x.envelope.signatureBase64Url=Buffer.from([0x30,0x06,0x02,0x01,0x00,0x02,0x01,0x01]).toString('base64url');
+ const saved=Object.getOwnPropertyDescriptor(Buffer.prototype,'toString');
+ let calls=0,out;
+ try{
+  Object.defineProperty(Buffer.prototype,'toString',{configurable:true,writable:true,
+   value(){calls++;throw Error('hostile binary encoding');}});
+  out=inspect(x);
+ }finally{Object.defineProperty(Buffer.prototype,'toString',saved);}
+ assert.equal(calls,0);
+ assert.equal(out.rosterValid,false);
+ assert.equal(out.reason,'INVALID_ROSTER_SIGNATURE_ENCODING');
+ assert.equal(out.authorization,'DENY');
+});
