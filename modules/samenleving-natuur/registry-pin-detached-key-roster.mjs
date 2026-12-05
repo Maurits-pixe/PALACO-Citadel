@@ -1,4 +1,5 @@
 import {createHash,createPublicKey,verify} from 'node:crypto';
+import {types as nodeTypes} from 'node:util';
 
 export const DETACHED_KEY_ROSTER_SCHEMA='palaco-citadel-detached-reader-key-roster-v1';
 // Preserve cryptographic input assembly when globally exposed Buffer
@@ -25,6 +26,8 @@ const ENVELOPE=['claim','governorPublicJwk','governorFingerprint','signatureBase
 // used to reject accessors and snapshot caller-owned object descriptors.
 const pinnedHasOwn=Object.hasOwn;
 const pinnedGetOwnPropertyDescriptor=Object.getOwnPropertyDescriptor;
+// Native brand detection requires no Proxy traps and rejects TOCTOU proxies.
+const pinnedIsProxy=nodeTypes.isProxy;
 const pinnedGetPrototypeOf=Object.getPrototypeOf;
 const pinnedOwnKeys=Reflect.ownKeys;
 const pinnedDefineProperty=Object.defineProperty;
@@ -93,7 +96,8 @@ function canonicalGovernorSignature(bytes){
 const deny=reason=>pinnedFreeze({schema:DETACHED_KEY_ROSTER_SCHEMA,rosterValid:false,reason,
  trust:'NOT_ESTABLISHED',authorization:'DENY',executionAllowed:false,stateChanged:false,releaseAllowed:false});
 function exact(o,fields){
- if(!o||typeof o!=='object'||pinnedIsArray(o)||pinnedGetPrototypeOf(o)!==pinnedObjectPrototype)return null;
+ if(!o||typeof o!=='object'||pinnedIsProxy(o)||pinnedIsArray(o)||
+    pinnedGetPrototypeOf(o)!==pinnedObjectPrototype)return null;
  const keys=pinnedOwnKeys(o);
  if(keys.length!==fields.length)return null;
  for(let i=0;i<keys.length;i++){
@@ -109,7 +113,8 @@ function exact(o,fields){
 // Snapshot a bounded revocation set without getters, holes, inherited indices,
  // custom array properties or stateful index reads between checks and signature.
 function fingerprintList(value){
- if(!pinnedIsArray(value)||pinnedGetPrototypeOf(value)!==pinnedArrayPrototype)return null;
+ if(!value||typeof value!=='object'||pinnedIsProxy(value)||
+    !pinnedIsArray(value)||pinnedGetPrototypeOf(value)!==pinnedArrayPrototype)return null;
  // A Proxy may lie about .length through its get trap. Read the actual own
  // array length descriptor once, then use that fixed bound for enumeration.
  const lengthDescriptor=pinnedGetOwnPropertyDescriptor(value,'length');
