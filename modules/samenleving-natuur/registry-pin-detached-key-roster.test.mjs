@@ -743,3 +743,48 @@ test('invalid revocation fingerprint is denied with unchanged canonical hash rul
  assert.equal(hash(x.envelope.claim),null);
  deny(x,'INVALID_KEY_ROSTER');
 });
+
+test('valid signed roster and standalone digest ignore poisoned String.includes',()=>{
+ const x=fixture(),expected=hash(x.envelope.claim);
+ const saved=Object.getOwnPropertyDescriptor(String.prototype,'includes');
+ let out,actual;
+ try{
+  Object.defineProperty(String.prototype,'includes',{configurable:true,writable:true,
+   value(){throw Error('hostile string includes');}});
+  out=inspect(x);
+  actual=hash(x.envelope.claim);
+ }finally{Object.defineProperty(String.prototype,'includes',saved);}
+ assert.equal(out.rosterValid,true,JSON.stringify(out));
+ assert.equal(out.authorization,'DENY');
+ assert.equal(actual,expected);
+});
+
+test('bad Base64URL signature is rejected with poisoned String.includes',()=>{
+ const x=fixture();x.envelope.signatureBase64Url='!'+x.envelope.signatureBase64Url.slice(1);
+ const saved=Object.getOwnPropertyDescriptor(String.prototype,'includes');
+ let out;
+ try{
+  Object.defineProperty(String.prototype,'includes',{configurable:true,writable:true,
+   value(){throw Error('hostile string includes');}});
+  out=inspect(x);
+ }finally{Object.defineProperty(String.prototype,'includes',saved);}
+ assert.equal(out.rosterValid,false);
+ assert.equal(out.reason,'INVALID_ROSTER_SIGNATURE_ENCODING');
+ assert.equal(out.authorization,'DENY');
+});
+
+test('invalid revocation fingerprint is rejected without String.includes',()=>{
+ const x=fixture();x.envelope.claim.revokedSignerFingerprints[0]='G'.repeat(64);
+ const saved=Object.getOwnPropertyDescriptor(String.prototype,'includes');
+ let result,digest;
+ try{
+  Object.defineProperty(String.prototype,'includes',{configurable:true,writable:true,
+   value(){throw Error('hostile string includes');}});
+  result=inspect(x);
+  digest=hash(x.envelope.claim);
+ }finally{Object.defineProperty(String.prototype,'includes',saved);}
+ assert.equal(result.rosterValid,false);
+ assert.equal(result.reason,'INVALID_KEY_ROSTER');
+ assert.equal(result.authorization,'DENY');
+ assert.equal(digest,null);
+});
