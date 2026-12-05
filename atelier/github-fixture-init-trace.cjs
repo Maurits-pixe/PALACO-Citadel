@@ -3,7 +3,8 @@
 const fs=require('node:fs');
 const Module=require('node:module');
 const path=require('node:path');
-const previous=Module._extensions['.cjs'];
+const previous=Module._extensions['.cjs']||Module._extensions['.js'];
+if(typeof previous!=='function')throw Error('Missing standard CommonJS loader');
 const target='github-checkpoint-attestation-witness-continuity.test.cjs';
 Module._extensions['.cjs']=function(module,filename){
  if(path.basename(filename)!==target)return previous(module,filename);
