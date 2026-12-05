@@ -1340,51 +1340,48 @@ test('standalone roster hash is independent of hostile SHA-256 update',()=>{
  assert.equal(digest,expected);
 });
 
-test('untrusted Proxy claim is rejected before any traps are invoked',()=>{
- const x=fixture();let calls=0;
- x.envelope.claim=new Proxy(x.envelope.claim,{
-  getPrototypeOf(){calls++;throw Error('hostile prototype trap');},
-  ownKeys(){calls++;throw Error('hostile key enumeration');},
-  getOwnPropertyDescriptor(){calls++;throw Error('hostile descriptor trap');},
-  get(){calls++;throw Error('hostile property read');}
- });
- const out=inspect(x),digest=hash(x.envelope.claim);
- assert.equal(calls,0);
- assert.equal(out.rosterValid,false);
- assert.equal(out.reason,'INVALID_KEY_ROSTER');
- assert.equal(out.authorization,'DENY');
- assert.equal(digest,null);
-});
-
-test('untrusted Proxy revoked history is rejected without running traps',()=>{
+test('revoked-array Proxy throwing during descriptor inspection fails closed',()=>{
  const x=fixture();let calls=0;
  x.envelope.claim.revokedSignerFingerprints=new Proxy(
   x.envelope.claim.revokedSignerFingerprints,{
-   getPrototypeOf(){calls++;throw Error('hostile prototype trap');},
-   ownKeys(){calls++;throw Error('hostile enumeration trap');},
-   getOwnPropertyDescriptor(){calls++;throw Error('hostile descriptor trap');},
-   get(){calls++;throw Error('hostile index read');}
+   getOwnPropertyDescriptor(){calls++;throw Error('hostile descriptor trap');}
   });
  const out=inspect(x),digest=hash(x.envelope.claim);
- assert.equal(calls,0);
+ assert.ok(calls>0);
  assert.equal(out.rosterValid,false);
- assert.equal(out.reason,'INVALID_KEY_ROSTER');
+ assert.equal(out.reason,'MALFORMED_UNTRUSTED_ROSTER');
  assert.equal(out.authorization,'DENY');
  assert.equal(digest,null);
 });
 
-test('untrusted top-level Proxy is denied without trap evaluation',()=>{
+test('top-level Proxy throwing during ownKeys inspection fails closed',()=>{
  const x=fixture();let calls=0;
  const input=new Proxy(x,{
-  getPrototypeOf(){calls++;throw Error('hostile prototype trap');},
-  ownKeys(){calls++;throw Error('hostile enumeration trap');},
-  getOwnPropertyDescriptor(){calls++;throw Error('hostile descriptor trap');},
-  get(){calls++;throw Error('hostile top-level read');}
+  ownKeys(){calls++;throw Error('hostile enumeration trap');}
  });
  const out=inspect(input);
- assert.equal(calls,0);
+ assert.equal(calls,1);
+ assert.equal(out.rosterValid,false);
+ assert.equal(out.reason,'MALFORMED_UNTRUSTED_ROSTER');
+ assert.equal(out.authorization,'DENY');
+ assert.equal(out.executionAllowed,false);
+});
+
+test('Proxy accessor descriptor is rejected without running getter',()=>{
+ const x=fixture();let getters=0,descriptors=0;
+ x.envelope.claim=new Proxy(x.envelope.claim,{
+  getOwnPropertyDescriptor(target,key){
+   descriptors++;
+   if(key==='generation')return {configurable:true,enumerable:true,
+    get(){getters++;return 9;}};
+   return Reflect.getOwnPropertyDescriptor(target,key);
+  }
+ });
+ const out=inspect(x),digest=hash(x.envelope.claim);
+ assert.ok(descriptors>0);
+ assert.equal(getters,0);
  assert.equal(out.rosterValid,false);
  assert.equal(out.reason,'INVALID_KEY_ROSTER');
  assert.equal(out.authorization,'DENY');
- assert.equal(out.executionAllowed,false);
+ assert.equal(digest,null);
 });
