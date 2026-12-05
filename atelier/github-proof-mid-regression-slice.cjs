@@ -6,10 +6,12 @@ const path=require('node:path');
 const crypto=require('node:crypto');
 const stages=Object.freeze({
  '57':Object.freeze({boundary:'const {entryFor:v63Entry,entryHash:v63Hash,verifyContinuity:v63Verify}=',label:'v7.57',minimum:65}),
- '63':Object.freeze({boundary:'const {entryFor:v66Entry,entryHash:v66Hash,verifyContinuity:v66Verify}=',label:'v7.63',minimum:90})
+ '63':Object.freeze({boundary:'const {entryFor:v66Entry,entryHash:v66Hash,verifyContinuity:v66Verify}=',label:'v7.63',minimum:90}),
+ '66':Object.freeze({boundary:'const {entryFor:v69Entry,entryHash:v69Hash,verifyContinuity:v69Verify}=',label:'v7.66',minimum:105}),
+ '69':Object.freeze({boundary:'const {entryFor:v72Entry,entryHash:v72Hash,verifyContinuity:v72Verify}=',label:'v7.69',minimum:120})
 });
 const chosen=process.argv[2];
-if(!Object.hasOwn(stages,chosen))throw Error('Explicit allowlisted stage 57 or 63 required');
+if(!Object.hasOwn(stages,chosen))throw Error('Explicit allowlisted stage 57, 63, 66 or 69 required');
 const stage=stages[chosen];
 const root=__dirname;
 const source=fs.readFileSync(path.join(root,'github-checkpoint-attestation-witness-continuity.test.cjs'),'utf8');
