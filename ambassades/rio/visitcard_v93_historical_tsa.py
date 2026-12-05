@@ -145,6 +145,16 @@ def verify_historical_tsa_certificates(*,
                    for n in names)
             or any(not isinstance(k,bytes) or len(k)!=32 for k in keys)):
             return False,"INDEPENDENT_ARCHIVIST_ROOTS_INVALID"
+        # The custodian attestations must not be writable with a TSA key.
+        tsa_raw_keys=set()
+        for cert in (signer,issuer,root):
+            public=cert.public_key()
+            if isinstance(public,Ed25519PublicKey):
+                tsa_raw_keys.add(public.public_bytes(
+                    serialization.Encoding.Raw,
+                    serialization.PublicFormat.Raw))
+        if any(key in tsa_raw_keys for key in keys):
+            return False,"CUSTODIAN_TSA_KEY_REUSE_BLOCKED"
         digest=_digest(custody_attestations)
         if digest!=independently_pinned_custody_sha256:
             return False,"INDEPENDENT_CUSTODY_PIN_MISMATCH"
