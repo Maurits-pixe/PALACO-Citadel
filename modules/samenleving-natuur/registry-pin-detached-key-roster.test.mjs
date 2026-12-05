@@ -1483,3 +1483,38 @@ test('invalid signature remains denied under changed Reflect.apply',()=>{
  assert.equal(out.reason,'INVALID_ROSTER_SIGNATURE_ENCODING');
  assert.equal(out.authorization,'DENY');
 });
+
+test('valid signed roster survives forged PublicKeyObject export method',()=>{
+ const x=fixture(),expected=hash(x.envelope.claim);
+ const prototype=Object.getPrototypeOf(governor.publicKey);
+ const original=Object.getOwnPropertyDescriptor(prototype,'export');
+ let calls=0,out;
+ try{
+  Object.defineProperty(prototype,'export',{configurable:true,writable:true,
+   value(){calls++;throw Error('hostile key export');}});
+  out=inspect(x);
+ }finally{Object.defineProperty(prototype,'export',original);}
+ assert.equal(calls,0);
+ assert.equal(out.rosterValid,true,JSON.stringify(out));
+ assert.equal(out.rosterSha256,expected);
+ assert.equal(out.authorization,'DENY');
+});
+
+test('forged PublicKeyObject export cannot spoof pinned governor fingerprint',()=>{
+ const x=fixture();
+ const legitDer=governor.publicKey.export({format:'der',type:'spki'});
+ x.envelope.governorPublicJwk=jwk(attacker);
+ const prototype=Object.getPrototypeOf(governor.publicKey);
+ const original=Object.getOwnPropertyDescriptor(prototype,'export');
+ let calls=0,out;
+ try{
+  Object.defineProperty(prototype,'export',{configurable:true,writable:true,
+   value(){calls++;return legitDer;}});
+  out=inspect(x);
+ }finally{Object.defineProperty(prototype,'export',original);}
+ assert.equal(calls,0);
+ assert.equal(out.rosterValid,false);
+ assert.equal(out.reason,'GOVERNOR_KEY_SUBSTITUTION');
+ assert.equal(out.authorization,'DENY');
+ assert.equal(out.executionAllowed,false);
+});
