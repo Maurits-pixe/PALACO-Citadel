@@ -3161,11 +3161,11 @@ function v76Proof(patch={}){
 const v76Args=()=>({witnessHistoryBytes:v76History,
  contexts:[v75ContextA,v75ContextB],floor:v75Floor,
  latestAttestationPin:v73Head,latestWitnessPin:v70Head,
- latestPublicationPin:v61Head,latestUpstreamWitnessPin:v58Head,
+ latestPublicationPin:v61Head,latestUpstreamWitnessPin:v64Head,
  latestReceiptPin:v55Head,latestPublicationDigest:v59PublicationDigest,now,
  checkpointBytes:v76Proof(),checkpointTrust:v76Trust,
  externalWitnessHistoryPin:v76Head});
-test('v7.70 signs and independently verifies complete v7.69 witness history under HOLD',()=>{
+test('v7.76 signs and independently verifies complete v7.69 witness history under HOLD',()=>{
  const r=v76Verify(v76Args());
  assert.equal(r.result,'PINNED_ATTESTATION_WITNESS_ATTESTATION_HISTORY_CHECKPOINT_VERIFIED_FOR_REVIEW_ONLY');
  assert.equal(r.witness_history_sha256,sha(v76History));
@@ -3173,7 +3173,7 @@ test('v7.70 signs and independently verifies complete v7.69 witness history unde
  assert.equal(r.observation_count,2);assert.equal(r.root_activated,false);
  assert.equal(r.release_approved,false);assert.equal(r.remote_custody_proven,false);
 });
-test('v7.70 refuses altered historical proof and independently pinned rollback',()=>{
+test('v7.76 refuses altered historical proof and independently pinned rollback',()=>{
  const a=v76Args();
  assert.throws(()=>v76Verify({...a,witnessHistoryBytes:canonical({
  ...JSON.parse(v76History),release_approved:true})}),/unauthorized/);
@@ -3182,7 +3182,7 @@ test('v7.70 refuses altered historical proof and independently pinned rollback',
  assert.throws(()=>v76Verify({...a,floor:{sequence:1,head:'f'.repeat(64)}}),
  /divergent/);
 });
-test('v7.70 refuses forged signature, spent checkpoint and forged GO',()=>{
+test('v7.76 refuses forged signature, spent checkpoint and forged GO',()=>{
  const a=v76Args(),changed=JSON.parse(a.checkpointBytes);
  changed.payload.checkpoint_id='f'.repeat(64);
  assert.throws(()=>v76Verify({...a,checkpointBytes:canonical(changed)}),/signature/);
@@ -3190,7 +3190,7 @@ test('v7.70 refuses forged signature, spent checkpoint and forged GO',()=>{
  assert.throws(()=>v76Verify({...a,checkpointBytes:v76Proof({
  release_approved:true})}),/HOLD boundary/);
 });
-test('v7.70 blocks historic signer/domain overlap and changed SPKI pin',()=>{
+test('v7.76 blocks historic signer/domain overlap and changed SPKI pin',()=>{
  const a=v76Args();
  assert.throws(()=>v76Verify({...a,checkpointTrust:{...v76Trust,
  operatorDomain:v68Trust.operatorDomain}}),/overlaps/);
@@ -3199,7 +3199,7 @@ test('v7.70 blocks historic signer/domain overlap and changed SPKI pin',()=>{
  assert.throws(()=>v76Verify({...a,checkpointTrust:{...v76Trust,
  spkiSha256:'f'.repeat(64)}}),/SPKI pin/);
 });
-test('v7.70 rejects absent original witness, noncanonical signed envelope and stale time',()=>{
+test('v7.76 rejects absent original witness, noncanonical signed envelope and stale time',()=>{
  const a=v76Args();
  assert.throws(()=>v76Verify({...a,contexts:[v75ContextA,{
  ...v75ContextB,witnessBytes:Buffer.alloc(0)}]}),/Missing original/);
