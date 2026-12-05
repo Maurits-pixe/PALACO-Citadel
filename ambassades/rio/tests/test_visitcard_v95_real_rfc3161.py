@@ -195,11 +195,12 @@ ess_cert_id_chain = no
                          "RFC3161_EVIDENCE_IMPRINT_OR_CHAIN_INVALID")
 
     def test_wrong_nonce_request_denied_by_real_openssl(self):
-        self.write("alternate.bin",b"different source")
+        self.write("alternate.bin",self.evidence)
         self.require("ts","-query","-data",
             str(self.dir/"alternate.bin"),"-sha256","-cert",
             "-out",str(self.dir/"alternate.der"))
         bad=(self.dir/"alternate.der").read_bytes()
+        self.assertNotEqual(bad,self.request)
         self.assertEqual(self.verify(request=bad)[1],
                          "RFC3161_REQUEST_NONCE_OR_CHAIN_INVALID")
 
