@@ -1,0 +1,27 @@
+name: Atelier v7.80 staging QA (HOLD)
+on:
+  push:
+    branches:
+      - feature/citadel-atelier-v780-qa-staging-20261205
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  staging-qa:
+    name: Staging QA labels and bounded signed-proof contracts
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - name: Checkout staging revision
+        uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - name: Set up Node.js
+        uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+      - name: Verify v7.80 provenance labels and crypto contracts
+        run: node --test --test-reporter=spec atelier/github-signed-proof-quick-contract.test.cjs
+      - name: Assert GO-13 HOLD boundary
+        run: |
+          echo 'DRAFT / HOLD / DENY. Staging test is not a release authorization.'
