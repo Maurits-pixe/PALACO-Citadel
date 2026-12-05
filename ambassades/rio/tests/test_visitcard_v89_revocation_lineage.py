@@ -202,7 +202,7 @@ class V89RevocationLineageTests(unittest.TestCase):
            "effective_at":self.f.now.isoformat(),"go13":"HOLD"}
         return {"payload":p,"signature":encoded(
             self.authority_private.sign(
-                ROOT_DOMAIN+self.authority_id.encode()+b"\\x00"+_canonical(p)))}
+                ROOT_DOMAIN+self.authority_id.encode()+b"\x00"+_canonical(p)))}
 
     def test_two_linked_revocation_roots_accepted(self):
         older=self.sign_root(observed=self.f.now-timedelta(seconds=20))
