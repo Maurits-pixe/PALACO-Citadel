@@ -1,0 +1,33 @@
+name: Atelier v7.83 staged proof regressions (HOLD)
+on:
+  push:
+    branches:
+      - feature/citadel-atelier-v783-proof-slices-20261205
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  staged-proof:
+    name: Staged original proof v7.${{ matrix.stage }}
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    strategy:
+      fail-fast: false
+      matrix:
+        stage: ['66','69']
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+      - name: Materialize exact original-history prefix with printed SHA-256
+        run: node atelier/github-proof-mid-regression-slice.cjs "${{ matrix.stage }}"
+      - name: Execute original source regressions within 8m budget
+        shell: bash
+        env:
+          PROOF_STAGE: ${{ matrix.stage }}
+        run: |
+          echo 'Only this historical slice was examined. GO-13 DRAFT/HOLD/DENY.'
+          timeout --signal=TERM --kill-after=5s 480s node --test --test-reporter=spec --test-name-pattern="^v7\\.${PROOF_STAGE} " "atelier/.generated-proof-regression-v${PROOF_STAGE}.test.cjs"
