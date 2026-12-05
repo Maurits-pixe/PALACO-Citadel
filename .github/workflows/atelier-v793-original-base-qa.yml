@@ -1,0 +1,34 @@
+name: Atelier v7.93 original base proof QA (DRAFT HOLD)
+on:
+  push:
+    branches:
+      - feature/citadel-atelier-v793-original-base-qa-20261205
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  original-baseline:
+    name: Six original pre-versioned signed-proof regressions
+    runs-on: ubuntu-latest
+    timeout-minutes: 8
+    steps:
+      - name: Checkout exact staged candidate
+        uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - name: Setup Node 22
+        uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+      - name: Produce original early fixture prefix and digest
+        run: node atelier/github-proof-early-regression-slice.cjs
+      - name: Verify the exact six original baseline tests and source integrity
+        run: node atelier/github-proof-v793-baseline-source-audit.cjs
+      - name: Execute only the six unversioned original signed-proof regressions
+        shell: bash
+        run: |
+          echo 'Six original baseline tests only; all 167 history tests remain a separate mandatory gate.'
+          timeout --signal=TERM --kill-after=5s 360s node --test --test-reporter=spec --test-name-pattern='^(?!v7\.)' atelier/.generated-early-proof-regressions.test.cjs
+      - name: Enforce GO-13 HOLD/DENY
+        run: |
+          echo 'GO-13: DRAFT / HOLD / DENY. No merge, key release, custody transfer or deployment.'
