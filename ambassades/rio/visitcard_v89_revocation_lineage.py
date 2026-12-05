@@ -66,7 +66,7 @@ def verify_authenticated_revocation_lineage(*,
     try:
         if (not isinstance(v88_parameters,Mapping)
             or not isinstance(signed_revocation_roots,list)
-            or len(signed_revocation_roots)!=1
+            or not 1<=len(signed_revocation_roots)<=MAX_TRANSITIONS
             or not isinstance(witnessed_transitions,list)
             or not isinstance(independent_time_witnesses,Mapping)
             or len(independent_time_witnesses)!=2
@@ -117,18 +117,27 @@ def verify_authenticated_revocation_lineage(*,
         baseline, reason=verify_external_transport_checkpoint(**v88_parameters)
         if not baseline:
             return False,"V88_"+reason
-        root=signed_revocation_roots[0]
-        rp=_check_envelope(root,public_key=revocation_authority_public_key,
-            signer=revocation_authority_id,domain=ROOT_DOMAIN,
-            scope=ROOT_SCOPE,fields=ROOT_FIELDS)
-        if (rp["authority_id"]!=revocation_authority_id
-            or type(rp["sequence"]) is not int or rp["sequence"]!=1
-            or rp["previous_sha256"]!="0"*64
-            or rp["revocations_sha256"]!=v88_parameters[
-                "independently_pinned_revocations_sha256"]
-            or _digest(root)!=independently_pinned_root_sha256):
+        previous="0"*64
+        prior_time=None
+        root_time=None
+        for seq,root in enumerate(signed_revocation_roots,1):
+            rp=_check_envelope(root,public_key=revocation_authority_public_key,
+                signer=revocation_authority_id,domain=ROOT_DOMAIN,
+                scope=ROOT_SCOPE,fields=ROOT_FIELDS)
+            if (rp["authority_id"]!=revocation_authority_id
+                or type(rp["sequence"]) is not int or rp["sequence"]!=seq
+                or rp["previous_sha256"]!=previous
+                or not _hex(rp["revocations_sha256"])):
+                return False,"SIGNED_REVOCATION_ROOT_MISMATCH"
+            root_time=_time(rp["effective_at"])
+            if prior_time is not None and root_time<prior_time:
+                return False,"SIGNED_ROOT_TIME_ROLLBACK"
+            previous=_digest(root)
+            prior_time=root_time
+        if (previous!=independently_pinned_root_sha256
+            or signed_revocation_roots[-1]["payload"]["revocations_sha256"]
+                !=v88_parameters["independently_pinned_revocations_sha256"]):
             return False,"SIGNED_REVOCATION_ROOT_MISMATCH"
-        root_time=_time(rp["effective_at"])
         if ((root_time-trusted_now).total_seconds()>30 or
             (trusted_now-root_time).total_seconds()>300):
             return False,"SIGNED_ROOT_TIME_OUTSIDE_WINDOW"
