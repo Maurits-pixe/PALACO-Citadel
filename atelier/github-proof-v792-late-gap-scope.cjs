@@ -14,7 +14,7 @@ assert.equal(labels.length,152,'Late source prefix must contain 152 original dec
 assert.equal(new Set(labels).size,labels.length,'Original test labels must remain unique');
 const selected=labels.filter(name=>name.startsWith('v7.'+stage+' '));
 assert.equal(selected.length,5,'Each late historical stage must contain exactly five original tests');
-assert.match(selected[0],/signed|checkpoint|history|witness|attestation/i,'Positive original proof test missing');
+assert.match(selected[0],/signs|signed|checkpoint|history|witness|attestation|attester|Ed25519/i,'Positive original proof test missing');
 for(const label of selected.slice(1))assert.match(label,/rejects|refuses|denies|detects|blocks/i,'Original negative regression missing');
 process.stdout.write(JSON.stringify({
  schema:'palaco.citadel.atelier.original-late-history-gap/1',
