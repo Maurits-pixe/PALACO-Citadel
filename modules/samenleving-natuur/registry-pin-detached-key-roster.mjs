@@ -12,6 +12,9 @@ const pinnedGetOwnPropertyDescriptor=Object.getOwnPropertyDescriptor;
 const pinnedGetPrototypeOf=Object.getPrototypeOf;
 const pinnedOwnKeys=Reflect.ownKeys;
 const pinnedDefineProperty=Object.defineProperty;
+// Denial and evidence objects must remain immutable even if a caller
+// reassigns the globally visible freeze function after module import.
+const pinnedFreeze=Object.freeze;
 // ASCII validators use character codes rather than mutable String/RegExp
 // prototype methods. All supported alphabets are closed, bounded ranges.
 // Code-unit comparisons avoid mutable String.prototype.charCodeAt.
@@ -62,7 +65,7 @@ function canonicalGovernorSignature(bytes){
  }
  return offset===bytes.length;
 }
-const deny=reason=>Object.freeze({schema:DETACHED_KEY_ROSTER_SCHEMA,rosterValid:false,reason,
+const deny=reason=>pinnedFreeze({schema:DETACHED_KEY_ROSTER_SCHEMA,rosterValid:false,reason,
  trust:'NOT_ESTABLISHED',authorization:'DENY',executionAllowed:false,stateChanged:false,releaseAllowed:false});
 function exact(o,fields){
  if(!o||typeof o!=='object'||Array.isArray(o)||pinnedGetPrototypeOf(o)!==Object.prototype)return null;
@@ -119,7 +122,7 @@ function frozenFingerprintCopy(values){
  for(let i=0;i<values.length;i++)
   pinnedDefineProperty(copy,`${i}`, {value:values[i],
    writable:false,enumerable:true,configurable:false});
- return Object.freeze(copy);
+ return pinnedFreeze(copy);
 }
 // Pinned predecessor revocations must be canonical: ascending, without
 // duplicates. Their absence cannot be inferred from a repeated entry.
@@ -237,11 +240,11 @@ export function inspectDetachedKeyRoster(input={}){
   if(!key||createHash('sha256').update(key.export({format:'der',type:'spki'})).digest('hex')!==
     x.expectedGovernorFingerprint)return deny('GOVERNOR_KEY_SUBSTITUTION');
   if(!signature(e,key,c,raw))return deny('INVALID_ROSTER_SIGNATURE');
-  return Object.freeze({schema:DETACHED_KEY_ROSTER_SCHEMA,rosterValid:true,
+  return pinnedFreeze({schema:DETACHED_KEY_ROSTER_SCHEMA,rosterValid:true,
    rosterSha256:computeDetachedRosterSha256(c),generation:c.generation,
    activeSignerId:c.activeSignerId,activeSignerFingerprint:c.activeSignerFingerprint,
    revokedSignerFingerprints:frozenFingerprintCopy(c.revokedSignerFingerprints),
-   unresolvedGates:Object.freeze(['TRUSTED_INDEPENDENT_GOVERNOR_KEY_CUSTODY',
+   unresolvedGates:pinnedFreeze(['TRUSTED_INDEPENDENT_GOVERNOR_KEY_CUSTODY',
     'EXTERNAL_MONOTONIC_ROSTER_CHECKPOINT','FRESH_REVOCATION',
     'AUTHENTICATED_STORAGE_READER','DURABLE_COMMIT_ATTESTATION']),
    trust:'NOT_ESTABLISHED',authorization:'DENY',executionAllowed:false,stateChanged:false,
