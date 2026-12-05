@@ -958,3 +958,57 @@ test('revocation array getter is rejected with a forged Object.hasOwn',()=>{
  assert.equal(out.reason,'INVALID_KEY_ROSTER');
  assert.equal(out.authorization,'DENY');
 });
+
+test('valid signed roster and digest ignore replaced reflection primitives',()=>{
+ const x=fixture(),expected=hash(x.envelope.claim);
+ const saved=[
+  [Object,'getOwnPropertyDescriptor',Object.getOwnPropertyDescriptor],
+  [Object,'getPrototypeOf',Object.getPrototypeOf],
+  [Object,'defineProperty',Object.defineProperty],
+  [Reflect,'ownKeys',Reflect.ownKeys]
+ ];
+ let out,actual;
+ try{
+  for(const [owner,key] of saved)owner[key]=()=>{
+   throw Error('hostile reflection '+key);
+  };
+  out=inspect(x);
+  actual=hash(x.envelope.claim);
+ }finally{
+  for(const [owner,key,fn] of saved)owner[key]=fn;
+ }
+ assert.equal(out.rosterValid,true,JSON.stringify(out));
+ assert.equal(out.authorization,'DENY');
+ assert.equal(actual,expected);
+});
+
+test('descriptor replacement cannot hide accessor in signed claim',()=>{
+ const x=fixture();let calls=0;
+ Object.defineProperty(x.envelope.claim,'generation',{
+  configurable:true,enumerable:true,get(){calls++;return 1;}
+ });
+ const saved=Object.getOwnPropertyDescriptor;
+ let out;
+ try{
+  Object.getOwnPropertyDescriptor=()=>({value:1,writable:true,enumerable:true,configurable:true});
+  out=inspect(x);
+ }finally{Object.getOwnPropertyDescriptor=saved;}
+ assert.equal(calls,0);
+ assert.equal(out.rosterValid,false);
+ assert.equal(out.reason,'INVALID_KEY_ROSTER');
+ assert.equal(out.authorization,'DENY');
+});
+
+test('forged ownKeys cannot conceal unexpected roster claim property',()=>{
+ const x=fixture();
+ x.envelope.claim.unauthorizedElevation=true;
+ const saved=Reflect.ownKeys;
+ let out;
+ try{
+  Reflect.ownKeys=value=>saved(value).filter(key=>key!=='unauthorizedElevation');
+  out=inspect(x);
+ }finally{Reflect.ownKeys=saved;}
+ assert.equal(out.rosterValid,false);
+ assert.equal(out.reason,'INVALID_KEY_ROSTER');
+ assert.equal(out.authorization,'DENY');
+});
