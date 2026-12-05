@@ -1,0 +1,11 @@
+# Protected Issuer Trust Pin Floor — DRAFT / HOLD
+
+This **disposable PostgreSQL 16 CI fixture** establishes a separately stored and controlled issuer key pin, independent of the **incoming** signed capsule. The administrator initializes an issuer ID, SPKI SHA-256 fingerprint and positive version from synthetic test values. A separate restricted `LOGIN NOINHERIT` lookup role has schema `USAGE` and `EXECUTE` permission on one `SECURITY DEFINER` `lookup` function, but no direct access to either the issuer anchor or key-history tables and no permission to update or revoke keys.
+
+Lookup denies unknown issuer identifiers, malformed fingerprints, wrong key pins, versions lower than a caller-required floor and revoked issuers. The administrator-only `transition` function uses `SELECT … FOR UPDATE` and predecessor version/fingerprint compare-and-swap before rotating to an exactly consecutive version. Previously seen fingerprints cannot be reused for a new active key. Explicit revocation records a new version while retaining the current key identity; subsequent key transitions are permanently denied. The regression test checks role isolation, unauthorized SQL reads/writes, attempted owner escalation, key substitution, predecessor rollback, skipped version, historical-key reuse, revocation permanence, wrong credentials and a separate read-only final-state verification.
+
+`CITADEL_EPHEMERAL_CI_ONLY=1 PGHOST=127.0.0.1 PGPORT=5432 PGDATABASE=postgres PGUSER=postgres bash modules/samenleving-natuur/registry-pin-issuer-trust-floor-ci.sh`
+
+**Critical limitations:** the initial pin and its administrator provenance are synthetic. Database administrators can alter the entire fixture and its history; there is no external append-only ledger, independent checkpoint, authenticated key-provisioning ceremony, production HSM, external revocation authority or independent witness. The lookup is not yet incorporated into a production signature-verification request; a caller can still bypass it. A successful lookup is *evidence-only*, never authorization, and it does not prove that the claimed signature was verified by PostgreSQL.
+
+All changes remain on **PR #63 Draft/HOLD**. Authorization **DENY**. No merge, production rollout or PALACO MONO mutation.
