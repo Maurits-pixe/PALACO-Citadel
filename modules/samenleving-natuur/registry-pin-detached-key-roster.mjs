@@ -10,6 +10,14 @@ const pinnedBufferConcat=Buffer.concat;
 const pinnedBufferToString=Buffer.prototype.toString;
 const encodeBuffer=(bytes,encoding)=>pinnedBufferToString.call(bytes,encoding);
 const DOMAIN=pinnedBufferFrom('PALACO-CITADEL-DETACHED-READER-KEY-ROSTER-V1\n');
+// Preserve SHA-256 method identities against later Hash.prototype mutation.
+const pinnedHashUpdate=createHash('sha256').update;
+const pinnedHashDigest=createHash('sha256').digest;
+function sha256Hex(...chunks){
+ const h=createHash('sha256');
+ for(let i=0;i<chunks.length;i++)pinnedHashUpdate.call(h,chunks[i]);
+ return pinnedHashDigest.call(h,'hex');
+}
 const CLAIM=['schema','registryKey','generation','previousRosterSha256','activeSignerId',
  'activeSignerFingerprint','revokedSignerFingerprints'];
 const ENVELOPE=['claim','governorPublicJwk','governorFingerprint','signatureBase64Url'];
@@ -213,7 +221,7 @@ export function computeDetachedRosterSha256(claim){
   if(!revoked)return null;
   const c={...source,revokedSignerFingerprints:revoked};
   if(!validateClaim(c))return null;
-  return createHash('sha256').update(DOMAIN).update(canonicalClaimJson(c)).digest('hex');
+  return sha256Hex(DOMAIN,canonicalClaimJson(c));
  }catch{return null;}
 }
 /** Read-only, pinned governor validation; never authorizes signer operations. */
@@ -254,7 +262,7 @@ export function inspectDetachedKeyRoster(input={}){
      !canonicalGovernorSignature(raw))
    return deny('INVALID_ROSTER_SIGNATURE_ENCODING');
   const key=publicKey(e.governorPublicJwk);
-  if(!key||createHash('sha256').update(key.export({format:'der',type:'spki'})).digest('hex')!==
+  if(!key||sha256Hex(key.export({format:'der',type:'spki'}))!==
     x.expectedGovernorFingerprint)return deny('GOVERNOR_KEY_SUBSTITUTION');
   if(!signature(e,key,c,raw))return deny('INVALID_ROSTER_SIGNATURE');
   return pinnedFreeze({schema:DETACHED_KEY_ROSTER_SCHEMA,rosterValid:true,
