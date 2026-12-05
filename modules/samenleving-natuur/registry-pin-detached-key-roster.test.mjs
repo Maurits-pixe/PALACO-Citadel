@@ -1286,3 +1286,56 @@ test('hostile Buffer.prototype.toString cannot canonicalize invalid DER',()=>{
  assert.equal(out.reason,'INVALID_ROSTER_SIGNATURE_ENCODING');
  assert.equal(out.authorization,'DENY');
 });
+
+test('valid roster and digest ignore replaced Hash.prototype methods',()=>{
+ const x=fixture(),expected=hash(x.envelope.claim);
+ const prototype=Object.getPrototypeOf(createHash('sha256'));
+ const update=Object.getOwnPropertyDescriptor(prototype,'update');
+ const digest=Object.getOwnPropertyDescriptor(prototype,'digest');
+ let out,actual,called=0;
+ try{
+  Object.defineProperty(prototype,'update',{configurable:true,writable:true,
+   value(){called++;throw Error('hostile SHA-256 update');}});
+  Object.defineProperty(prototype,'digest',{configurable:true,writable:true,
+   value(){called++;throw Error('hostile SHA-256 digest');}});
+  out=inspect(x);
+  actual=hash(x.envelope.claim);
+ }finally{
+  Object.defineProperty(prototype,'update',update);
+  Object.defineProperty(prototype,'digest',digest);
+ }
+ assert.equal(called,0);
+ assert.equal(out.rosterValid,true,JSON.stringify(out));
+ assert.equal(out.authorization,'DENY');
+ assert.equal(actual,expected);
+});
+
+test('forged SHA-256 digest cannot approve substitute governor key',()=>{
+ const x=fixture();x.envelope.governorPublicJwk=jwk(attacker);
+ const prototype=Object.getPrototypeOf(createHash('sha256'));
+ const original=Object.getOwnPropertyDescriptor(prototype,'digest');
+ let out,called=0;
+ try{
+  Object.defineProperty(prototype,'digest',{configurable:true,writable:true,
+   value(){called++;return x.expectedGovernorFingerprint;}});
+  out=inspect(x);
+ }finally{Object.defineProperty(prototype,'digest',original);}
+ assert.equal(called,0);
+ assert.equal(out.rosterValid,false);
+ assert.equal(out.reason,'GOVERNOR_KEY_SUBSTITUTION');
+ assert.equal(out.authorization,'DENY');
+});
+
+test('standalone roster hash is independent of hostile SHA-256 update',()=>{
+ const x=fixture(),expected=hash(x.envelope.claim);
+ const prototype=Object.getPrototypeOf(createHash('sha256'));
+ const original=Object.getOwnPropertyDescriptor(prototype,'update');
+ let digest,called=0;
+ try{
+  Object.defineProperty(prototype,'update',{configurable:true,writable:true,
+   value(){called++;return this;}});
+  digest=hash(x.envelope.claim);
+ }finally{Object.defineProperty(prototype,'update',original);}
+ assert.equal(called,0);
+ assert.equal(digest,expected);
+});
