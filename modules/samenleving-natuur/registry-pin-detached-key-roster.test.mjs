@@ -788,3 +788,48 @@ test('invalid revocation fingerprint is rejected without String.includes',()=>{
  assert.equal(result.authorization,'DENY');
  assert.equal(digest,null);
 });
+
+test('valid signed roster and digest ignore poisoned String.charCodeAt',()=>{
+ const x=fixture(),expected=hash(x.envelope.claim);
+ const saved=Object.getOwnPropertyDescriptor(String.prototype,'charCodeAt');
+ let out,actual;
+ try{
+  Object.defineProperty(String.prototype,'charCodeAt',{configurable:true,writable:true,
+   value(){throw Error('hostile charCodeAt');}});
+  out=inspect(x);
+  actual=hash(x.envelope.claim);
+ }finally{Object.defineProperty(String.prototype,'charCodeAt',saved);}
+ assert.equal(out.rosterValid,true,JSON.stringify(out));
+ assert.equal(out.authorization,'DENY');
+ assert.equal(actual,expected);
+});
+
+test('bad Base64URL signature is rejected with poisoned charCodeAt',()=>{
+ const x=fixture();x.envelope.signatureBase64Url='!'+x.envelope.signatureBase64Url.slice(1);
+ const saved=Object.getOwnPropertyDescriptor(String.prototype,'charCodeAt');
+ let out;
+ try{
+  Object.defineProperty(String.prototype,'charCodeAt',{configurable:true,writable:true,
+   value(){throw Error('hostile charCodeAt');}});
+  out=inspect(x);
+ }finally{Object.defineProperty(String.prototype,'charCodeAt',saved);}
+ assert.equal(out.rosterValid,false);
+ assert.equal(out.reason,'INVALID_ROSTER_SIGNATURE_ENCODING');
+ assert.equal(out.authorization,'DENY');
+});
+
+test('non-ASCII revocation fingerprint is rejected without charCodeAt',()=>{
+ const x=fixture();x.envelope.claim.revokedSignerFingerprints[0]='é'.repeat(64);
+ const saved=Object.getOwnPropertyDescriptor(String.prototype,'charCodeAt');
+ let out,digest;
+ try{
+  Object.defineProperty(String.prototype,'charCodeAt',{configurable:true,writable:true,
+   value(){throw Error('hostile charCodeAt');}});
+  out=inspect(x);
+  digest=hash(x.envelope.claim);
+ }finally{Object.defineProperty(String.prototype,'charCodeAt',saved);}
+ assert.equal(out.rosterValid,false);
+ assert.equal(out.reason,'INVALID_KEY_ROSTER');
+ assert.equal(out.authorization,'DENY');
+ assert.equal(digest,null);
+});
