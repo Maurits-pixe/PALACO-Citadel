@@ -253,5 +253,17 @@ class V93HistoricalTSATests(unittest.TestCase):
             independently_pinned_custody_sha256="f"*64)[1],
             "INDEPENDENT_CUSTODY_PIN_MISMATCH")
 
+    def test_archivist_cannot_reuse_tsa_root_key(self):
+        reused=dict(self.keys)
+        reused["external-crl-archivist-a"]=public_bytes(self.root_key)
+        self.assertEqual(self.check(independent_archivists=reused)[1],
+                         "CUSTODIAN_TSA_KEY_REUSE_BLOCKED")
+
+    def test_archivist_cannot_reuse_tsa_signer_key(self):
+        reused=dict(self.keys)
+        reused["external-crl-archivist-b"]=public_bytes(self.signer_key)
+        self.assertEqual(self.check(independent_archivists=reused)[1],
+                         "CUSTODIAN_TSA_KEY_REUSE_BLOCKED")
+
     def test_original_go13_remains_locked(self):
         self.assertFalse(execution_permitted())
