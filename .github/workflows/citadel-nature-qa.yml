@@ -410,6 +410,8 @@ jobs:
         run: node --test modules/samenleving-natuur/registry-pin-durable-attestation-challenge-ci.test.mjs
       - name: Authenticated attestation challenge authority QA
         run: node --test modules/samenleving-natuur/registry-pin-authorized-attestation-challenge-ci.test.mjs
+      - name: Transactional challenge authority QA
+        run: node --test modules/samenleving-natuur/registry-pin-transactional-authority-ci.test.mjs
       - name: Install dependencies
         run: npm ci --ignore-scripts
       - name: Install Chromium
