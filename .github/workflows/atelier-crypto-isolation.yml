@@ -1,0 +1,52 @@
+name: Atelier cryptographic regression isolation (DRAFT)
+on:
+  pull_request:
+    paths:
+      - 'atelier/**'
+      - '.github/workflows/atelier-crypto-isolation.yml'
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  atelier-crypto-contracts:
+    name: Atelier bounded signed-proof contract smoke
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - name: Checkout exact candidate revision
+        uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - name: Set up Node.js
+        uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+      - name: Verify signed-proof contract modules without full historical fixture
+        run: node --test --test-reporter=spec atelier/github-signed-proof-quick-contract.test.cjs
+      - name: Reassert DRAFT HOLD-only policy
+        shell: bash
+        run: |
+          echo 'GO-13: DRAFT / HOLD / DENY'
+          echo 'A smoke PASS cannot replace full history regression evidence.'
+  atelier-crypto-deep:
+    name: Atelier deep signed-proof lineage regressions
+    runs-on: ubuntu-latest
+    timeout-minutes: 50
+    steps:
+      - name: Checkout exact candidate revision
+        uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - name: Set up Node.js
+        uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+      - name: Execute full signed-proof regressions with bounded 45m budget
+        shell: bash
+        run: |
+          timeout --signal=TERM --kill-after=20s 45m node --test --test-reporter=spec atelier/github-checkpoint-attestation-witness-continuity.test.cjs
+      - name: Reassert DRAFT HOLD-only policy
+        shell: bash
+        run: |
+          echo 'GO-13: DRAFT / HOLD / DENY'
+          echo 'No merge, publication, credential issuance, root activation or transfer.'

@@ -1,0 +1,40 @@
+name: Atelier proof runtime diagnosis (DRAFT HOLD)
+on:
+  pull_request:
+    paths:
+      - 'atelier/**'
+      - '.github/workflows/atelier-proof-runtime-diagnosis.yml'
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  module-initialization:
+    name: Proof fixture startup diagnostic (2m)
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+      - name: Diagnose top-level fixture initialization without running tests
+        run: |
+          echo 'Bounded diagnostic only. This does not substitute for deep-regression PASS.'
+          timeout --signal=TERM --kill-after=5s 120s node --test --test-reporter=spec --test-name-pattern='^PALACO_DIAGNOSTIC_NO_MATCH$' atelier/github-checkpoint-attestation-witness-continuity.test.cjs
+  first-test:
+    name: First historical proof regression diagnostic (2m)
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+      - name: Diagnose first original historical proof case
+        run: |
+          echo 'Bounded diagnostic only. All other tests remain unverified.'
+          timeout --signal=TERM --kill-after=5s 120s node --test --test-reporter=spec --test-name-pattern='^two signed attestation witnesses form a hash-linked HOLD-only continuity$' atelier/github-checkpoint-attestation-witness-continuity.test.cjs
