@@ -269,8 +269,12 @@ export function inspectDetachedKeyRoster(input={}){
   if(!key||sha256Hex(key.export({format:'der',type:'spki'}))!==
     x.expectedGovernorFingerprint)return deny('GOVERNOR_KEY_SUBSTITUTION');
   if(!signature(e,key,c,raw))return deny('INVALID_ROSTER_SIGNATURE');
+  // Bind positive evidence to the exact already-validated signed snapshot.
+  // Never publish rosterValid:true with a missing or malformed digest.
+  const rosterSha256=sha256Hex(DOMAIN,canonicalClaimJson(c));
+  if(!hex(rosterSha256))return deny('ROSTER_DIGEST_UNAVAILABLE');
   return pinnedFreeze({schema:DETACHED_KEY_ROSTER_SCHEMA,rosterValid:true,
-   rosterSha256:computeDetachedRosterSha256(c),generation:c.generation,
+   rosterSha256,generation:c.generation,
    activeSignerId:c.activeSignerId,activeSignerFingerprint:c.activeSignerFingerprint,
    revokedSignerFingerprints:frozenFingerprintCopy(c.revokedSignerFingerprints),
    unresolvedGates:pinnedFreeze(['TRUSTED_INDEPENDENT_GOVERNOR_KEY_CUSTODY',
