@@ -416,6 +416,8 @@ jobs:
         run: node --test modules/samenleving-natuur/registry-pin-sealed-authority-ci.test.mjs
       - name: Witnessed temporal receipt chain QA
         run: node --test modules/samenleving-natuur/registry-pin-witnessed-authority-ci.test.mjs
+      - name: Durable witness equivocation quarantine QA
+        run: node --test modules/samenleving-natuur/registry-pin-quarantined-authority-ci.test.mjs
       - name: Install dependencies
         run: npm ci --ignore-scripts
       - name: Install Chromium
