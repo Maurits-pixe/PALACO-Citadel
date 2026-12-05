@@ -833,3 +833,33 @@ test('non-ASCII revocation fingerprint is rejected without charCodeAt',()=>{
  assert.equal(out.authorization,'DENY');
  assert.equal(digest,null);
 });
+
+test('valid signed roster and standalone digest ignore replaced global String',()=>{
+ const x=fixture(),expected=hash(x.envelope.claim),original=globalThis.String;
+ let out,actual,calls=0;
+ try{
+  globalThis.String=function(){calls++;throw Error('hostile global String');};
+  out=inspect(x);
+  actual=hash(x.envelope.claim);
+ }finally{globalThis.String=original;}
+ assert.equal(calls,0);
+ assert.equal(out.rosterValid,true,JSON.stringify(out));
+ assert.equal(out.authorization,'DENY');
+ assert.equal(actual,expected);
+});
+
+test('roster rejects untrusted revocation with replaced global String',()=>{
+ const x=fixture(),original=globalThis.String;
+ x.envelope.claim.revokedSignerFingerprints[0]='G'.repeat(64);
+ let out,digest,calls=0;
+ try{
+  globalThis.String=function(){calls++;throw Error('hostile global String');};
+  out=inspect(x);
+  digest=hash(x.envelope.claim);
+ }finally{globalThis.String=original;}
+ assert.equal(calls,0);
+ assert.equal(out.rosterValid,false);
+ assert.equal(out.reason,'INVALID_KEY_ROSTER');
+ assert.equal(out.authorization,'DENY');
+ assert.equal(digest,null);
+});
