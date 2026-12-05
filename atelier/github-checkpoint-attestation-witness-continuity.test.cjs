@@ -3210,3 +3210,82 @@ test('v7.76 rejects absent original witness, noncanonical signed envelope and st
 });
 
 
+
+const {verifyCheckpointWitness:v77Verify,DOMAIN:V77_DOMAIN}=
+ require('./github-attestation-witness-continuity-checkpoint-witness.cjs');
+const v77Key=crypto.generateKeyPairSync('ed25519');
+const v77Trust={
+ witnessId:'independent-v77-attestation-checkpoint-witness',
+ publicKeyPem:v77Key.publicKey.export({format:'pem',type:'spki'}),
+ spkiSha256:sha(v77Key.publicKey.export({format:'der',type:'spki'})),
+ operatorDomain:'separate-v77-attestation-checkpoint-witness-operator',
+ archiveOperatorDomain:'archive-owner',status:'ACTIVE'};
+function v77Proof(patch={}){
+ const p={schema:'palaco.citadel.atelier.attestation-witness-attestation-continuity-checkpoint-witness/1',
+ observation_id:'b'.repeat(64),witness_id:v77Trust.witnessId,
+ checkpoint_id:'d'.repeat(64),checkpoint_sha256:sha(v76Proof()),
+ witness_history_sha256:sha(v76History),witness_history_sequence:2,
+ witness_history_head_sha256:v75RowB.entry_sha256,
+ witness_history_floor_sequence:1,witness_history_floor_sha256:v75RowA.entry_sha256,
+ attestation_history_sequence:v73Head.sequence,
+ attestation_history_head_sha256:v73Head.head,
+ upstream_witness_sequence:v70Head.sequence,
+ upstream_witness_head_sha256:v70Head.head,
+ publication_history_sequence:v61Head.sequence,
+ publication_history_head_sha256:v61Head.head,
+ receipt_history_sequence:v55Head.sequence,receipt_history_head_sha256:v55Head.head,
+ publication_digest_sha256:v59PublicationDigest,observation_count:2,
+ observed_at:'2026-11-29T09:00:00Z',
+ action:'ACKNOWLEDGE_PINNED_ATTESTATION_WITNESS_ATTESTATION_CONTINUITY_CHECKPOINT_FOR_REVIEW_ONLY',
+ decision:'HOLD',publication:'DENY',release_approved:false,
+ remote_custody_proven:false,...patch};
+ return canonical({payload:p,signature:crypto.sign(null,
+ Buffer.concat([Buffer.from(V77_DOMAIN),canonical(p)]),
+ v77Key.privateKey).toString('base64url')});
+}
+const v77Args=()=>({...v76Args(),externalCheckpointSha256:sha(v76Proof()),
+ witnessBytes:v77Proof(),witnessTrust:v77Trust});
+test('v7.77 Ed25519 witness independently binds exact v7.76 checkpoint under HOLD',()=>{
+ const r=v77Verify(v77Args());
+ assert.equal(r.result,'PINNED_ATTESTATION_WITNESS_ATTESTATION_CONTINUITY_CHECKPOINT_WITNESSED_FOR_REVIEW_ONLY');
+ assert.equal(r.checkpoint_sha256,sha(v76Proof()));
+ assert.equal(r.witness_history_sha256,sha(v76History));
+ assert.equal(r.observation_count,2);assert.equal(r.root_activated,false);
+ assert.equal(r.release_approved,false);assert.equal(r.remote_custody_proven,false);
+});
+test('v7.77 refuses changed original checkpoint and missing or divergent SHA-256 pin',()=>{
+ const a=v77Args(),changed=JSON.parse(a.checkpointBytes);
+ changed.payload.checkpoint_id='f'.repeat(64);
+ assert.throws(()=>v77Verify({...a,checkpointBytes:canonical(changed)}),/independently pinned/);
+ assert.throws(()=>v77Verify({...a,externalCheckpointSha256:'f'.repeat(64)}),
+ /independently pinned/);
+ assert.throws(()=>v77Verify({...a,externalCheckpointSha256:undefined}),
+ /independently pinned/);
+});
+test('v7.77 rejects invalid signature, forged GO and spent attestation replay',()=>{
+ const a=v77Args(),changed=JSON.parse(a.witnessBytes);
+ changed.payload.observation_id='f'.repeat(64);
+ assert.throws(()=>v77Verify({...a,witnessBytes:canonical(changed)}),/signature/);
+ assert.throws(()=>v77Verify({...a,witnessBytes:v77Proof({
+ release_approved:true})}),/forged GO/);
+ assert.throws(()=>v77Verify({...a,spentObservationIds:['b'.repeat(64)]}),/replay/);
+});
+test('v7.77 denies checkpoint signer/historical operator overlap and forged SPKI',()=>{
+ const a=v77Args();
+ assert.throws(()=>v77Verify({...a,witnessTrust:{...v77Trust,
+ operatorDomain:v76Trust.operatorDomain}}),/overlaps/);
+ assert.throws(()=>v77Verify({...a,witnessTrust:{...v77Trust,
+ operatorDomain:v68Trust.operatorDomain}}),/overlaps/);
+ assert.throws(()=>v77Verify({...a,witnessTrust:{...v77Trust,
+ spkiSha256:'f'.repeat(64)}}),/SPKI pin/);
+});
+test('v7.77 rejects altered historic anchor, noncanonical signed envelope and stale time',()=>{
+ const a=v77Args();
+ assert.throws(()=>v77Verify({...a,witnessBytes:v77Proof({
+ witness_history_head_sha256:'f'.repeat(64)})}),/split-view/);
+ assert.throws(()=>v77Verify({...a,witnessBytes:Buffer.concat([
+ a.witnessBytes,Buffer.from(' ')])}),/Noncanonical/);
+ assert.throws(()=>v77Verify({...a,witnessBytes:v77Proof({
+ observed_at:'2026-11-20T09:00:00Z'})}),/Stale/);
+});
+
