@@ -418,6 +418,8 @@ jobs:
         run: node --test modules/samenleving-natuur/registry-pin-witnessed-authority-ci.test.mjs
       - name: Durable witness equivocation quarantine QA
         run: node --test modules/samenleving-natuur/registry-pin-quarantined-authority-ci.test.mjs
+      - name: Detached external incident anchor QA
+        run: node --test modules/samenleving-natuur/registry-pin-external-incident-anchor-ci.test.mjs
       - name: Install dependencies
         run: npm ci --ignore-scripts
       - name: Install Chromium
