@@ -3124,3 +3124,89 @@ test('v7.69 refuses original attestation fork, missing proof and noncanonical hi
 });
 
 
+
+const {verifyWitnessContinuityCheckpoint:v76Verify,DOMAIN:V76_DOMAIN}=
+ require('./github-attestation-witness-attestation-checkpoint-continuity-checkpoint.cjs');
+const v76History=v75Document([v75RowA,v75RowB]);
+const v76Head={sequence:2,head:v75RowB.entry_sha256};
+const v76Key=crypto.generateKeyPairSync('ed25519');
+const v76Trust={
+ signerId:'independent-attestation-attester-witness-history-checkpoint-reviewer',
+ publicKeyPem:v76Key.publicKey.export({format:'pem',type:'spki'}),
+ spkiSha256:sha(v76Key.publicKey.export({format:'der',type:'spki'})),
+ operatorDomain:'separate-attestation-attester-witness-history-checkpoint-operator',
+ archiveOperatorDomain:'archive-owner',status:'ACTIVE'};
+function v76Proof(patch={}){
+ const p={schema:'palaco.citadel.atelier.attestation-witness-attestation-checkpoint-continuity-checkpoint/1',
+ checkpoint_id:'d'.repeat(64),signer_id:v76Trust.signerId,
+ witness_history_sha256:sha(v76History),witness_history_sequence:2,
+ witness_history_head_sha256:v75RowB.entry_sha256,
+ witness_history_floor_sequence:1,witness_history_floor_sha256:v75RowA.entry_sha256,
+ attestation_history_sequence:v73Head.sequence,
+ attestation_history_head_sha256:v73Head.head,
+ upstream_witness_sequence:v70Head.sequence,
+ upstream_witness_head_sha256:v70Head.head,
+ publication_history_sequence:v61Head.sequence,
+ publication_history_head_sha256:v61Head.head,
+ receipt_history_sequence:v55Head.sequence,receipt_history_head_sha256:v55Head.head,
+ publication_digest_sha256:v59PublicationDigest,observation_count:2,
+ observed_at:'2026-11-29T09:00:00Z',
+ action:'ACKNOWLEDGE_PINNED_ATTESTATION_WITNESS_ATTESTATION_HISTORY_FOR_REVIEW_ONLY',
+ decision:'HOLD',publication:'DENY',release_approved:false,
+ remote_custody_proven:false,...patch};
+ return canonical({payload:p,signature:crypto.sign(null,
+ Buffer.concat([Buffer.from(V76_DOMAIN),canonical(p)]),
+ v76Key.privateKey).toString('base64url')});
+}
+const v76Args=()=>({witnessHistoryBytes:v76History,
+ contexts:[v75ContextA,v75ContextB],floor:v75Floor,
+ latestAttestationPin:v73Head,latestWitnessPin:v70Head,
+ latestPublicationPin:v61Head,latestUpstreamWitnessPin:v58Head,
+ latestReceiptPin:v55Head,latestPublicationDigest:v59PublicationDigest,now,
+ checkpointBytes:v76Proof(),checkpointTrust:v76Trust,
+ externalWitnessHistoryPin:v76Head});
+test('v7.70 signs and independently verifies complete v7.69 witness history under HOLD',()=>{
+ const r=v76Verify(v76Args());
+ assert.equal(r.result,'PINNED_ATTESTATION_WITNESS_ATTESTATION_HISTORY_CHECKPOINT_VERIFIED_FOR_REVIEW_ONLY');
+ assert.equal(r.witness_history_sha256,sha(v76History));
+ assert.equal(r.witness_history_head_sha256,v75RowB.entry_sha256);
+ assert.equal(r.observation_count,2);assert.equal(r.root_activated,false);
+ assert.equal(r.release_approved,false);assert.equal(r.remote_custody_proven,false);
+});
+test('v7.70 refuses altered historical proof and independently pinned rollback',()=>{
+ const a=v76Args();
+ assert.throws(()=>v76Verify({...a,witnessHistoryBytes:canonical({
+ ...JSON.parse(v76History),release_approved:true})}),/unauthorized/);
+ assert.throws(()=>v76Verify({...a,externalWitnessHistoryPin:{
+ sequence:1,head:v75RowA.entry_sha256}}),/split-view/);
+ assert.throws(()=>v76Verify({...a,floor:{sequence:1,head:'f'.repeat(64)}}),
+ /divergent/);
+});
+test('v7.70 refuses forged signature, spent checkpoint and forged GO',()=>{
+ const a=v76Args(),changed=JSON.parse(a.checkpointBytes);
+ changed.payload.checkpoint_id='f'.repeat(64);
+ assert.throws(()=>v76Verify({...a,checkpointBytes:canonical(changed)}),/signature/);
+ assert.throws(()=>v76Verify({...a,spentCheckpointIds:['d'.repeat(64)]}),/replay/);
+ assert.throws(()=>v76Verify({...a,checkpointBytes:v76Proof({
+ release_approved:true})}),/HOLD boundary/);
+});
+test('v7.70 blocks historic signer/domain overlap and changed SPKI pin',()=>{
+ const a=v76Args();
+ assert.throws(()=>v76Verify({...a,checkpointTrust:{...v76Trust,
+ operatorDomain:v68Trust.operatorDomain}}),/overlaps/);
+ assert.throws(()=>v76Verify({...a,checkpointTrust:{...v76Trust,
+ operatorDomain:v65Trust.operatorDomain}}),/overlaps/);
+ assert.throws(()=>v76Verify({...a,checkpointTrust:{...v76Trust,
+ spkiSha256:'f'.repeat(64)}}),/SPKI pin/);
+});
+test('v7.70 rejects absent original witness, noncanonical signed envelope and stale time',()=>{
+ const a=v76Args();
+ assert.throws(()=>v76Verify({...a,contexts:[v75ContextA,{
+ ...v75ContextB,witnessBytes:Buffer.alloc(0)}]}),/Missing original/);
+ assert.throws(()=>v76Verify({...a,checkpointBytes:Buffer.concat([
+ a.checkpointBytes,Buffer.from(' ')])}),/Noncanonical/);
+ assert.throws(()=>v76Verify({...a,checkpointBytes:v76Proof({
+ observed_at:'2026-11-20T09:00:00Z'})}),/Stale/);
+});
+
+
