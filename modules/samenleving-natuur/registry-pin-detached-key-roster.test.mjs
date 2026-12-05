@@ -1410,3 +1410,31 @@ test('invalid signed roster never emits a positive evidence digest',()=>{
  assert.equal(out.authorization,'DENY');
  assert.equal(out.executionAllowed,false);
 });
+
+test('governor JWK Proxy is denied without executing hostile key traps',()=>{
+ const x=fixture();let calls=0;
+ x.envelope.governorPublicJwk=new Proxy(x.envelope.governorPublicJwk,{
+  ownKeys(){calls++;throw Error('hostile JWK enumeration');},
+  getPrototypeOf(){calls++;throw Error('hostile JWK prototype');}
+ });
+ const out=inspect(x);
+ assert.equal(calls,0);
+ assert.equal(out.rosterValid,false);
+ assert.equal(out.reason,'GOVERNOR_KEY_SUBSTITUTION');
+ assert.equal(out.authorization,'DENY');
+ assert.equal(out.executionAllowed,false);
+});
+
+test('prior revocation Proxy is denied before property traps execute',()=>{
+ const x=fixture();let calls=0;
+ x.priorRevokedSignerFingerprints=new Proxy(x.priorRevokedSignerFingerprints,{
+  getOwnPropertyDescriptor(){calls++;throw Error('hostile prior descriptor');},
+  getPrototypeOf(){calls++;throw Error('hostile prior prototype');}
+ });
+ const out=inspect(x);
+ assert.equal(calls,0);
+ assert.equal(out.rosterValid,false);
+ assert.equal(out.reason,'INVALID_KEY_ROSTER');
+ assert.equal(out.authorization,'DENY');
+ assert.equal(out.releaseAllowed,false);
+});
