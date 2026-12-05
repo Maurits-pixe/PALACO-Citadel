@@ -2827,14 +2827,14 @@ const v72Check=(rows=[v72RowA,v72RowB],contexts=[v72ContextA,v72ContextB],
  upstreamPin=v64Head,receiptPin=v55Head,digest=v59PublicationDigest,spent=[])=>
  v72Verify(v72Document(rows),contexts,floor,witnessPin,publicationPin,
  upstreamPin,receiptPin,digest,now,spent);
-test('v7.66 two independently signed attestations form a HOLD-only verified chain',()=>{
+test('v7.72 two independently signed attestations form a HOLD-only verified chain',()=>{
  const r=v72Check();
  assert.equal(r.result,'PINNED_ATTESTATION_WITNESS_CHECKPOINT_ATTESTATION_CONTINUITY_VERIFIED_FOR_REVIEW_ONLY');
  assert.equal(r.sequence,2);assert.equal(r.attestation_count,2);
  assert.equal(r.head,v72RowB.entry_sha256);
  assert.equal(r.release_approved,false);assert.equal(r.root_activated,false);
 });
-test('v7.66 rejects duplicated or externally spent attestations and forged Ed25519',()=>{
+test('v7.72 rejects duplicated or externally spent attestations and forged Ed25519',()=>{
  const duplicate=v72Entry(v72CheckedA,v72AttestationA,v71Trust,2,v72RowA.entry_sha256);
  assert.throws(()=>v72Check([v72RowA,duplicate],[v72ContextA,v72ContextA]),/Replayed/);
  assert.throws(()=>v72Check(undefined,undefined,undefined,undefined,
@@ -2848,7 +2848,7 @@ test('v7.66 rejects duplicated or externally spent attestations and forged Ed255
  assert.throws(()=>v72Check([v72RowA,altered],
  [v72ContextA,v72Context(forged)]),/signature/);
 });
-test('v7.66 refuses historical floor rollback and external witness split-view',()=>{
+test('v7.72 refuses historical floor rollback and external witness split-view',()=>{
  assert.throws(()=>v72Check([v72RowA],[v72ContextA],
  {sequence:2,head:v72RowB.entry_sha256}),/rollback/);
  assert.throws(()=>v72Check(undefined,undefined,
@@ -2860,7 +2860,7 @@ test('v7.66 refuses historical floor rollback and external witness split-view',(
  assert.throws(()=>v72Check(undefined,undefined,undefined,undefined,
  undefined,{sequence:2,head:'f'.repeat(64)}),/split-view/);
 });
-test('v7.66 detects attester key substitution, broken linkage and forged authority',()=>{
+test('v7.72 detects attester key substitution, broken linkage and forged authority',()=>{
  const altered={...v72RowB,attester_spki_sha256:'f'.repeat(64)};
  altered.entry_sha256=v72Hash(altered);
  assert.throws(()=>v72Check([v72RowA,altered],[v72ContextA,{
@@ -2873,7 +2873,7 @@ test('v7.66 detects attester key substitution, broken linkage and forged authori
  assert.throws(()=>v72Verify(unauthorized,[v72ContextA,v72ContextB],v72Floor,
  v70Head,v61Head,v64Head,v55Head,v59PublicationDigest,now),/unauthorized/);
 });
-test('v7.66 rejects altered original witness history and noncanonical continuity',()=>{
+test('v7.72 rejects altered original witness history and noncanonical continuity',()=>{
  const tampered={...v72ContextB,witnessHistoryBytes:canonical({
  ...JSON.parse(v70History),release_approved:true})};
  assert.throws(()=>v72Check(undefined,[v72ContextA,tampered]),
@@ -3069,14 +3069,14 @@ const v75Check=(rows=[v75RowA,v75RowB],contexts=[v75ContextA,v75ContextB],
  digest=v59PublicationDigest,spent=[])=>
  v75Verify(v75Document(rows),contexts,floor,attestationPin,witnessPin,
  publicationPin,upstreamPin,receiptPin,digest,now,spent);
-test('v7.69 two independently signed attestation checkpoint witnesses remain HOLD in SHA chain',()=>{
+test('v7.75 two independently signed attestation checkpoint witnesses remain HOLD in SHA chain',()=>{
  const r=v75Check();
  assert.equal(r.result,'PINNED_ATTESTATION_WITNESS_ATTESTATION_CHECKPOINT_CONTINUITY_VERIFIED_FOR_REVIEW_ONLY');
  assert.equal(r.sequence,2);assert.equal(r.observation_count,2);
  assert.equal(r.head,v75RowB.entry_sha256);assert.equal(r.release_approved,false);
  assert.equal(r.root_activated,false);assert.equal(r.remote_custody_proven,false);
 });
-test('v7.69 rejects replayed or externally spent observation and tampered original Ed25519',()=>{
+test('v7.75 rejects replayed or externally spent observation and tampered original Ed25519',()=>{
  const duplicated=v75Entry(v75CheckedA,v75WitnessA,v74Trust,2,v75RowA.entry_sha256);
  assert.throws(()=>v75Check([v75RowA,duplicated],[v75ContextA,v75ContextA]),/Replayed/);
  assert.throws(()=>v75Check(undefined,undefined,undefined,undefined,undefined,
@@ -3088,7 +3088,7 @@ test('v7.69 rejects replayed or externally spent observation and tampered origin
  assert.throws(()=>v75Check([v75RowA,altered],
  [v75ContextA,v75Context(forged)]),/signature/);
 });
-test('v7.69 refuses external floor rollback and latest attestation/witness split-view',()=>{
+test('v7.75 refuses external floor rollback and latest attestation/witness split-view',()=>{
  assert.throws(()=>v75Check([v75RowA],[v75ContextA],
  {sequence:2,head:v75RowB.entry_sha256}),/rollback/);
  assert.throws(()=>v75Check(undefined,undefined,
@@ -3098,7 +3098,7 @@ test('v7.69 refuses external floor rollback and latest attestation/witness split
  assert.throws(()=>v75Check(undefined,undefined,undefined,undefined,
  {sequence:2,head:'f'.repeat(64)}),/split-view/);
 });
-test('v7.69 detects silent signing-key replacement, broken predecessor and forged GO',()=>{
+test('v7.75 detects silent signing-key replacement, broken predecessor and forged GO',()=>{
  const altered={...v75RowB,witness_spki_sha256:'f'.repeat(64)};
  altered.entry_sha256=v75Hash(altered);
  assert.throws(()=>v75Check([v75RowA,altered],[v75ContextA,{
@@ -3111,7 +3111,7 @@ test('v7.69 detects silent signing-key replacement, broken predecessor and forge
  assert.throws(()=>v75Verify(unauthorized,[v75ContextA,v75ContextB],v75Floor,
  v73Head,v70Head,v61Head,v64Head,v55Head,v59PublicationDigest,now),/unauthorized/);
 });
-test('v7.69 refuses original attestation fork, missing proof and noncanonical history',()=>{
+test('v7.75 refuses original attestation fork, missing proof and noncanonical history',()=>{
  const tampered={...v75ContextB,attestationHistoryBytes:canonical({
  ...JSON.parse(v73History),release_approved:true})};
  assert.throws(()=>v75Check(undefined,[v75ContextA,tampered]),
