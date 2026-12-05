@@ -1,0 +1,46 @@
+name: Atelier v7.90 independently sharded v7.75 proofs (HOLD)
+on:
+  push:
+    branches:
+      - feature/citadel-atelier-v790-v75-sharded-qa-20261205
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  v75-shard:
+    name: Original v7.75 proof case ${{ matrix.case_number }} of 5
+    runs-on: ubuntu-latest
+    timeout-minutes: 25
+    strategy:
+      fail-fast: false
+      matrix:
+        case_number: [1, 2, 3, 4, 5]
+    steps:
+      - name: Checkout isolated original candidate
+        uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - name: Setup Node.js
+        uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+      - name: Materialize exact original v7.75 source prefix
+        run: node atelier/github-proof-mid-regression-slice.cjs 75
+      - name: Select exactly one original case with source hash and strict labels
+        shell: bash
+        env:
+          PROOF_CASE: ${{ matrix.case_number }}
+        run: |
+          set -euo pipefail
+          node atelier/github-proof-v790-v75-case-select.cjs "${PROOF_CASE}" > /tmp/atelier-v75-pattern.txt
+          test -s /tmp/atelier-v75-pattern.txt
+      - name: Run one original v7.75 Ed25519 regression, bounded
+        shell: bash
+        run: |
+          set -euo pipefail
+          pattern="$(cat /tmp/atelier-v75-pattern.txt)"
+          echo 'Only one exact original v7.75 case. No full-history PASS or authorization.'
+          timeout --signal=TERM --kill-after=5s 1380s node --test --test-reporter=spec --test-name-pattern="${pattern}" atelier/.generated-proof-regression-v75.test.cjs
+      - name: Preserve fail-closed governance
+        run: |
+          echo 'GO-13: DRAFT / HOLD / DENY. No merge, key release or public deployment.'
