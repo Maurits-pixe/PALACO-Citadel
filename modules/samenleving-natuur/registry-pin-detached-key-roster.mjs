@@ -18,6 +18,10 @@ const pinnedFreeze=Object.freeze;
 // Preserve the genuine array-brand check even if global Array.isArray is
 // replaced; a forged predicate must not reclassify untrusted objects.
 const pinnedIsArray=Array.isArray;
+// Constructor globals may be replaced after module load; compare against
+// the original ordinary-object and array prototype identities instead.
+const pinnedObjectPrototype=Object.prototype;
+const pinnedArrayPrototype=Array.prototype;
 // ASCII validators use character codes rather than mutable String/RegExp
 // prototype methods. All supported alphabets are closed, bounded ranges.
 // Code-unit comparisons avoid mutable String.prototype.charCodeAt.
@@ -71,7 +75,7 @@ function canonicalGovernorSignature(bytes){
 const deny=reason=>pinnedFreeze({schema:DETACHED_KEY_ROSTER_SCHEMA,rosterValid:false,reason,
  trust:'NOT_ESTABLISHED',authorization:'DENY',executionAllowed:false,stateChanged:false,releaseAllowed:false});
 function exact(o,fields){
- if(!o||typeof o!=='object'||pinnedIsArray(o)||pinnedGetPrototypeOf(o)!==Object.prototype)return null;
+ if(!o||typeof o!=='object'||pinnedIsArray(o)||pinnedGetPrototypeOf(o)!==pinnedObjectPrototype)return null;
  const keys=pinnedOwnKeys(o);
  if(keys.length!==fields.length)return null;
  for(let i=0;i<keys.length;i++){
@@ -87,7 +91,7 @@ function exact(o,fields){
 // Snapshot a bounded revocation set without getters, holes, inherited indices,
  // custom array properties or stateful index reads between checks and signature.
 function fingerprintList(value){
- if(!pinnedIsArray(value)||pinnedGetPrototypeOf(value)!==Array.prototype)return null;
+ if(!pinnedIsArray(value)||pinnedGetPrototypeOf(value)!==pinnedArrayPrototype)return null;
  // A Proxy may lie about .length through its get trap. Read the actual own
  // array length descriptor once, then use that fixed bound for enumeration.
  const lengthDescriptor=pinnedGetOwnPropertyDescriptor(value,'length');
