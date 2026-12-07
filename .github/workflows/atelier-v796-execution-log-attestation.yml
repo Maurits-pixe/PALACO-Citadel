@@ -1,0 +1,43 @@
+name: Atelier v7.96 signed-proof execution log attestation (DRAFT HOLD)
+on:
+  push:
+    branches:
+      - feature/citadel-atelier-v796-execution-log-attestation-20261207
+  workflow_dispatch:
+permissions:
+  contents: read
+  actions: read
+  checks: read
+jobs:
+  adversarial-log-parser:
+    name: Adversarial original execution log parser tests
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+      - run: node --test --test-reporter=spec atelier/github-proof-v796-job-log-attestation.test.cjs
+  independently-pinned-original-test-receipts:
+    name: 167 original cases bound to actual logs and 24 GitHub jobs
+    needs: adversarial-log-parser
+    runs-on: ubuntu-latest
+    timeout-minutes: 12
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+      - name: Read-only revalidate exact 167 original executed cases, all pinned CI jobs
+        env:
+          GITHUB_TOKEN: ${{ github.token }}
+        run: node atelier/github-proof-v795-cross-commit-evidence-gate.cjs
+      - name: Preserve fail-closed governance
+        run: |
+          echo 'A cross-commit evidence PASS cannot replace one unified full-history run.'
+          echo 'GO-13: DRAFT / HOLD / DENY. No merge, key release, custody transfer or deployment.'
