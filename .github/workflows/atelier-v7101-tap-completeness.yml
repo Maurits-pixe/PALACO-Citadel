@@ -1,0 +1,28 @@
+name: Atelier v7.101 strict original TAP completeness (DRAFT HOLD)
+on:
+  push:
+    branches:
+      - feature/citadel-atelier-v7101-tap-completeness-20261207
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  strict-original-tap-contract:
+    name: 19 original TAP adversarial checks (no release authority)
+    runs-on: ubuntu-latest
+    timeout-minutes: 8
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+      - name: Validate exact 167-case source declarations and fail-closed protocol parser
+        run: node atelier/github-proof-v7100-unpartitioned-gate.cjs preflight
+      - name: Execute 19 adversarial original TAP contract tests
+        run: node --test atelier/github-proof-v7100-unpartitioned-gate.test.cjs atelier/github-proof-v7101-tap-completeness.test.cjs
+      - name: Preserve original unsharded candidate job and GO-13 boundaries
+        run: |
+          echo 'Existing v7.100 unsharded original full-history CI remains a separate required gate.'
+          echo 'GO-13: DRAFT / HOLD / DENY. No merge, key release, custody transfer or deployment.'
