@@ -18,7 +18,9 @@ def wire(value):
         return {k:wire(v) for k,v in value.items()}
     if isinstance(value,(list,tuple)):
         return [wire(v) for v in value]
-    return value
+    if type(value) in (str,int,bool,type(None)):
+        return value
+    raise TypeError('nonportable archive value: '+type(value).__name__)
 
 class ReceiptIntegrationTests(unittest.TestCase):
     def setUp(self):
@@ -33,7 +35,14 @@ class ReceiptIntegrationTests(unittest.TestCase):
     def parameters(self):
         f=self.f
         records=f.flatten(f.receipts)
-        return dict(v98_parameters=f.v98(),receipt_authorities=f.keys,
+        upstream=f.v98()
+        # The isolated v9.8 verifier does not consume live v9.6 dependencies.
+        # Keep only the public custody keys needed by v9.9 and v10.0.
+        v97=upstream['v97_parameters']
+        upstream['v97_parameters']={
+            'publication_witness_keys':v97['publication_witness_keys'],
+            'v96_parameters':{'custodian_public_keys':v97['v96_parameters']['custodian_public_keys']}}
+        return dict(v98_parameters=upstream,receipt_authorities=f.keys,
             witnessed_receipts=f.receipts,
             independently_pinned_receipt_sha256=archive._digest(records),
             independently_pinned_receipt_merkle_root_sha256=merkle_root(records),
