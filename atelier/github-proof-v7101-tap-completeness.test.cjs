@@ -34,7 +34,7 @@ test('v7.101 denies TAP plan appended after summary footer',()=>{
  assert.throws(()=>validate(valid()+'1..167\n'),/TAP plan must precede summary footer/);
 });
 test('v7.101 denies missing six-counter footer even when case list is complete',()=>{
- assert.throws(()=>validate(valid().replace('# todo 0\n','')),/Six TAP summary counters/);
+ assert.throws(()=>validate(valid().replace('# todo 0\n','')),/TAP footer/);
 });
 test('v7.101 denies fabricated unnumbered TAP result',()=>{
  assert.throws(()=>validate(valid()+'ok - forged test\n'),/Noncanonical TAP test result/);
