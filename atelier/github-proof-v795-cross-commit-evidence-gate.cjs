@@ -2,6 +2,7 @@
 // v7.95 — read-only CI evidence collector; FAIL-CLOSED if any pinned job is not PASS.
 // Stage-scoped PASS is NOT proof that a single unified 167-case run passed.
 const fs=require('node:fs');
+const {fetchVerifiedJobLog,verifyJobLog}=require('./github-proof-v796-job-log-attestation.cjs');
 const path=require('node:path');
 const crypto=require('node:crypto');
 const assert=require('node:assert/strict');
@@ -285,8 +286,15 @@ async function inspectCommit(sha){
   assert.equal(run.status,'completed','Incomplete check: '+entry.job);
   assert.equal(run.conclusion,'success','Non-PASS check: '+entry.job);
   assert.equal(run.app?.slug,'github-actions','Non-GitHub-Actions check origin: '+entry.job);
+  const exactNames=entry.stages.flatMap(stage=>{
+   const full=testByStage.get(stage);
+   return entry.caseIndex===undefined?full:[full[entry.caseIndex-1]];
+  });
+  const executionLog=await fetchVerifiedJobLog({repo,jobId:run.id,token});
+  const proof=verifyJobLog(executionLog,exactNames);
   validated.push({job:entry.job,commit:entry.sha,check_id:run.id,
-   declared_original_cases:entry.count,conclusion:'success'});
+   declared_original_cases:entry.count,executed_original_cases:proof.verified_executions,
+   executed_test_names_sha256:proof.executed_test_names_sha256,conclusion:'success'});
  }
  process.stdout.write(JSON.stringify({
   schema:'palaco.citadel.atelier.staged-proof-coverage-evidence/1',
@@ -294,6 +302,7 @@ async function inspectCommit(sha){
   registered_original_cases:167,selected_case_coverage:covered.size,
   validated_independent_ci_jobs:validated.length,
   separately_scoped_execution_evidence:true,
+  exact_job_execution_logs_attested:true,
   unified_full_history_run_verified:false,
   release_approved:false,go13:'DRAFT / HOLD / DENY',checks:validated
  },null,2)+'\n');
