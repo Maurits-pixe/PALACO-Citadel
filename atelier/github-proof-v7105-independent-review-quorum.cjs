@@ -5,7 +5,7 @@ const assert=require('node:assert/strict');
 const crypto=require('node:crypto');
 const DOMAIN='PALACO-CITADEL-ATELIER-REVIEW-ONLY-V7105\0';
 const hash=x=>crypto.createHash('sha256').update(x).digest('hex');
-const fingerprint=key=>hash(crypto.createPublicKey(key).export({format:'der',type:'spki'}));
+const fingerprint=key=>hash((key?.type==='public'?key:crypto.createPublicKey(key)).export({format:'der',type:'spki'}));
 function canonical(value){
  if(value===null||typeof value==='boolean'||typeof value==='string')return JSON.stringify(value);
  if(typeof value==='number'){assert.ok(Number.isSafeInteger(value),'Noninteger canonical number');return JSON.stringify(value);}
