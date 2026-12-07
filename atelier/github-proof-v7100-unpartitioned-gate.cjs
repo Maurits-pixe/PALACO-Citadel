@@ -54,6 +54,19 @@ function validate(text){
  assert.ok(startedResults&&plans[0].lineIndex>0,'Missing original TAP test results');
  assert.ok(footers.length===6&&footers.every(x=>x>plans[0].lineIndex),
   'TAP footer must contain six summary counters after plan');
+ const terminal=nonempty.filter(x=>x.index>=plans[0].lineIndex).map(x=>x.value);
+ assert.equal(terminal.length,9,'TAP footer must terminate after plan, seven counters and duration');
+ assert.equal(terminal[0],'1..167','TAP plan must be terminal to original test execution');
+ const expectedTerminal=[
+  '# tests 167','# suites 0','# pass 167','# fail 0',
+  '# cancelled 0','# skipped 0','# todo 0'
+ ];
+ assert.deepEqual(terminal.slice(1,8),expectedTerminal,
+  'TAP footer order or values differ from canonical Node.js original source result');
+ const duration=/^# duration_ms (\\d+(?:\\.\\d+)?)$/.exec(terminal[8]);
+ assert.ok(duration,'Missing canonical terminal TAP duration');
+ assert.ok(Number.isFinite(Number(duration[1]))&&Number(duration[1])>0,
+  'Invalid original TAP duration');
  assert.equal(failed.length,0,'Unsharded original proof TAP has failed cases');
  assert.equal(passed.length,167,'Unsharded original proof TAP did not execute all 167 cases');
  assert.deepEqual(passed.map(x=>x.ordinal),Array.from({length:167},(_,i)=>i+1),'Original TAP test ordinals are not complete');
