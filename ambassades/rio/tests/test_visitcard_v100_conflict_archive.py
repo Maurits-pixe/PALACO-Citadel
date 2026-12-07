@@ -1,3 +1,4 @@
+import base64
 import sys
 import unittest
 from pathlib import Path
@@ -26,11 +27,13 @@ class ArchiveTests(unittest.TestCase):
         self.args = dict(v99_parameters=self.params, alternate_observations=[],
             archive_keys=self.public, previous_checkpoint_sha256="0"*64,
             pinned_checkpoint_sha256=m._digest(payload),
-            attestations={n:k.sign(m.DOMAIN+n.encode()+b"\x00"+m._canonical(payload)).hex()
+            attestations={n:base64.urlsafe_b64encode(k.sign(m.DOMAIN+n.encode()+b"\x00"+m._canonical(payload))).rstrip(b"=").decode()
                           for n,k in self.keys.items()})
     def verify(self):
         with patch.object(m,"verify_gossip_receipt_registry",return_value=(True,"OK")):
             return m.verify_conflict_archive(**self.args)[0]
+    def test_valid_checkpoint(self):
+        self.assertTrue(self.verify())
     def test_execution_denied(self):
         self.assertFalse(m.execution_permitted())
     def test_bad_checkpoint(self):
