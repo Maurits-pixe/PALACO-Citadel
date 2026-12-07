@@ -2,7 +2,8 @@
 const test=require('node:test');
 const assert=require('node:assert/strict');
 const crypto=require('node:crypto');
-const {DOMAIN,canonical,payloadFor,verifyQuorum,fingerprint}=require('./github-proof-v7105-independent-review-quorum.cjs');
+const {DOMAIN,canonical,payloadFor,verifyQuorum,fingerprint,rosterDigest}=require('./github-proof-v7105-independent-review-quorum.cjs');
+const verify=input=>verifyQuorum({...input,trusted_roster_sha256:rosterDigest(input.roster)});
 const sha=x=>crypto.createHash('sha256').update(x).digest('hex');
 function setup(){
  const handoff={
@@ -31,58 +32,68 @@ function setup(){
  return {handoff,roster,endorsements,pairs};
 }
 test('v7.105 independent quorum valid only for review, never release',()=>{
- const r=verifyQuorum(setup());
+ const r=verify(setup());
  assert.equal(r.quorum_verified_for_review_only,true);
  assert.equal(r.reviewer_count,2);assert.equal(r.authorization,'DENY');assert.equal(r.release_approved,false);
 });
 test('v7.105 refuses a missing or single endorsement',()=>{
  for(const endors of [[],[setup().endorsements[0]]]){
-  const v=setup();assert.throws(()=>verifyQuorum({...v,endorsements:endors}),/Exactly two/);
+  const v=setup();assert.throws(()=>verify({...v,endorsements:endors}),/Exactly two/);
  }
 });
 test('v7.105 refuses duplicate signer identity and key reuse',()=>{
  const v=setup();
- assert.throws(()=>verifyQuorum({...v,endorsements:[v.endorsements[0],v.endorsements[0]]}),/Duplicate reviewer endorsement/);
+ assert.throws(()=>verify({...v,endorsements:[v.endorsements[0],v.endorsements[0]]}),/Duplicate reviewer endorsement/);
  const w=setup();w.roster.reviewers[1].public_key_pem=w.roster.reviewers[0].public_key_pem;
  w.roster.reviewers[1].spki_sha256=w.roster.reviewers[0].spki_sha256;
- assert.throws(()=>verifyQuorum(w),/Duplicate reviewer public keys/);
+ assert.throws(()=>verify(w),/Duplicate reviewer public keys/);
 });
 test('v7.105 refuses revoked reviewer even when signature is authentic',()=>{
  const v=setup();v.roster.reviewers[1].revoked=true;
- assert.throws(()=>verifyQuorum(v),/Revoked reviewer/);
+ assert.throws(()=>verify(v),/Revoked reviewer/);
 });
 test('v7.105 refuses forged or rotated unsigned key and altered signature',()=>{
  const v=setup();v.endorsements[0].signature=v.endorsements[1].signature;
- assert.throws(()=>verifyQuorum(v),/Invalid review-only Ed25519 signature/);
+ assert.throws(()=>verify(v),/Invalid review-only Ed25519 signature/);
  const w=setup();w.roster.reviewers[0].spki_sha256='0'.repeat(64);
- assert.throws(()=>verifyQuorum(w),/SPKI pin mismatch/);
+ assert.throws(()=>verify(w),/SPKI pin mismatch/);
 });
 test('v7.105 refuses altered handoff receipt and forged GO authority',()=>{
  const v=setup();v.handoff.original_job_id=42;
- assert.throws(()=>verifyQuorum(v),/Modified review-only receipt/);
+ assert.throws(()=>verify(v),/Modified review-only receipt/);
  const w=setup();w.handoff.authorization='GO';
- assert.throws(()=>verifyQuorum(w),/DENY/);
+ assert.throws(()=>verify(w),/DENY/);
 });
 test('v7.105 refuses stale roster revision and swapped endorsement context',()=>{
  const v=setup();v.roster.revision=2;
- assert.throws(()=>verifyQuorum(v),/Invalid review-only Ed25519 signature/);
+ assert.throws(()=>verify(v),/Invalid review-only Ed25519 signature/);
  const w=setup();[w.endorsements[0].reviewer_id,w.endorsements[1].reviewer_id]=
   [w.endorsements[1].reviewer_id,w.endorsements[0].reviewer_id];
- assert.throws(()=>verifyQuorum(w),/signature key mismatch/);
+ assert.throws(()=>verify(w),/signature key mismatch/);
 });
 test('v7.105 refuses untrusted identity and noncanonical signature encoding',()=>{
  const v=setup();v.endorsements[0].reviewer_id='untrusted-reviewer';
- assert.throws(()=>verifyQuorum(v),/Untrusted reviewer identity/);
+ assert.throws(()=>verify(v),/Untrusted reviewer identity/);
  const w=setup();w.endorsements[0].signature=w.endorsements[0].signature.slice(0,-1)+'=';
- assert.throws(()=>verifyQuorum(w),/Invalid Ed25519 signature encoding/);
+ assert.throws(()=>verify(w),/Invalid Ed25519 signature encoding/);
 });
 test('v7.105 refuses non-Ed25519 reviewer certificates',()=>{
  const v=setup(),other=crypto.generateKeyPairSync('ec',{namedCurve:'prime256v1'});
  v.roster.reviewers[0].public_key_pem=other.publicKey.export({format:'pem',type:'spki'}).toString();
- assert.throws(()=>verifyQuorum(v),/Only Ed25519 reviewer keys allowed/);
+ assert.throws(()=>verify(v),/Only Ed25519 reviewer keys allowed/);
 });
 test('v7.105 refuses untrusted roster or missing explicit revocation flag',()=>{
  const v=setup();v.roster.reviewers[0].revoked=undefined;
- assert.throws(()=>verifyQuorum(v),/Missing explicit revocation status/);
- assert.throws(()=>verifyQuorum({...setup(),roster:null}),/Trusted external roster required/);
+ assert.throws(()=>verify(v),/Missing explicit revocation status/);
+ assert.throws(()=>verify({...setup(),roster:null}),/Trusted external roster required/);
+});
+
+test('v7.105 denies substituted reviewer roster when trusted external anchor is unchanged',()=>{
+ const v=setup(),trusted_roster_sha256=rosterDigest(v.roster);
+ v.roster.reviewers[0].revoked=true;
+ assert.throws(()=>verifyQuorum({...v,trusted_roster_sha256}),/Reviewer roster differs from externally pinned trust root/);
+});
+test('v7.105 denies missing independent reviewer roster anchor',()=>{
+ const v=setup();
+ assert.throws(()=>verifyQuorum(v),/Missing externally pinned reviewer roster hash/);
 });
