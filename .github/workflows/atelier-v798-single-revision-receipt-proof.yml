@@ -1,0 +1,113 @@
+name: Atelier v7.98 single-commit original proof coverage (HOLD)
+on:
+  push:
+    branches:
+      - feature/citadel-atelier-v798-receipt-provenance-20261207
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  scope-contract:
+    name: Unified candidate source-scope contract tests
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+      - run: node --test atelier/github-proof-v797-single-commit-shards.test.cjs atelier/github-proof-v798-receipt-provenance.test.cjs
+      - run: node atelier/github-proof-v797-single-commit-shards.cjs plan
+  original-proof-shard:
+    name: Original proof on same commit — ${{ matrix.scope }}
+    needs: scope-contract
+    runs-on: ubuntu-latest
+    timeout-minutes: 50
+    strategy:
+      fail-fast: false
+      max-parallel: 12
+      matrix:
+        scope:
+          - 'original'
+          - 'v46'
+          - 'v47to56'
+          - 'v57'
+          - 'v58to62'
+          - 'v63'
+          - 'v64'
+          - 'v65'
+          - 'v66'
+          - 'v67'
+          - 'v68'
+          - 'v69'
+          - 'v70'
+          - 'v71'
+          - 'v72'
+          - 'v73'
+          - 'v74'
+          - 'v75case1'
+          - 'v75case2'
+          - 'v75case3'
+          - 'v75case4'
+          - 'v75case5'
+          - 'v76'
+          - 'v77'
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+      - name: Materialize exact original source-bound test cases
+        shell: bash
+        env:
+          PROOF_SCOPE: ${{ matrix.scope }}
+        run: |
+          set -euo pipefail
+          node atelier/github-proof-v797-single-commit-shards.cjs prepare "${PROOF_SCOPE}" > /tmp/atelier-v797-pattern.txt
+          test -s /tmp/atelier-v797-pattern.txt
+      - name: Execute original cryptographic regressions and strict TAP receipt
+        shell: bash
+        env:
+          PROOF_SCOPE: ${{ matrix.scope }}
+        run: |
+          set -euo pipefail
+          cd atelier
+          pattern="$(cat /tmp/atelier-v797-pattern.txt)"
+          echo "Running exact original proof scope: ${PROOF_SCOPE}"
+          timeout --signal=TERM --kill-after=5s 2700s node --test --test-reporter=tap --test-name-pattern="${pattern}" ".generated-v797-${PROOF_SCOPE}.test.cjs" | tee ".generated-v797-${PROOF_SCOPE}.tap"
+          node github-proof-v797-single-commit-shards.cjs validate "${PROOF_SCOPE}"
+      - name: Upload source-exact successful receipt
+        uses: actions/upload-artifact@v4
+        with:
+          name: v798-receipt-${{ matrix.scope }}
+          path: atelier/.v797-receipts/${{ matrix.scope }}.json
+          if-no-files-found: error
+          retention-days: 30
+  unified-source-coverage:
+    name: Aggregate 167 same-SHA original proofs (HOLD)
+    needs: [scope-contract, original-proof-shard]
+    runs-on: ubuntu-latest
+    timeout-minutes: 8
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+      - name: Download all 24 same-workflow proof receipts
+        uses: actions/download-artifact@v4
+        with:
+          pattern: v798-receipt-*
+          merge-multiple: true
+          path: atelier/.v797-aggregated
+      - name: Fail closed if any source-exact original proof receipt is missing or invalid
+        run: node atelier/github-proof-v797-single-commit-shards.cjs aggregate atelier/.v797-aggregated
+      - name: Preserve mandatory independent full single-process gate
+        run: |
+          echo '167 source-original tests across independent jobs on one commit is NOT a single-process full-history PASS.'
+          echo 'GO-13: DRAFT / HOLD / DENY. No merge, key release, identity issuance or public deployment.'
