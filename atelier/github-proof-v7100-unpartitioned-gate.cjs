@@ -53,7 +53,7 @@ function validate(text){
  assert.equal(plans[0].count,167,'TAP plan must declare exactly 167 tests');
  assert.ok(startedResults&&plans[0].lineIndex>0,'Missing original TAP test results');
  assert.ok(footers.length===6&&footers.every(x=>x>plans[0].lineIndex),
-  'Six TAP summary counters must appear after plan');
+  'TAP footer must contain six summary counters after plan');
  assert.equal(failed.length,0,'Unsharded original proof TAP has failed cases');
  assert.equal(passed.length,167,'Unsharded original proof TAP did not execute all 167 cases');
  assert.deepEqual(passed.map(x=>x.ordinal),Array.from({length:167},(_,i)=>i+1),'Original TAP test ordinals are not complete');
