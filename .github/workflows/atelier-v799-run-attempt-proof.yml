@@ -2,7 +2,7 @@ name: Atelier v7.99 single-commit original proof coverage (HOLD)
 on:
   push:
     branches:
-      - feature/citadel-atelier-v799-receipt-provenance-20261207
+      - feature/citadel-atelier-v799-run-attempt-integrity-20261207
   workflow_dispatch:
 permissions:
   contents: read
@@ -18,7 +18,7 @@ jobs:
       - uses: actions/setup-node@v4
         with:
           node-version: '22'
-      - run: node --test atelier/github-proof-v797-single-commit-shards.test.cjs atelier/github-proof-v799-receipt-provenance.test.cjs
+      - run: node --test atelier/github-proof-v797-single-commit-shards.test.cjs atelier/github-proof-v798-receipt-provenance.test.cjs atelier/github-proof-v799-run-attempt-integrity.test.cjs
       - run: node atelier/github-proof-v797-single-commit-shards.cjs plan
   original-proof-shard:
     name: Original proof on same commit — ${{ matrix.scope }}
