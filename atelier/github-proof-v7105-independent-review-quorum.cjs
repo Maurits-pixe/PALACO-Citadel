@@ -31,9 +31,11 @@ function payloadFor(handoff,revision){
   review_receipt_sha256:handoff.receipt_sha256,roster_revision:revision,
   purpose:'REVIEW_ONLY',authorization:'DENY',release_approved:false});
 }
-function verifyQuorum({handoff,roster,endorsements}){
+function verifyQuorum({handoff,roster,endorsements,trusted_roster_sha256}){
  assert.ok(roster&&Object.getPrototypeOf(roster)===Object.prototype,'Trusted external roster required');
  assert.ok(Number.isSafeInteger(roster.revision)&&roster.revision>=1,'Invalid external roster revision');
+ assert.match(trusted_roster_sha256||'',/^[a-f0-9]{64}$/,'Missing externally pinned reviewer roster hash');
+ assert.equal(hash(canonical(roster)),trusted_roster_sha256,'Reviewer roster differs from externally pinned trust root');
  assert.ok(Array.isArray(roster.reviewers)&&roster.reviewers.length>=2&&roster.reviewers.length<=64,
   'At least two independently provisioned reviewers required');
  assert.ok(Array.isArray(endorsements)&&endorsements.length===2,'Exactly two independent review endorsements required');
@@ -80,4 +82,4 @@ function verifyQuorum({handoff,roster,endorsements}){
   quorum_verified_for_review_only:true,
   authorization:'DENY',release_approved:false,go13:'DRAFT / HOLD / DENY'});
 }
-module.exports={DOMAIN,canonical,payloadFor,verifyQuorum,fingerprint};
+module.exports={DOMAIN,canonical,payloadFor,verifyQuorum,fingerprint,rosterDigest:roster=>hash(canonical(roster))};
