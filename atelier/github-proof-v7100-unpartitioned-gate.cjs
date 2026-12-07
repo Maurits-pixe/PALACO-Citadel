@@ -16,15 +16,44 @@ function validate(text){
  assert.equal(typeof text,'string','Expected original TAP transcript');
  assert.ok(text.length>0&&Buffer.byteLength(text,'utf8')<=32*1024*1024,'TAP transcript missing or exceeds bounded size');
  const lines=text.split(/\r?\n/);
- const passed=[],failed=[],totals={};
- for(const line of lines){
-  let hit=/^ok ([1-9]\d*) - (.+)$/.exec(line.trim());
-  if(hit){passed.push({ordinal:Number(hit[1]),name:hit[2]});continue;}
-  hit=/^not ok ([1-9]\d*) - (.+)$/.exec(line.trim());
-  if(hit){failed.push({ordinal:Number(hit[1]),name:hit[2]});continue;}
-  hit=/^# (tests|pass|fail|skipped|cancelled|todo) (\d+)$/.exec(line.trim());
-  if(hit){assert.ok(!Object.hasOwn(totals,hit[1]),'Repeated TAP footer: '+hit[1]);totals[hit[1]]=Number(hit[2]);}
+ const nonempty=lines.map((value,index)=>({value:value.trim(),index})).filter(x=>x.value.length>0);
+ assert.equal(nonempty[0]?.value,'TAP version 13','Original TAP v13 header missing');
+ const passed=[],failed=[],totals={},plans=[],footers=[];
+ let startedResults=false,footerStarted=false;
+ for(let lineIndex=0;lineIndex<lines.length;lineIndex++){
+  const clean=lines[lineIndex].trim();
+  if(clean==='TAP version 13'&&lineIndex!==nonempty[0].index)
+   throw Error('Repeated TAP version declaration');
+  let hit=/^1\.\.(\d+)$/.exec(clean);
+  if(hit){
+   assert.ok(!footerStarted,'TAP plan must precede summary footer');
+   plans.push({count:Number(hit[1]),lineIndex});continue;
+  }
+  if(/^\d+\.\.\d+$/.test(clean))throw Error('Noncanonical TAP plan');
+  hit=/^ok ([1-9]\d*) - (.+)$/.exec(clean);
+  if(hit){
+   assert.ok(!footerStarted,'Test result appears after TAP summary');
+   startedResults=true;passed.push({ordinal:Number(hit[1]),name:hit[2]});continue;
+  }
+  hit=/^not ok ([1-9]\d*) - (.+)$/.exec(clean);
+  if(hit){
+   assert.ok(!footerStarted,'Failed test result appears after summary');
+   startedResults=true;failed.push({ordinal:Number(hit[1]),name:hit[2]});continue;
+  }
+  if(/^(?:not )?ok\b/.test(clean)&&!clean.startsWith('#'))
+   throw Error('Noncanonical TAP test result');
+  hit=/^# (tests|pass|fail|skipped|cancelled|todo) (\d+)$/.exec(clean);
+  if(hit){
+   footerStarted=true;footers.push(lineIndex);
+   assert.ok(!Object.hasOwn(totals,hit[1]),'Repeated TAP footer: '+hit[1]);
+   totals[hit[1]]=Number(hit[2]);
+  }
  }
+ assert.equal(plans.length,1,'Expected exactly one complete TAP plan');
+ assert.equal(plans[0].count,167,'TAP plan must declare exactly 167 tests');
+ assert.ok(startedResults&&plans[0].lineIndex>0,'Missing original TAP test results');
+ assert.ok(footers.length===6&&footers.every(x=>x>plans[0].lineIndex),
+  'Six TAP summary counters must appear after plan');
  assert.equal(failed.length,0,'Unsharded original proof TAP has failed cases');
  assert.equal(passed.length,167,'Unsharded original proof TAP did not execute all 167 cases');
  assert.deepEqual(passed.map(x=>x.ordinal),Array.from({length:167},(_,i)=>i+1),'Original TAP test ordinals are not complete');
