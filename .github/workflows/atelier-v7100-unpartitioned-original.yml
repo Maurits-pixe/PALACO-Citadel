@@ -1,0 +1,56 @@
+name: Atelier v7.100 unsharded original proof regression (DRAFT HOLD)
+on:
+  push:
+    branches:
+      - feature/citadel-atelier-v7100-unsharded-proof-20261207
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  unpartitioned-contract:
+    name: Nine adversarial original 167-case TAP contract checks
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+      - run: node --test atelier/github-proof-v7100-unpartitioned-gate.test.cjs
+      - run: node atelier/github-proof-v7100-unpartitioned-gate.cjs preflight
+  unpartitioned-original-history:
+    name: Single unsharded original 167-case cryptographic regression (bounded)
+    needs: unpartitioned-contract
+    runs-on: ubuntu-latest
+    timeout-minutes: 340
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+      - name: Require 167 exact original proof cases before execution
+        run: node atelier/github-proof-v7100-unpartitioned-gate.cjs preflight
+      - name: Execute the single complete original test file without test-name filters
+        shell: bash
+        run: |
+          set -euo pipefail
+          echo 'One original Node.js test file, 167 cases, no source modification or test-name filtering.'
+          timeout --signal=TERM --kill-after=10s 19800s node --test --test-reporter=tap atelier/github-checkpoint-attestation-witness-continuity.test.cjs | tee original-v7100-full-history.tap
+      - name: Require exact unsharded original 167/167 source-matched TAP PASS
+        run: node atelier/github-proof-v7100-unpartitioned-gate.cjs validate "$GITHUB_WORKSPACE/original-v7100-full-history.tap"
+      - name: Preserve fail-closed authorization and draft-only governance
+        run: |
+          echo 'Even a complete unpartitioned 167/167 PASS is NOT authorization for release.'
+          echo 'GO-13: DRAFT / HOLD / DENY. No merge, key release, custody transfer or deployment.'
+      - name: Preserve diagnostic original TAP transcript when available
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: atelier-v7100-unpartitioned-original-tap
+          path: original-v7100-full-history.tap
+          if-no-files-found: ignore
+          retention-days: 7
