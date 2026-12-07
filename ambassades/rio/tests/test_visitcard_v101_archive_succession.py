@@ -1,3 +1,4 @@
+import base64
 import sys
 import unittest
 from pathlib import Path
@@ -20,7 +21,7 @@ class SuccessionTests(unittest.TestCase):
            "old_roster_sha256":m._digest(self.roster(old)),
            "new_roster":self.roster(new),"go13":"HOLD"}
         def signatures(keys,role):
-            return {n:k.sign(m.DOMAIN+role+b"\x00"+m._canonical([n,p])).hex()
+            return {n:base64.urlsafe_b64encode(k.sign(m.DOMAIN+role+b"\x00"+m._canonical([n,p]))).rstrip(b"=").decode()
                     for n,k in keys.items()}
         return {"payload":p,"outgoing":signatures(old,b"OUTGOING"),
                 "incoming":signatures(new,b"INCOMING")}
