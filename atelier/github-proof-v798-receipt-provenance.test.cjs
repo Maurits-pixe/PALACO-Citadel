@@ -6,7 +6,7 @@ const {spawnSync}=require('node:child_process');
 const script=path.join(__dirname,'github-proof-v797-single-commit-shards.cjs');
 const realSha='a'.repeat(40),otherSha='b'.repeat(40);
 function execute(args,env){return spawnSync(process.execPath,[script,...args],{
- encoding:'utf8',timeout:12000,env:{...process.env,GITHUB_SHA:realSha,GITHUB_RUN_ID:'123456789',...env}});}
+ encoding:'utf8',timeout:12000,env:{...process.env,GITHUB_SHA:realSha,GITHUB_RUN_ID:'123456789',GITHUB_RUN_ATTEMPT:'2',...env}});}
 test('v7.98 rejects absent immutable commit identity',()=>{
  const r=execute(['aggregate','/missing-proofs'],{GITHUB_SHA:''});
  assert.notEqual(r.status,0);assert.match(r.stderr,/Missing immutable GitHub candidate SHA/);
@@ -22,7 +22,7 @@ function forgedReceipt(tamper){
  const manifest=JSON.parse(fs.readFileSync(path.join(__dirname,'.generated-v797-original.json'),'utf8'));
  const dir=fs.mkdtempSync(path.join(os.tmpdir(),'palaco-v798-'));
  const body={
-  key:'original',github_sha:realSha,github_run_id:'123456789',
+  key:'original',github_sha:realSha,github_run_id:'123456789',github_run_attempt:'2',
   source_sha256:manifest.source_sha256,prefix_sha256:manifest.prefix_sha256,
   original_names:manifest.selected,executed:6,passed:6,
   failed:0,skipped:0,tap_sha256:'c'.repeat(64),
