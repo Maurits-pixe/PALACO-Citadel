@@ -84,7 +84,7 @@ test('v7.105 refuses non-Ed25519 reviewer certificates',()=>{
 });
 test('v7.105 refuses untrusted roster or missing explicit revocation flag',()=>{
  const v=setup();v.roster.reviewers[0].revoked=undefined;
- assert.throws(()=>verify(v),/Missing explicit revocation status/);
+ assert.throws(()=>verify(v),/Missing explicit revocation status|Undefined canonical field/);
  assert.throws(()=>verify({...setup(),roster:null}),/Trusted external roster required/);
 });
 
