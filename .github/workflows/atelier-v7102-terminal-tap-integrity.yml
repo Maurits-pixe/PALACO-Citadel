@@ -1,0 +1,28 @@
+name: Atelier v7.102 terminal TAP integrity (DRAFT HOLD)
+on:
+  push:
+    branches:
+      - feature/citadel-atelier-v7102-tap-terminal-integrity-20261207
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  terminal-tap-integrity:
+    name: 29 adversarial original TAP contract regressions
+    runs-on: ubuntu-latest
+    timeout-minutes: 8
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+      - name: Require immutable 167-case source inventory
+        run: node atelier/github-proof-v7100-unpartitioned-gate.cjs preflight
+      - name: Exercise all 29 positive and adversarial TAP contract cases
+        run: node --test atelier/github-proof-v7100-unpartitioned-gate.test.cjs atelier/github-proof-v7101-tap-completeness.test.cjs atelier/github-proof-v7102-tap-terminal-integrity.test.cjs
+      - name: Keep original single-file cryptographic run as independent gate
+        run: |
+          echo 'Contract validation does not assert one-process historical proof PASS.'
+          echo 'GO-13: DRAFT / HOLD / DENY. No merge, key release, custody transfer or deployment.'
