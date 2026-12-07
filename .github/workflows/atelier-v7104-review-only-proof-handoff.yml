@@ -1,0 +1,43 @@
+name: Atelier v7.104 review-only independent proof handoff (HOLD)
+on:
+  push:
+    branches:
+      - feature/citadel-atelier-v7104-review-only-evidence-handoff-20261207
+  workflow_dispatch:
+permissions:
+  contents: read
+  actions: read
+  checks: read
+jobs:
+  handoff-adversarial-qa:
+    name: 9 review-only proof handoff attack regressions
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+      - run: node --test atelier/github-proof-v7104-review-only-evidence-handoff.test.cjs
+  independent-review-handoff:
+    name: Independent 167-case evidence review-only handoff gate
+    needs: handoff-adversarial-qa
+    runs-on: ubuntu-latest
+    timeout-minutes: 8
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+      - name: Fetch and verify exact original and independent GitHub actions proof
+        env:
+          GITHUB_TOKEN: ${{ github.token }}
+        run: node atelier/github-proof-v7104-review-only-evidence-handoff.cjs
+      - name: Explicit authority boundary
+        run: |
+          echo 'Evidence receipt is review-only and creates no release authority.'
+          echo 'GO-13 DRAFT / HOLD / DENY: no merge, public rollout, key release, custody transfer or root activation.'
