@@ -18,8 +18,16 @@ test('v7.98 rejects absent and malformed run identity',()=>{
  }
 });
 function forgedReceipt(tamper){
+ const prep=execute(['prepare','original']);assert.equal(prep.status,0,prep.stderr);
+ const manifest=JSON.parse(fs.readFileSync(path.join(__dirname,'.generated-v797-original.json'),'utf8'));
  const dir=fs.mkdtempSync(path.join(os.tmpdir(),'palaco-v798-'));
- const body={key:'original',github_sha:realSha,github_run_id:'123456789'};
+ const body={
+  key:'original',github_sha:realSha,github_run_id:'123456789',
+  source_sha256:manifest.source_sha256,prefix_sha256:manifest.prefix_sha256,
+  original_names:manifest.selected,executed:6,passed:6,
+  failed:0,skipped:0,tap_sha256:'c'.repeat(64),
+  release_approved:false,go13:'DRAFT / HOLD / DENY'
+ };
  Object.assign(body,tamper);
  fs.writeFileSync(path.join(dir,'original.json'),JSON.stringify(body));
  return dir;
