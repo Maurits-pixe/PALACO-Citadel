@@ -63,7 +63,7 @@ function validate(text){
  ];
  assert.deepEqual(terminal.slice(1,8),expectedTerminal,
   'TAP footer order or values differ from canonical Node.js original source result');
- const duration=/^# duration_ms (\\d+(?:\\.\\d+)?)$/.exec(terminal[8]);
+ const duration=/^# duration_ms (\d+(?:\.\d+)?)$/.exec(terminal[8]);
  assert.ok(duration,'Missing canonical terminal TAP duration');
  assert.ok(Number.isFinite(Number(duration[1]))&&Number(duration[1])>0,
   'Invalid original TAP duration');
