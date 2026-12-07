@@ -1,0 +1,43 @@
+name: Atelier v7.103 independently verified original unsharded proof (HOLD)
+on:
+  push:
+    branches:
+      - feature/citadel-atelier-v7103-unsharded-proof-provenance-20261207
+  workflow_dispatch:
+permissions:
+  contents: read
+  actions: read
+  checks: read
+jobs:
+  unsharded-provenance-qa:
+    name: 7 unsharded provenance attack regressions
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+      - run: node --test atelier/github-proof-v7103-unsharded-run-provenance.test.cjs
+  independent-unsharded-attestation:
+    name: Independent pinned 167-case unsharded proof attestation
+    needs: unsharded-provenance-qa
+    runs-on: ubuntu-latest
+    timeout-minutes: 8
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+      - name: Require actual pinned original candidate, GitHub check and 167 exact test names
+        env:
+          GITHUB_TOKEN: ${{ github.token }}
+        run: node atelier/github-proof-v7103-unsharded-run-provenance.cjs
+      - name: Maintain GO-13 fail-closed authorization
+        run: |
+          echo 'Original unsharded proof PASS does not authorize merge, issuance or public release.'
+          echo 'GO-13: DRAFT / HOLD / DENY.'
