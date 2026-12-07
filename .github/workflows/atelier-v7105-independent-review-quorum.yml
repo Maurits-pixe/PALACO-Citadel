@@ -1,0 +1,27 @@
+name: Atelier v7.105 independent reviewer quorum and revocation (HOLD)
+on:
+  push:
+    branches:
+      - feature/citadel-atelier-v7105-independent-review-quorum-20261207
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  reviewer-quorum-regression:
+    name: 10 independent Ed25519 reviewer and revocation checks
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+      - name: Run cryptographic negative and positive review-quorum tests
+        run: node --test atelier/github-proof-v7105-independent-review-quorum.test.cjs
+      - name: Require independent externally provisioned keys for real review
+        run: |
+          echo 'Unit test keys are ephemeral. No production reviewer trust roster is enrolled.'
+          echo 'No signature issuance and no independent reviewer approvals exist in this build.'
+          echo 'GO-13: DRAFT / HOLD / DENY. No merge, key release, custody transfer or deployment.'
