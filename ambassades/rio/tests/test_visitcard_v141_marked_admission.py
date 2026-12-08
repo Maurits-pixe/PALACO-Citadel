@@ -40,9 +40,9 @@ class MarkedAdmissionTests(unittest.TestCase):
                 return_value=(True,"TEST_REPLAY")):
             return current.verify_marked_publication(**args)
 
-    def test_authentic_marker_admits(self):
-        self.assertTrue(self.verify()[0])
-        self.assertEqual(self.f.counts(),(2,2,1))
+    def test_authentic_marker_alone_no_longer_admits(self):
+        self.assertEqual(self.verify(),(False,"LEGACY_RUNTIME_ROUTE_DISABLED"))
+        self.assertEqual(self.f.counts(),(1,1,1))
 
     def test_marker_activation_idempotent(self):
         self.assertEqual(marker.activate(db=self.db,identity=self.identity,**self.config),
