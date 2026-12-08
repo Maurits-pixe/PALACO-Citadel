@@ -348,7 +348,7 @@ function portableFixture(){
   return {archive,trust,snapshotSha};
  }catch(error){fs.rmSync(v.directory,{recursive:true,force:true});throw error;}
 }
-const repin=v=>{v.trust.expected_archive_sha256=sha(JSON.stringify(v.archive));};
+const repinPortable=v=>{v.trust.expected_archive_sha256=sha(JSON.stringify(v.archive));};
 test('v7.121 independently verifies both custody-signed checkpoint rotations AFTER original source folder deleted',()=>{
  const v=portableFixture(),r=verifyPortable(v);
  assert.equal(r.transition_count,2);assert.equal(r.portable_review_only_verified,true);
@@ -364,15 +364,15 @@ test('v7.121 rejects altered archive before external archive repinning',()=>{
  assert.throws(()=>verifyPortable(v),/Portable checkpoint archive digest differs/);
 });
 test('v7.121 rejects missing original committed custody snapshot',()=>{
- const v=portableFixture();delete v.archive.custody_snapshots[v.snapshotSha];repin(v);
+ const v=portableFixture();delete v.archive.custody_snapshots[v.snapshotSha];repinPortable(v);
  assert.throws(()=>verifyPortable(v),/Bounded original custody snapshots required|Missing exact original custody snapshot bytes/);
 });
 test('v7.121 rejects byte-substituted original custody snapshot even with repinned archive',()=>{
- const v=portableFixture();v.archive.custody_snapshots[v.snapshotSha]+=' ';repin(v);
+ const v=portableFixture();v.archive.custody_snapshots[v.snapshotSha]+=' ';repinPortable(v);
  assert.throws(()=>verifyPortable(v),/Historical custody snapshot SHA mismatch/);
 });
 test('v7.121 refuses forged original custody head even with independent archive repin',()=>{
- const v=portableFixture();v.archive.entries[0].evidence.pins.head_sha256='0'.repeat(64);repin(v);
+ const v=portableFixture();v.archive.entries[0].evidence.pins.head_sha256='0'.repeat(64);repinPortable(v);
  assert.throws(()=>verifyPortable(v),/Custody pins differ from independently pinned original/);
 });
 test('v7.121 refuses a missing externally pinned custody original',()=>{
@@ -389,17 +389,17 @@ test('v7.121 rejects deleted external checkpoint SHA anchor',()=>{
 });
 test('v7.121 rejects forged old-quorum handoff signature after archive repin',()=>{
  const v=portableFixture(),e=v.archive.entries[1].evidence;
- e.successor_approvals[0].signature=e.successor_approvals[1].signature;repin(v);
+ e.successor_approvals[0].signature=e.successor_approvals[1].signature;repinPortable(v);
  assert.throws(()=>verifyPortable(v),/Invalid independent checkpoint signature/);
 });
 test('v7.121 rejects forged new-quorum signature with repinned archive',()=>{
  const v=portableFixture(),e=v.archive.entries[1].evidence;
- e.next_signatures[0].signature=e.next_signatures[1].signature;repin(v);
+ e.next_signatures[0].signature=e.next_signatures[1].signature;repinPortable(v);
  assert.throws(()=>verifyPortable(v),/Original signed successor checkpoint digest mismatch/);
 });
 test('v7.121 rejects historical checkpoint predecessor split view',()=>{
  const v=portableFixture(),e=v.archive.entries[1].evidence;
- e.previous_checkpoint.head_sha256='0'.repeat(64);repin(v);
+ e.previous_checkpoint.head_sha256='0'.repeat(64);repinPortable(v);
  assert.throws(()=>verifyPortable(v),/Historical checkpoint predecessor payload split view/);
 });
 test('v7.121 rejects independent conflicting same-sequence checkpoint views',()=>{
@@ -415,7 +415,7 @@ test('v7.121 rejects independent successor split-view receipt',()=>{
  assert.throws(()=>verifyPortable(v),/Conflicting independent historical checkpoint observation/);
 });
 test('v7.121 rejects old head rollback with otherwise untouched original archive',()=>{
- const v=portableFixture();v.archive.entries.pop();repin(v);
+ const v=portableFixture();v.archive.entries.pop();repinPortable(v);
  assert.throws(()=>verifyPortable(v),/Independent latest portable checkpoint succession head mismatch/);
 });
 test('v7.121 refuses independently substituted historic rollback floor',()=>{
@@ -423,10 +423,10 @@ test('v7.121 refuses independently substituted historic rollback floor',()=>{
  assert.throws(()=>verifyPortable(v),/Independent historical checkpoint succession floor mismatch/);
 });
 test('v7.121 rejects forged authority field in otherwise repinned portable archive',()=>{
- const v=portableFixture();v.archive.release_approved=true;repin(v);
+ const v=portableFixture();v.archive.release_approved=true;repinPortable(v);
  assert.throws(()=>verifyPortable(v),/Unexpected portable checkpoint archive fields/);
 });
 test('v7.121 rejects a duplicate checkpoint transition sequence',()=>{
- const v=portableFixture();v.archive.entries[1].sequence=1;repin(v);
+ const v=portableFixture();v.archive.entries[1].sequence=1;repinPortable(v);
  assert.throws(()=>verifyPortable(v),/Portable checkpoint succession gap or reorder/);
 });
