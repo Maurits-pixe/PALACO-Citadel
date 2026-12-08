@@ -45,10 +45,10 @@ def subject(identity,history,previous_history):
             "previous_count":len(previous_history),
             "previous_sha256":_digest(previous_history),"go13":"HOLD"}
 
-def verify_highwater(*,db,identity,history,previous_history,
+def _verify_in_transaction(*,db,identity,history,previous_history,
         pinned_previous_sha256,pinned_checkpoint_sha256,checkpoint,witness_keys):
     try:
-        if type(db) is not sqlite3.Connection or db.in_transaction:
+        if type(db) is not sqlite3.Connection or not db.in_transaction:
             return False,"HIGHWATER_RUNTIME_INVALID"
         expected=subject(identity,history,previous_history)
         if expected["previous_sha256"]!=pinned_previous_sha256:
@@ -68,18 +68,30 @@ def verify_highwater(*,db,identity,history,previous_history,
             Ed25519PublicKey.from_public_bytes(key).verify(
                 _sig(checkpoint["signatures"][name]),
                 DOMAIN+name.encode()+b"\x00"+_canonical(expected))
-        db.execute("BEGIN")
-        try:
-            if db.execute("SELECT singleton,identity FROM rio_v124_identity").fetchall()!=[(1,identity)]:
-                return False,"HIGHWATER_REGISTRY_IDENTITY_MISMATCH"
-            rows=db.execute("SELECT challenge,receipt_sha256 FROM rio_v124_consumed LIMIT ?",(MAX_RECORDS+1,)).fetchall()
-            if len(rows)>MAX_RECORDS or len(rows)!=len(history) or set(rows)!=validate_history(history):
-                return False,"HIGHWATER_LOCAL_HISTORY_DIVERGENCE"
-            return True,"VERIFIED_CONSUMPTION_HIGHWATER_INFORMATIONAL_HOLD"
-        finally:
-            db.rollback()
+        if db.execute("SELECT singleton,identity FROM rio_v124_identity").fetchall()!=[(1,identity)]:
+            return False,"HIGHWATER_REGISTRY_IDENTITY_MISMATCH"
+        rows=db.execute("SELECT challenge,receipt_sha256 FROM rio_v124_consumed LIMIT ?",(MAX_RECORDS+1,)).fetchall()
+        if len(rows)>MAX_RECORDS or len(rows)!=len(history) or set(rows)!=validate_history(history):
+            return False,"HIGHWATER_LOCAL_HISTORY_DIVERGENCE"
+        return True,"VERIFIED_CONSUMPTION_HIGHWATER_INFORMATIONAL_HOLD"
     except (sqlite3.Error,ValueError,TypeError,KeyError,AttributeError,IndexError,
             OverflowError,RecursionError,InvalidSignature):
+        return False,"INVALID_CONSUMPTION_HIGHWATER"
+
+def verify_highwater(*,db,identity,history,previous_history,
+        pinned_previous_sha256,pinned_checkpoint_sha256,checkpoint,witness_keys):
+    try:
+        if type(db) is not sqlite3.Connection or db.in_transaction:
+            return False,"HIGHWATER_RUNTIME_INVALID"
+        db.execute("BEGIN")
+        try:
+            return _verify_in_transaction(db=db,identity=identity,history=history,
+                previous_history=previous_history,pinned_previous_sha256=pinned_previous_sha256,
+                pinned_checkpoint_sha256=pinned_checkpoint_sha256,checkpoint=checkpoint,
+                witness_keys=witness_keys)
+        finally:
+            db.rollback()
+    except sqlite3.Error:
         return False,"INVALID_CONSUMPTION_HIGHWATER"
 
 def execution_permitted(*args,**kwargs):
