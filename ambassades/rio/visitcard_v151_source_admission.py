@@ -1,6 +1,7 @@
 """Draft v15.1: bind supplied runtime evidence to signed source and Git objects."""
 import sqlite3
 from visitcard_v154_evidence_identity import evidence_identity
+from visitcard_v156_evidence_custody import capture,materialize
 from visitcard_v151_source_binding import verify_source_binding
 from visitcard_v142_runtime_attestation import verify_runtime
 from visitcard_v139_admission_marker import _validate, _schema
@@ -45,8 +46,12 @@ def verify_source_admitted_publication(*,db,replay_parameters,previous_ledger,
             return False,"INVALID_CONSUMPTION_RUNTIME"
         db.execute("BEGIN IMMEDIATE")
         try:
-            initial_evidence=evidence_identity(marker=admission_marker,
-                runtime=runtime_attestation,source=source_evidence)
+            original=dict(marker=admission_marker,runtime=runtime_attestation,source=source_evidence)
+            frozen,initial_evidence=capture(**original)
+            working=materialize(frozen)
+            admission_marker=working["marker"]
+            runtime_attestation=working["runtime"]
+            source_evidence=working["source"]
             if not _marker_ok(db,registry_identity,admission_marker):
                 return False,"MANDATORY_ADMISSION_MARKER_INVALID"
             runtime_result=_runtime_ok(registry_identity,admission_marker,runtime_attestation)
@@ -59,6 +64,20 @@ def verify_source_admitted_publication(*,db,replay_parameters,previous_ledger,
                 return source_result
             if evidence_identity(marker=admission_marker,runtime=runtime_attestation,
                     source=source_evidence)!=initial_evidence:
+                return False,"CONSTITUTIONAL_EVIDENCE_IDENTITY_DIVERGENCE"
+            if evidence_identity(**original)!=initial_evidence:
+                # Preserve specific cryptographic rejection reasons for invalid
+                # external replacements, without using them for any write.
+                if not _marker_ok(db,registry_identity,original["marker"]):
+                    return False,"MANDATORY_ADMISSION_MARKER_INVALID"
+                changed=_runtime_ok(registry_identity,original["marker"],original["runtime"])
+                if changed!=(True,"VERIFIED_RUNTIME_SNAPSHOT_INFORMATIONAL_HOLD"):
+                    return changed
+                changed=verify_source_binding(identity=registry_identity,
+                    marker_pin=original["marker"]["pin"],runtime=original["runtime"],
+                    evidence=original["source"])
+                if changed!=(True,"VERIFIED_SOURCE_RUNTIME_BINDING_HOLD"):
+                    return changed
                 return False,"CONSTITUTIONAL_EVIDENCE_IDENTITY_DIVERGENCE"
             if db.execute("SELECT singleton,identity FROM rio_v124_identity").fetchall()!=[(1,registry_identity)]:
                 return False,"REGISTRY_IDENTITY_MISMATCH"
@@ -149,6 +168,20 @@ def verify_source_admitted_publication(*,db,replay_parameters,previous_ledger,
             if evidence_identity(marker=admission_marker,runtime=runtime_attestation,
                     source=source_evidence)!=initial_evidence:
                 return False,"CONSTITUTIONAL_EVIDENCE_IDENTITY_DIVERGENCE"
+            if evidence_identity(**original)!=initial_evidence:
+                # Preserve specific cryptographic rejection reasons for invalid
+                # external replacements, without using them for any write.
+                if not _marker_ok(db,registry_identity,original["marker"]):
+                    return False,"MANDATORY_ADMISSION_MARKER_INVALID"
+                changed=_runtime_ok(registry_identity,original["marker"],original["runtime"])
+                if changed!=(True,"VERIFIED_RUNTIME_SNAPSHOT_INFORMATIONAL_HOLD"):
+                    return changed
+                changed=verify_source_binding(identity=registry_identity,
+                    marker_pin=original["marker"]["pin"],runtime=original["runtime"],
+                    evidence=original["source"])
+                if changed!=(True,"VERIFIED_SOURCE_RUNTIME_BINDING_HOLD"):
+                    return changed
+                return False,"CONSTITUTIONAL_EVIDENCE_IDENTITY_DIVERGENCE"
             next_history=history+[{"sequence":len(history)+1,"challenge":challenge,
                                   "receipt_sha256":_digest(receipt)}]
             expected_rows=validate_history(next_history)
@@ -171,6 +204,20 @@ def verify_source_admitted_publication(*,db,replay_parameters,previous_ledger,
                 return source_result
             if evidence_identity(marker=admission_marker,runtime=runtime_attestation,
                     source=source_evidence)!=initial_evidence:
+                return False,"CONSTITUTIONAL_EVIDENCE_IDENTITY_DIVERGENCE"
+            if evidence_identity(**original)!=initial_evidence:
+                # Preserve specific cryptographic rejection reasons for invalid
+                # external replacements, without using them for any write.
+                if not _marker_ok(db,registry_identity,original["marker"]):
+                    return False,"MANDATORY_ADMISSION_MARKER_INVALID"
+                changed=_runtime_ok(registry_identity,original["marker"],original["runtime"])
+                if changed!=(True,"VERIFIED_RUNTIME_SNAPSHOT_INFORMATIONAL_HOLD"):
+                    return changed
+                changed=verify_source_binding(identity=registry_identity,
+                    marker_pin=original["marker"]["pin"],runtime=original["runtime"],
+                    evidence=original["source"])
+                if changed!=(True,"VERIFIED_SOURCE_RUNTIME_BINDING_HOLD"):
+                    return changed
                 return False,"CONSTITUTIONAL_EVIDENCE_IDENTITY_DIVERGENCE"
             db.commit()
             return True,"GENERATION_RECEIPT_CONSUMED_PUBLICATION_QUEUED_HOLD"
