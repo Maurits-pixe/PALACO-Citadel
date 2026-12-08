@@ -8,6 +8,7 @@ import visitcard_v142_runtime_attestation as rt
 import visitcard_v147_source_provenance as src
 import visitcard_v151_source_admission as current
 import visitcard_v182_recovery_quarantine as quarantine
+import visitcard_v186_quarantine_checkpoint as qcp
 import visitcard_v171_external_activation_state as state
 import visitcard_v151_source_binding as binding
 import visitcard_v118_quarantine_gate as custody
@@ -21,6 +22,9 @@ class SourceAdmissionTests(unittest.TestCase):
         self.addCleanup(self.r.doCleanups)
         quarantine.initialize(self.r.f.db,identity=self.r.f.identity)
         self.quarantine_pin=_digest([])
+        self.quarantine_private={n:Ed25519PrivateKey.generate() for n in ('qcp-a','qcp-b')}
+        self.quarantine_keys={n:k.public_key().public_bytes_raw() for n,k in self.quarantine_private.items()}
+        self.sign_quarantine()
         self.g=git_fixture.GitObjectProofTests("test_valid_independent_git_objects")
         self.g.setUp()
         self.r.config["files"]={n:self.g.files[n] for n in rt.REQUIRED}
@@ -42,6 +46,16 @@ class SourceAdmissionTests(unittest.TestCase):
         self.external_state_config=dict(external_state=env,expected_state_sha256=_digest(env),
             state_keys=self.state_keys)
 
+    def sign_quarantine(self):
+        p=qcp.subject(self.r.f.identity,self.r.f.config["pin"],[],self.quarantine_keys)
+        env={"payload":p,"signatures":{n:base64.urlsafe_b64encode(
+            k.sign(qcp.DOMAIN+n.encode()+b"\x00"+_canonical(p))).rstrip(b"=").decode()
+            for n,k in self.quarantine_private.items()}}
+        self.quarantine_checkpoint_config=dict(history=[],previous_history=[],
+            checkpoint=env,expected_checkpoint_sha256=_digest(env),
+            previous_checkpoint=env,expected_previous_sha256=_digest(env),
+            witness_keys=self.quarantine_keys)
+
     def sign(self):
         p=src.subject(identity=self.r.f.identity,marker_pin=self.r.f.config["pin"],
             release_pin=self.r.config["release_sha256"],
@@ -57,7 +71,8 @@ class SourceAdmissionTests(unittest.TestCase):
             publication_admission=f.f.admission,admission_marker=f.config,
             runtime_attestation=self.r.config,source_evidence=self.evidence,
             external_state_config=self.external_state_config,
-            quarantine_history_sha256=self.quarantine_pin)
+            quarantine_history_sha256=self.quarantine_pin,
+            quarantine_checkpoint_config=self.quarantine_checkpoint_config)
         args.update(changes)
         with patch.object(custody,"verify_rotated_attested_replay",
                 return_value=(True,"TEST_REPLAY"),side_effect=side_effect):
