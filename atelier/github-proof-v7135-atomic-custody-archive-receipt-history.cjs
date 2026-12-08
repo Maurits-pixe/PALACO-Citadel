@@ -7,7 +7,7 @@ const path=require('node:path');
 const crypto=require('node:crypto');
 const {canonical}=require('./github-proof-v7105-independent-review-quorum.cjs');
 const {GENESIS_SHA256,verifyCustodyArchiveReceiptHistory}=
- require('./github-proof-v7130-custody-archive-receipt-history.cjs');
+ require('./github-proof-v7134-custody-archive-receipt-history.cjs');
 const FILE='custody-archive-receipts-v7135.json';
 const LOCK='custody-archive-receipts-v7135.lock';
 const MAX_BYTES=8*1024*1024;
