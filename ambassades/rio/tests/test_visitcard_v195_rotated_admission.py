@@ -5,6 +5,7 @@ from unittest.mock import patch
 import test_visitcard_v152_source_admission as fixture
 import test_visitcard_v191_quarantine_succession as signing
 import visitcard_v190_quarantine_succession as succession
+import visitcard_v196_succession_publication as publication
 import visitcard_v192_rotated_quarantine_checkpoint as checkpoint
 import visitcard_v151_source_admission as admission
 from visitcard_v173_state_transition import roster
@@ -44,8 +45,26 @@ class RotatedAdmissionTests(unittest.TestCase):
             expected_checkpoint_sha256=_digest(new),previous_checkpoint=old,
             expected_previous_sha256=_digest(old),previous_generation=1,succession_config=cfg)
 
+        genesis=envelope(0,s.initial)
+        pins=[_digest(genesis),_digest(old),_digest(new)]
+        receipts=[]
+        previous=publication.GENESIS
+        for g,pin in enumerate(pins):
+            p=publication.subject(identity=s.identity,marker_pin=s.marker,generation=g,
+                succession_prefix=lineage[:g],checkpoint_pin=pin,
+                previous_receipt_pin=previous,publication_keys=self.f.publication_keys)
+            env=s.envelope(p,publication.DOMAIN,self.f.publication_private)
+            receipts.append(env)
+            previous=_digest(env)
+        self.pub_config=dict(receipts=receipts,previous_receipts=receipts[:2],
+            expected_receipts_sha256=_digest(receipts),
+            expected_previous_receipts_sha256=_digest(receipts[:2]),
+            publication_keys=self.f.publication_keys,
+            expected_publication_roster_sha256=roster(self.f.publication_keys))
+
     def verify(self,**changes):
-        args=dict(quarantine_checkpoint_config=self.config,**changes)
+        args=dict(quarantine_checkpoint_config=self.config,succession_publication_config=self.pub_config)
+        args.update(changes)
         return self.f.verify(**args)
 
     def unchanged(self):
