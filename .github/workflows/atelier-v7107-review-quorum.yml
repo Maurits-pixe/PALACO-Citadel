@@ -1,0 +1,32 @@
+name: Atelier v7.107 history-bound reviewer quorum DRAFT
+on:
+  pull_request:
+    paths:
+      - 'atelier/github-proof-v7105-independent-review-quorum*'
+      - 'atelier/github-proof-v7106-reviewer-history-continuity*'
+      - 'atelier/github-proof-v7107-history-bound-quorum*'
+      - '.github/workflows/atelier-v7107-review-quorum.yml'
+  workflow_dispatch:
+permissions:
+  contents: read
+concurrency:
+  group: atelier-v7107-${{ github.ref }}
+  cancel-in-progress: true
+jobs:
+  verify-review-only:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: ${{ github.event.pull_request.head.sha || github.sha }}
+          persist-credentials: false
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+      - name: Verify v7.105 through v7.107 security regression suites
+        run: |
+          node --test atelier/github-proof-v7105-independent-review-quorum.test.cjs atelier/github-proof-v7106-reviewer-history-continuity.test.cjs atelier/github-proof-v7107-history-bound-quorum.test.cjs
+      - name: Enforce GO-13 hold-only code contract
+        run: |
+          node -e "const fs=require('fs'); const s=fs.readFileSync('atelier/github-proof-v7107-history-bound-quorum.cjs','utf8'); if(!s.includes(\"authorization:'DENY'\")||!s.includes('release_approved:false')) process.exit(1);"
