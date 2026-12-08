@@ -376,7 +376,7 @@ function receiptFixture(){
 }
 const {GENESIS_SHA256:ARCHIVE_HISTORY_GENESIS,entryDigest:archiveEntryDigest,
  verifyArchiveReceiptHistory:verifyArchiveHistory}=require('./github-proof-v7123-independent-archive-receipt-ledger.cjs');
-function historyFixture(){
+function archiveReceiptHistoryFixture(){
  const a=receiptFixture(),b=receiptFixture();
  b.payload=archiveReceiptPayload({receipt_id:'checkpoint-archive-receipt-00000002',
   receipt_sequence:2,previous_receipt_sha256:a.external_receipt_sha256,
@@ -403,77 +403,77 @@ function historyFixture(){
   external_receipt_observations:[]};
 }
 test('v7.123 verifies two historically linked independently signed archive receipts',()=>{
- const v=historyFixture(),r=verifyArchiveHistory(v);
+ const v=archiveReceiptHistoryFixture(),r=verifyArchiveHistory(v);
  assert.equal(r.receipt_count,2);assert.equal(r.review_only_verified,true);
  assert.equal(r.receipts[0].independent_witnesses_verified,2);
  assert.equal(r.authorization,'DENY');assert.equal(r.release_approved,false);
 });
 test('v7.123 refuses rollback to old ledger head',()=>{
- const v=historyFixture();v.entries.pop();
+ const v=archiveReceiptHistoryFixture();v.entries.pop();
  assert.throws(()=>verifyArchiveHistory(v),/Independent latest archive receipt ledger head mismatch/);
 });
 test('v7.123 refuses changed previous entry digest',()=>{
- const v=historyFixture();v.entries[1].previous_sha256='0'.repeat(64);
+ const v=archiveReceiptHistoryFixture();v.entries[1].previous_sha256='0'.repeat(64);
  assert.throws(()=>verifyArchiveHistory(v),/Historical archive receipt predecessor mismatch/);
 });
 test('v7.123 refuses reordered or duplicated ledger sequence',()=>{
- const v=historyFixture();v.entries[1].sequence=1;
+ const v=archiveReceiptHistoryFixture();v.entries[1].sequence=1;
  assert.throws(()=>verifyArchiveHistory(v),/Historical archive receipt ledger gap\/reordering/);
 });
 test('v7.123 refuses replay of original receipt ID',()=>{
- const v=historyFixture();v.entries[1].evidence.payload.receipt_id=v.entries[0].evidence.payload.receipt_id;
+ const v=archiveReceiptHistoryFixture();v.entries[1].evidence.payload.receipt_id=v.entries[0].evidence.payload.receipt_id;
  assert.throws(()=>verifyArchiveHistory(v),/Historical receipt ID replay/);
 });
 test('v7.123 refuses forged original predecessor receipt continuity',()=>{
- const v=historyFixture();v.entries[1].evidence.payload.previous_receipt_sha256='0'.repeat(64);
+ const v=archiveReceiptHistoryFixture();v.entries[1].evidence.payload.previous_receipt_sha256='0'.repeat(64);
  assert.throws(()=>verifyArchiveHistory(v),/Historical archive receipt predecessor continuity mismatch/);
 });
 test('v7.123 refuses missing independent original receipt SHA',()=>{
- const v=historyFixture();delete v.external_original_receipt_pins['checkpoint-archive-receipt-00000002'];
+ const v=archiveReceiptHistoryFixture();delete v.external_original_receipt_pins['checkpoint-archive-receipt-00000002'];
  assert.throws(()=>verifyArchiveHistory(v),/Missing independently pinned original signed archive receipt/);
 });
 test('v7.123 refuses historical receipt SHA fork from out-of-band trust',()=>{
- const v=historyFixture();v.external_original_receipt_pins['checkpoint-archive-receipt-00000002']='f'.repeat(64);
+ const v=archiveReceiptHistoryFixture();v.external_original_receipt_pins['checkpoint-archive-receipt-00000002']='f'.repeat(64);
  assert.throws(()=>verifyArchiveHistory(v),/Historical original receipt differs from independent pin/);
 });
 test('v7.123 refuses missing historical independent witness roster',()=>{
- const v=historyFixture();delete v.independent_archival_witness_rosters['checkpoint-archive-receipt-00000002'];
+ const v=archiveReceiptHistoryFixture();delete v.independent_archival_witness_rosters['checkpoint-archive-receipt-00000002'];
  assert.throws(()=>verifyArchiveHistory(v),/Missing independently pinned original archival witness roster/);
 });
 test('v7.123 refuses historical independent witness key rotation substitution',()=>{
- const v=historyFixture();v.independent_archival_witness_rosters['checkpoint-archive-receipt-00000002']=['0'.repeat(64),'1'.repeat(64)];
+ const v=archiveReceiptHistoryFixture();v.independent_archival_witness_rosters['checkpoint-archive-receipt-00000002']=['0'.repeat(64),'1'.repeat(64)];
  assert.throws(()=>verifyArchiveHistory(v),/Historical witness roster differs from independent pin/);
 });
 test('v7.123 refuses forged original Ed25519 receipt signature',()=>{
- const v=historyFixture(),e=v.entries[1].evidence;
+ const v=archiveReceiptHistoryFixture(),e=v.entries[1].evidence;
  e.attestations[0].signature=e.attestations[1].signature;
  assert.throws(()=>verifyArchiveHistory(v),/Invalid independent archival receipt signature/);
 });
 test('v7.123 refuses an independent historical receipt rollback floor substitution',()=>{
- const v=historyFixture();v.pins.floor_sha256='0'.repeat(64);
+ const v=archiveReceiptHistoryFixture();v.pins.floor_sha256='0'.repeat(64);
  assert.throws(()=>verifyArchiveHistory(v),/Independent historical receipt rollback floor mismatch/);
 });
 test('v7.123 refuses an independent receipt floor missing from archived history',()=>{
- const v=historyFixture();v.pins.floor_sequence=3;
+ const v=archiveReceiptHistoryFixture();v.pins.floor_sequence=3;
  assert.throws(()=>verifyArchiveHistory(v),/Historical receipts below independently pinned rollback floor/);
 });
 test('v7.123 refuses conflicting external original receipt observation',()=>{
- const v=historyFixture();v.external_receipt_observations=[
+ const v=archiveReceiptHistoryFixture();v.external_receipt_observations=[
  {receipt_id:'checkpoint-archive-receipt-00000002',receipt_sha256:'0'.repeat(64)}];
  assert.throws(()=>verifyArchiveHistory(v),/Conflicting independent published archive receipt/);
 });
 test('v7.123 refuses contradictory original receipt observations from two sources',()=>{
- const v=historyFixture();v.external_receipt_observations=[
+ const v=archiveReceiptHistoryFixture();v.external_receipt_observations=[
  {receipt_id:'checkpoint-archive-receipt-00000002',receipt_sha256:'1'.repeat(64)},
  {receipt_id:'checkpoint-archive-receipt-00000002',receipt_sha256:'2'.repeat(64)}];
  assert.throws(()=>verifyArchiveHistory(v),/Independent sources report conflicting original archive receipts/);
 });
 test('v7.123 refuses forged production GO field in historical receipt evidence',()=>{
- const v=historyFixture();v.entries[0].evidence.root_activation=true;
+ const v=archiveReceiptHistoryFixture();v.entries[0].evidence.root_activation=true;
  assert.throws(()=>verifyArchiveHistory(v),/Unexpected original archive receipt evidence fields/);
 });
 test('v7.123 refuses altered historical portable archive bytes',()=>{
- const v=historyFixture(),e=v.entries[1].evidence;
+ const v=archiveReceiptHistoryFixture(),e=v.entries[1].evidence;
  e.archive.entries[0].sequence=9;
  assert.throws(()=>verifyArchiveHistory(v),/Portable checkpoint archive digest differs from external anchor/);
 });
