@@ -27,6 +27,9 @@ def verify_marked_publication(*,db,replay_parameters,previous_ledger,
             return False,"INVALID_CONSUMPTION_RUNTIME"
         db.execute("BEGIN IMMEDIATE")
         try:
+            # Draft migration: marked registries must use the runtime-attested route.
+            if db.execute("SELECT 1 FROM main.sqlite_schema WHERE lower(name)='rio_v136_admission_required' LIMIT 1").fetchone():
+                return False,"LEGACY_RUNTIME_ROUTE_DISABLED"
             if not _marker_ok(db,registry_identity,admission_marker):
                 return False,"MANDATORY_ADMISSION_MARKER_INVALID"
             if db.execute("SELECT singleton,identity FROM rio_v124_identity").fetchall()!=[(1,registry_identity)]:
