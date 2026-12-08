@@ -349,7 +349,7 @@ function portableFixture(){
  }catch(error){fs.rmSync(v.directory,{recursive:true,force:true});throw error;}
 }
 const repinPortable=v=>{v.trust.expected_archive_sha256=sha(JSON.stringify(v.archive));};
-const {DOMAIN:ARCHIVE_RECEIPT_DOMAIN,GENESIS_RECEIPT_SHA256,receiptPayload,verifyArchiveReceipt}
+const {DOMAIN:ARCHIVE_RECEIPT_DOMAIN,GENESIS_RECEIPT_SHA256,receiptPayload:archiveReceiptPayload,verifyArchiveReceipt}
  =require('./github-proof-v7122-independent-archive-receipts.cjs');
 function receiptFixture(){
  const {archive,trust}=portableFixture();
@@ -359,7 +359,7 @@ function receiptFixture(){
   public_key_pem:k.publicKey.export({format:'pem',type:'spki'}).toString(),
   spki_sha256:fingerprint(k.publicKey)
  }));
- const payload=receiptPayload({
+ const payload=archiveReceiptPayload({
   receipt_id:'checkpoint-archive-receipt-00000001',receipt_sequence:1,
   previous_receipt_sha256:GENESIS_RECEIPT_SHA256,
   archive_sha256:trust.expected_archive_sha256,
