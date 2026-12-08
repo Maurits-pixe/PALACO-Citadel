@@ -1,5 +1,7 @@
 'use strict';
 // v7.110 — single-host, fail-closed atomic local snapshot writer and recovery verifier.
+// Preserve signed legacy handoff object ordering because v7.105 binds JSON.stringify(body).
+// Entry ledger SHA-256 remains independently canonicalized by v7.109.
 // The independently authenticated latest/floor anchors MUST come from outside this directory.
 // This module neither publishes pins nor proves off-host durability/independence.
 const fs=require('node:fs');
@@ -38,7 +40,7 @@ function parseSnapshot(raw){
  assert.deepEqual(Object.keys(value).sort(),['entries','schema'],'Unexpected snapshot fields');
  assert.equal(value.schema,'palaco.citadel.atelier.durable-review-receipts/1','Wrong snapshot schema');
  assert.ok(Array.isArray(value.entries),'Missing stored receipt entries');
- assert.equal(canonical(value),raw,'Noncanonical stored snapshot bytes');
+ assert.equal(JSON.stringify(value),raw,'Noncanonical stored snapshot bytes');
  return value.entries;
 }
 function inspect({directory,anchors,trust}){
@@ -47,7 +49,7 @@ function inspect({directory,anchors,trust}){
  assert.ok(fs.existsSync(filename),'Missing committed snapshot (no implicit empty recovery)');
  const entries=parseSnapshot(noSymlinkRead(filename));
  const verified=verifyLedger({entries,anchors,...trust});
- return Object.freeze({entries,verified,snapshot_sha256:sha(canonical({schema:'palaco.citadel.atelier.durable-review-receipts/1',entries}))});
+ return Object.freeze({entries,verified,snapshot_sha256:sha(JSON.stringify({schema:'palaco.citadel.atelier.durable-review-receipts/1',entries}))});
 }
 function commit({directory,entries,anchors,trust,previous_anchors}){
  const dir=directoryCheck(directory);
@@ -78,7 +80,7 @@ function commit({directory,entries,anchors,trust,previous_anchors}){
    assert.equal(anchors.floor_sequence,1,'Initial floor sequence must be one');
   }
   const verified=verifyLedger({entries,anchors,...trust});
-  const raw=canonical({schema:'palaco.citadel.atelier.durable-review-receipts/1',entries});
+  const raw=JSON.stringify({schema:'palaco.citadel.atelier.durable-review-receipts/1',entries});
   assert.ok(Buffer.byteLength(raw)<=MAX_BYTES,'Snapshot exceeds storage bound');
   temp=path.join(dir,'.review-receipts-'+crypto.randomBytes(16).toString('hex')+'.tmp');
   const fd=fs.openSync(temp,fs.constants.O_CREAT|fs.constants.O_EXCL|fs.constants.O_WRONLY,0o600);
