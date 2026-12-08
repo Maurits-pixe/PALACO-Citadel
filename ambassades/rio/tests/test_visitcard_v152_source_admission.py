@@ -103,6 +103,18 @@ class SourceAdmissionTests(unittest.TestCase):
         self.assertEqual(self.verify(side_effect=replay),(False,"GIT_COMMIT_OBJECT_MISMATCH"))
         self.unchanged()
 
+    def test_all_six_legacy_routes_denied(self):
+        self.r.test_all_five_legacy_routes_denied()
+        self.assertEqual(self.r.verify(),(False,"LEGACY_SOURCE_ROUTE_DISABLED"))
+        self.unchanged()
+
+    def test_runtime_mutation_during_replay(self):
+        def replay(**kwargs):
+            self.r.config["files"][rt.REQUIRED[0]]+=b"# changed\n"
+            return True,"TEST_REPLAY"
+        self.assertEqual(self.verify(side_effect=replay),(False,"RUNTIME_ATTESTATION_MISMATCH"))
+        self.unchanged()
+
     def test_execution_denied(self):
         self.assertFalse(current.execution_permitted())
         self.assertFalse(binding.execution_permitted())
