@@ -1,6 +1,6 @@
 """Draft v15.1: bind supplied runtime evidence to signed source and Git objects."""
 import sqlite3
-from visitcard_v169_checkpoint_activation import verify_activation_in_transaction
+from visitcard_v171_external_activation_state import verify_in_transaction as verify_external_state
 from visitcard_v163_evidence_journal import append_in_transaction as append_evidence
 from visitcard_v154_evidence_identity import evidence_identity
 from visitcard_v156_evidence_custody import capture,materialize
@@ -43,38 +43,17 @@ def _runtime_ok(identity,marker,config):
 def verify_source_admitted_publication(*,db,replay_parameters,previous_ledger,
         pinned_previous_sha256,pinned_ledger_sha256,custody_keys,custody_signatures,
         registry_identity,generation,challenge,receipt,expected_subject_sha256,
-        receipt_keys,highwater,publication_admission,admission_marker,runtime_attestation,source_evidence,evidence_checkpoint=None,activation_config=None):
+        receipt_keys,highwater,publication_admission,admission_marker,runtime_attestation,source_evidence,evidence_checkpoint=None,activation_config=None,external_state_config=None):
     try:
         if type(db) is not sqlite3.Connection or db.in_transaction:
             return False,"INVALID_CONSUMPTION_RUNTIME"
         db.execute("BEGIN IMMEDIATE")
         try:
+            if type(external_state_config) is not dict or set(external_state_config)!={"external_state","expected_state_sha256","state_keys"}:
+                return False,"EXTERNAL_ACTIVATION_STATE_REQUIRED"
             checkpoint_original=evidence_checkpoint
-            checkpoint_required=db.execute("SELECT 1 FROM main.sqlite_schema WHERE lower(name)='rio_v163_evidence' LIMIT 1").fetchone() is not None
-            if checkpoint_required and evidence_checkpoint is None:
-                return False,"HISTORICAL_EVIDENCE_CHECKPOINT_REQUIRED"
-            # Existing fixture/bootstrap compatibility is isolated to the unactivated
-            # route. Production callers must supply independently trusted activation.
             activation_original=activation_config
-            if activation_config is not None:
-                if type(activation_config) is not dict or set(activation_config)!={"activation","expected_activation_sha256","activation_keys"}:
-                    return False,"HISTORICAL_ACTIVATION_INVALID"
-                if evidence_checkpoint is None:
-                    return False,"ACTIVATED_CHECKPOINT_REQUIRED"
-                activation_frozen,activation_pin=capture(marker=activation_config,runtime=None,source=None)
-                activation_config=materialize(activation_frozen)["marker"]
-            elif checkpoint_required or evidence_checkpoint is not None:
-                return False,"HISTORICAL_ACTIVATION_REQUIRED"
-            if evidence_checkpoint is not None:
-                if type(evidence_checkpoint) is not dict or set(evidence_checkpoint)!={"start","history","previous_history","pinned_previous_checkpoint_sha256","checkpoint","pinned_checkpoint_sha256","witness_keys"}:
-                    return False,"HISTORICAL_EVIDENCE_CHECKPOINT_INVALID"
-                cp_frozen,cp_pin=capture(marker=evidence_checkpoint,runtime=None,source=None)
-                evidence_checkpoint=materialize(cp_frozen)["marker"]
-                cp_result=verify_activation_in_transaction(db=db,identity=registry_identity,
-                    marker_pin=admission_marker["pin"],checkpoint_config=evidence_checkpoint,
-                    **activation_config)
-                if cp_result!=(True,"VERIFIED_EVIDENCE_CHECKPOINT_INFORMATIONAL_HOLD"):
-                    return cp_result
+            state_original=external_state_config
             original=dict(marker=admission_marker,runtime=runtime_attestation,source=source_evidence)
             transaction_original=dict(marker=dict(receipt=receipt,receipt_keys=receipt_keys,
                 expected_subject_sha256=expected_subject_sha256),
@@ -87,6 +66,7 @@ def verify_source_admitted_publication(*,db,replay_parameters,previous_ledger,
                 transaction_original['marker']['evidence_checkpoint']=checkpoint_original
             if activation_config is not None:
                 transaction_original['marker']['activation_config']=activation_original
+            transaction_original["marker"]["external_state_config"]=state_original
             replay_original=replay_input(**replay_original_args)
             global_pin=global_identity(original,transaction_original,replay_original)
             frozen,initial_evidence=capture(**original)
@@ -100,14 +80,9 @@ def verify_source_admitted_publication(*,db,replay_parameters,previous_ledger,
             receipt_keys=transaction_working["marker"]["receipt_keys"]
             highwater=transaction_working["runtime"]
             publication_admission=transaction_working["source"]
-            if activation_config is not None:
-                activation_config=transaction_working["marker"]["activation_config"]
-                if evidence_identity(marker=activation_config,runtime=None,source=None)!=activation_pin:
-                    return False,"HISTORICAL_ACTIVATION_CAPTURE_DIVERGENCE"
-            if evidence_checkpoint is not None:
-                evidence_checkpoint=transaction_working['marker']['evidence_checkpoint']
-                if evidence_identity(marker=evidence_checkpoint,runtime=None,source=None)!=cp_pin:
-                    return False,"HISTORICAL_CHECKPOINT_CAPTURE_DIVERGENCE"
+            external_state_config=transaction_working["marker"]["external_state_config"]
+            activation_config=transaction_working["marker"].get("activation_config")
+            evidence_checkpoint=transaction_working["marker"].get("evidence_checkpoint")
             replay_frozen,replay_pin=capture(**replay_original)
             replay_working=materialize(replay_frozen)
             replay_parameters=replay_parameters_from_snapshot(replay_working)
@@ -139,6 +114,7 @@ def verify_source_admitted_publication(*,db,replay_parameters,previous_ledger,
                 transaction_current["marker"]["evidence_checkpoint"]=evidence_checkpoint
             if activation_config is not None:
                 transaction_current["marker"]["activation_config"]=activation_config
+            transaction_current["marker"]["external_state_config"]=external_state_config
             if (evidence_identity(**transaction_original)!=transaction_pin
                 or evidence_identity(**transaction_current)!=transaction_pin):
                 return False,"TRANSACTION_EVIDENCE_IDENTITY_DIVERGENCE"
@@ -172,6 +148,12 @@ def verify_source_admitted_publication(*,db,replay_parameters,previous_ledger,
                 highwater=highwater,admission=publication_admission)
             if result!=(True,"PUBLICATION_ADMISSION_VERIFIED_HOLD"):
                 return result
+            state_result=verify_external_state(db=db,identity=registry_identity,
+                marker_pin=admission_marker["pin"],highwater_pin=highwater["pinned_checkpoint_sha256"],
+                count=len(highwater["history"]),activation_config=activation_config,
+                checkpoint_config=evidence_checkpoint,**external_state_config)
+            if state_result not in ((True,"VERIFIED_EXPLICIT_BOOTSTRAP_HOLD"),(True,"VERIFIED_EXTERNAL_ACTIVE_STATE_HOLD")):
+                return state_result
             history=highwater["history"]
             if len(history)>=MAX_RECORDS:
                 return False,"HIGHWATER_CAPACITY_EXHAUSTED"
@@ -231,6 +213,15 @@ def verify_source_admitted_publication(*,db,replay_parameters,previous_ledger,
                 activation_keys=activation_config["activation_keys"]
                 if set(activation_keys)&reserved_names or {k.hex() for k in activation_keys.values()}&reserved_keys:
                     return False,"ACTIVATION_WITNESS_REUSE"
+            reserved_names.update(source_keys)
+            reserved_keys.update(k.hex() for k in source_keys.values())
+            if evidence_checkpoint is not None:
+                for roster in (cp_keys,activation_keys):
+                    reserved_names.update(roster)
+                    reserved_keys.update(k.hex() for k in roster.values())
+            state_keys=external_state_config["state_keys"]
+            if set(state_keys)&reserved_names or {k.hex() for k in state_keys.values()}&reserved_keys:
+                return False,"EXTERNAL_STATE_WITNESS_REUSE"
             result=verify_quarantine_replay(replay_parameters=replay_parameters,
                 ledger=ledger,previous_ledger=previous_ledger,
                 pinned_previous_sha256=pinned_previous_sha256,pinned_ledger_sha256=pinned_ledger_sha256,
@@ -269,6 +260,7 @@ def verify_source_admitted_publication(*,db,replay_parameters,previous_ledger,
                 transaction_current["marker"]["evidence_checkpoint"]=evidence_checkpoint
             if activation_config is not None:
                 transaction_current["marker"]["activation_config"]=activation_config
+            transaction_current["marker"]["external_state_config"]=external_state_config
             if (evidence_identity(**transaction_original)!=transaction_pin
                 or evidence_identity(**transaction_current)!=transaction_pin):
                 return False,"TRANSACTION_EVIDENCE_IDENTITY_DIVERGENCE"
@@ -289,12 +281,12 @@ def verify_source_admitted_publication(*,db,replay_parameters,previous_ledger,
                 if changed!=(True,"VERIFIED_SOURCE_RUNTIME_BINDING_HOLD"):
                     return changed
                 return False,"CONSTITUTIONAL_EVIDENCE_IDENTITY_DIVERGENCE"
-            if evidence_checkpoint is not None:
-                cp_result=verify_activation_in_transaction(db=db,identity=registry_identity,
-                    marker_pin=admission_marker["pin"],checkpoint_config=evidence_checkpoint,
-                    **activation_config)
-                if cp_result!=(True,"VERIFIED_EVIDENCE_CHECKPOINT_INFORMATIONAL_HOLD"):
-                    return cp_result
+            state_result=verify_external_state(db=db,identity=registry_identity,
+                marker_pin=admission_marker["pin"],highwater_pin=highwater["pinned_checkpoint_sha256"],
+                count=len(highwater["history"]),activation_config=activation_config,
+                checkpoint_config=evidence_checkpoint,**external_state_config)
+            if state_result not in ((True,"VERIFIED_EXPLICIT_BOOTSTRAP_HOLD"),(True,"VERIFIED_EXTERNAL_ACTIVE_STATE_HOLD")):
+                return state_result
             next_history=history+[{"sequence":len(history)+1,"challenge":challenge,
                                   "receipt_sha256":_digest(receipt)}]
             expected_rows=validate_history(next_history)
@@ -331,6 +323,7 @@ def verify_source_admitted_publication(*,db,replay_parameters,previous_ledger,
                 transaction_current["marker"]["evidence_checkpoint"]=evidence_checkpoint
             if activation_config is not None:
                 transaction_current["marker"]["activation_config"]=activation_config
+            transaction_current["marker"]["external_state_config"]=external_state_config
             if (evidence_identity(**transaction_original)!=transaction_pin
                 or evidence_identity(**transaction_current)!=transaction_pin):
                 return False,"TRANSACTION_EVIDENCE_IDENTITY_DIVERGENCE"
