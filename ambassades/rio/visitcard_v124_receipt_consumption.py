@@ -34,6 +34,8 @@ def verify_and_consume(*,db,replay_parameters,previous_ledger,
             return False,"INVALID_CONSUMPTION_RUNTIME"
         db.execute("BEGIN IMMEDIATE")
         try:
+            if db.execute("SELECT 1 FROM sqlite_schema WHERE lower(name) IN ('rio_v134_conflicts','rio_v136_admission_required') LIMIT 1").fetchone():
+                return False,"LEGACY_CONSUMPTION_ROUTE_DISABLED"
             if db.execute("SELECT singleton,identity FROM rio_v124_identity").fetchall()!=[(1,registry_identity)]:
                 return False,"REGISTRY_IDENTITY_MISMATCH"
             ledger=_read(db)
