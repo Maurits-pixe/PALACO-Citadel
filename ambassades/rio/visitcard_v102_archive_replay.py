@@ -1,4 +1,5 @@
 """Offline checkpoint replay; independent pins required. Never grants authority."""
+import sqlite3
 from cryptography.exceptions import InvalidSignature
 from visitcard_v101_archive_succession import verify_archive_succession, _verify, MAX_EPOCHS
 from visitcard_v100_conflict_archive import verify_conflict_archive
@@ -8,7 +9,8 @@ SCOPE = "RIO-VISITCARD-V10.2-ARCHIVE-REPLAY"
 GENESIS = _digest({"scope": SCOPE, "go13": "HOLD"})
 
 def verify_archive_replay(*, succession, checkpoints, previous_checkpoints,
-                          pinned_previous_sha256, pinned_history_sha256):
+                          pinned_previous_sha256, pinned_history_sha256,
+                          trusted_runtime_by_generation=None):
     try:
         ok, reason = verify_archive_succession(**succession)
         if not ok:
@@ -22,6 +24,11 @@ def verify_archive_replay(*, succession, checkpoints, previous_checkpoints,
             or _digest(checkpoints) != pinned_history_sha256
             or len(checkpoints) != len(transitions)+1):
             return False, "CHECKPOINT_HISTORY_INVALID"
+        if trusted_runtime_by_generation is not None and (
+            type(trusted_runtime_by_generation) is not dict or
+            any(type(k) is not int for k in trusted_runtime_by_generation) or
+            set(trusted_runtime_by_generation) != set(range(len(checkpoints)))):
+            return False, "RUNTIME_GENERATION_COVERAGE_INVALID"
         roster = succession["initial_roster"]
         previous = GENESIS
         previous_ledger = []
@@ -61,6 +68,9 @@ def verify_archive_replay(*, succession, checkpoints, previous_checkpoints,
             args = dict(archive)
             args["archive_keys"] = {n: bytes.fromhex(k) for n,k in roster.items()}
             args["v99_parameters"] = decode_v99(archive["v99_parameters"])
+            if trusted_runtime_by_generation is not None:
+                from visitcard_v111_runtime import bind_runtime
+                bind_runtime(args["v99_parameters"], trusted_runtime_by_generation[generation])
             valid, verdict = verify_conflict_archive(**args)
             if not valid and verdict != "AUTHENTIC_CONFLICT_ARCHIVE_QUARANTINED":
                 return False, "V100_" + verdict
@@ -70,7 +80,7 @@ def verify_archive_replay(*, succession, checkpoints, previous_checkpoints,
         if previous_ledger:
             return False, "HISTORICAL_ARCHIVE_QUARANTINED"
         return True, "VERIFIED_ARCHIVE_REPLAY_INFORMATIONAL_HOLD"
-    except (ValueError, TypeError, KeyError, AttributeError, IndexError,
+    except (sqlite3.Error, ValueError, TypeError, KeyError, AttributeError, IndexError,
             OverflowError, InvalidSignature, RecursionError):
         return False, "INVALID_ARCHIVE_REPLAY"
 
