@@ -1,5 +1,6 @@
 """Draft v15.1: bind supplied runtime evidence to signed source and Git objects."""
 import sqlite3
+from visitcard_v173_state_transition import verify_transition
 from visitcard_v171_external_activation_state import verify_in_transaction as verify_external_state
 from visitcard_v163_evidence_journal import append_in_transaction as append_evidence
 from visitcard_v154_evidence_identity import evidence_identity
@@ -43,7 +44,7 @@ def _runtime_ok(identity,marker,config):
 def verify_source_admitted_publication(*,db,replay_parameters,previous_ledger,
         pinned_previous_sha256,pinned_ledger_sha256,custody_keys,custody_signatures,
         registry_identity,generation,challenge,receipt,expected_subject_sha256,
-        receipt_keys,highwater,publication_admission,admission_marker,runtime_attestation,source_evidence,evidence_checkpoint=None,activation_config=None,external_state_config=None):
+        receipt_keys,highwater,publication_admission,admission_marker,runtime_attestation,source_evidence,evidence_checkpoint=None,activation_config=None,external_state_config=None,transition_config=None):
     try:
         if type(db) is not sqlite3.Connection or db.in_transaction:
             return False,"INVALID_CONSUMPTION_RUNTIME"
@@ -54,6 +55,7 @@ def verify_source_admitted_publication(*,db,replay_parameters,previous_ledger,
             checkpoint_original=evidence_checkpoint
             activation_original=activation_config
             state_original=external_state_config
+            transition_original=transition_config
             original=dict(marker=admission_marker,runtime=runtime_attestation,source=source_evidence)
             transaction_original=dict(marker=dict(receipt=receipt,receipt_keys=receipt_keys,
                 expected_subject_sha256=expected_subject_sha256),
@@ -67,6 +69,7 @@ def verify_source_admitted_publication(*,db,replay_parameters,previous_ledger,
             if activation_config is not None:
                 transaction_original['marker']['activation_config']=activation_original
             transaction_original["marker"]["external_state_config"]=state_original
+            transaction_original["marker"]["transition_config"]=transition_original
             replay_original=replay_input(**replay_original_args)
             global_pin=global_identity(original,transaction_original,replay_original)
             frozen,initial_evidence=capture(**original)
@@ -81,6 +84,7 @@ def verify_source_admitted_publication(*,db,replay_parameters,previous_ledger,
             highwater=transaction_working["runtime"]
             publication_admission=transaction_working["source"]
             external_state_config=transaction_working["marker"]["external_state_config"]
+            transition_config=transaction_working["marker"]["transition_config"]
             activation_config=transaction_working["marker"].get("activation_config")
             evidence_checkpoint=transaction_working["marker"].get("evidence_checkpoint")
             replay_frozen,replay_pin=capture(**replay_original)
@@ -115,6 +119,7 @@ def verify_source_admitted_publication(*,db,replay_parameters,previous_ledger,
             if activation_config is not None:
                 transaction_current["marker"]["activation_config"]=activation_config
             transaction_current["marker"]["external_state_config"]=external_state_config
+            transaction_current["marker"]["transition_config"]=transition_config
             if (evidence_identity(**transaction_original)!=transaction_pin
                 or evidence_identity(**transaction_current)!=transaction_pin):
                 return False,"TRANSACTION_EVIDENCE_IDENTITY_DIVERGENCE"
@@ -154,6 +159,19 @@ def verify_source_admitted_publication(*,db,replay_parameters,previous_ledger,
                 checkpoint_config=evidence_checkpoint,**external_state_config)
             if state_result not in ((True,"VERIFIED_EXPLICIT_BOOTSTRAP_HOLD"),(True,"VERIFIED_EXTERNAL_ACTIVE_STATE_HOLD")):
                 return state_result
+            if state_result[1]=="VERIFIED_EXPLICIT_BOOTSTRAP_HOLD":
+                if transition_config is not None:
+                    return False,"BOOTSTRAP_TRANSITION_CONFIGURATION_CONFLICT"
+            else:
+                if type(transition_config) is not dict or set(transition_config)!={"previous","expected_previous_sha256","transition","expected_transition_sha256","transition_keys"}:
+                    return False,"MONOTONIC_STATE_TRANSITION_REQUIRED"
+                transition_result=verify_transition(
+                    current=external_state_config["external_state"],
+                    expected_current_sha256=external_state_config["expected_state_sha256"],
+                    state_keys=external_state_config["state_keys"],**transition_config)
+                if transition_result!=(True,"VERIFIED_MONOTONIC_STATE_TRANSITION_HOLD"):
+                    return transition_result
+
             history=highwater["history"]
             if len(history)>=MAX_RECORDS:
                 return False,"HIGHWATER_CAPACITY_EXHAUSTED"
@@ -222,6 +240,12 @@ def verify_source_admitted_publication(*,db,replay_parameters,previous_ledger,
             state_keys=external_state_config["state_keys"]
             if set(state_keys)&reserved_names or {k.hex() for k in state_keys.values()}&reserved_keys:
                 return False,"EXTERNAL_STATE_WITNESS_REUSE"
+            if transition_config is not None:
+                reserved_names.update(state_keys)
+                reserved_keys.update(k.hex() for k in state_keys.values())
+                transition_keys=transition_config["transition_keys"]
+                if set(transition_keys)&reserved_names or {k.hex() for k in transition_keys.values()}&reserved_keys:
+                    return False,"STATE_TRANSITION_WITNESS_REUSE"
             result=verify_quarantine_replay(replay_parameters=replay_parameters,
                 ledger=ledger,previous_ledger=previous_ledger,
                 pinned_previous_sha256=pinned_previous_sha256,pinned_ledger_sha256=pinned_ledger_sha256,
@@ -261,6 +285,7 @@ def verify_source_admitted_publication(*,db,replay_parameters,previous_ledger,
             if activation_config is not None:
                 transaction_current["marker"]["activation_config"]=activation_config
             transaction_current["marker"]["external_state_config"]=external_state_config
+            transaction_current["marker"]["transition_config"]=transition_config
             if (evidence_identity(**transaction_original)!=transaction_pin
                 or evidence_identity(**transaction_current)!=transaction_pin):
                 return False,"TRANSACTION_EVIDENCE_IDENTITY_DIVERGENCE"
@@ -287,6 +312,19 @@ def verify_source_admitted_publication(*,db,replay_parameters,previous_ledger,
                 checkpoint_config=evidence_checkpoint,**external_state_config)
             if state_result not in ((True,"VERIFIED_EXPLICIT_BOOTSTRAP_HOLD"),(True,"VERIFIED_EXTERNAL_ACTIVE_STATE_HOLD")):
                 return state_result
+            if state_result[1]=="VERIFIED_EXPLICIT_BOOTSTRAP_HOLD":
+                if transition_config is not None:
+                    return False,"BOOTSTRAP_TRANSITION_CONFIGURATION_CONFLICT"
+            else:
+                if type(transition_config) is not dict or set(transition_config)!={"previous","expected_previous_sha256","transition","expected_transition_sha256","transition_keys"}:
+                    return False,"MONOTONIC_STATE_TRANSITION_REQUIRED"
+                transition_result=verify_transition(
+                    current=external_state_config["external_state"],
+                    expected_current_sha256=external_state_config["expected_state_sha256"],
+                    state_keys=external_state_config["state_keys"],**transition_config)
+                if transition_result!=(True,"VERIFIED_MONOTONIC_STATE_TRANSITION_HOLD"):
+                    return transition_result
+
             next_history=history+[{"sequence":len(history)+1,"challenge":challenge,
                                   "receipt_sha256":_digest(receipt)}]
             expected_rows=validate_history(next_history)
@@ -324,6 +362,7 @@ def verify_source_admitted_publication(*,db,replay_parameters,previous_ledger,
             if activation_config is not None:
                 transaction_current["marker"]["activation_config"]=activation_config
             transaction_current["marker"]["external_state_config"]=external_state_config
+            transaction_current["marker"]["transition_config"]=transition_config
             if (evidence_identity(**transaction_original)!=transaction_pin
                 or evidence_identity(**transaction_current)!=transaction_pin):
                 return False,"TRANSACTION_EVIDENCE_IDENTITY_DIVERGENCE"
