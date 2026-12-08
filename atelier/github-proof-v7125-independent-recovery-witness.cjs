@@ -160,4 +160,5 @@ function verifyRecoveryWitnesses({directory,pins,external_original_receipt_pins,
   independent_witnesses_verified:2,review_only_verified:true,
   authorization:'DENY',release_approved:false,go13:'DRAFT / HOLD / DENY'});
 }
-module.exports={DOMAIN,observedLock,payloadFor,verifyRecoveryWitnesses};
+// Read-only key provenance helper reused by the v7.128 portable verifier.
+module.exports={DOMAIN,observedLock,payloadFor,historicalPins,verifyRecoveryWitnesses};
