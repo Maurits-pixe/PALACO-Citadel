@@ -131,7 +131,7 @@ function portable(){
  for(const entry of v.entries){
   const original=entry.decision;
   snapshots[original.expected_snapshot_sha256]=fs.readFileSync(path.join(original.directory,FILE),'utf8');
-  receipt_trust_by_snapshot_sha256[original.expected_snapshot_sha256]=original.trust;
+  receipt_trust_by_snapshot_sha256[original.expected_snapshot_sha256]=JSON.parse(JSON.stringify(original.trust));
  }
  const bundle={schema:'palaco.citadel.atelier.portable-recovery-history/1',
   entries:v.entries.map(original=>({original,lock_present:original.decision.recovery_id.endsWith('00000002')})),
