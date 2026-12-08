@@ -282,8 +282,8 @@ function successionFixture(){
    floor_sequence:first.pins.floor_sequence,floor_sha256:first.pins.floor_sha256,
    snapshot_sha256:first.next_checkpoint.snapshot_sha256,observer_pins:freshPins});
   const freshSignatures=first.sign(next,freshKeys,freshObservers);
-  const second={...first,previous_checkpoint:first.next_checkpoint,
-   previous_observers:first.next_observers,previous_signatures:first.next_signatures,
+  const second={...first,previous_checkpoint:structuredClone(first.next_checkpoint),
+   previous_observers:structuredClone(first.next_observers),previous_signatures:structuredClone(first.next_signatures),
    external_previous_checkpoint_sha256:first.external_next_checkpoint_sha256,
    external_previous_observer_pins:[...first.external_next_observer_pins],
    next_checkpoint:next,next_observers:freshObservers,next_signatures:freshSignatures,
