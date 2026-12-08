@@ -147,4 +147,5 @@ function verifyCheckpointHandoff({directory,pins,external_transfer_proof_pins,
   handoff_approvals_verified:2,review_only_verified:true,
   authorization:'DENY',release_approved:false,go13:'DRAFT / HOLD / DENY'});
 }
-module.exports={DOMAIN,payloadFor,verifyCheckpointHandoff};
+// Expose pure signature gates for v7.121 offline evidence verification.
+module.exports={DOMAIN,payloadFor,keysFor,verifySignatures,verifyCheckpointHandoff};
