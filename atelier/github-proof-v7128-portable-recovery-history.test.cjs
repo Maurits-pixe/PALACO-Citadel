@@ -575,7 +575,7 @@ test('v7.128 refuses changed original independently witnessed lock claim',()=>{
  const v=portableRecovery128Fixture();
  v.archive.entries[0].evidence.decision.lock_present=true;
  v.archive.entries[0].evidence.decision.lock_sha256='f'.repeat(64);repin128(v);
- assert.throws(()=>verifyRecovery128(v),/Original recovery Ed25519 signatures differ from independent SHA/);
+ assert.throws(()=>verifyRecovery128(v),/Invalid original independently signed recovery attestation/);
 });
 test('v7.128 refuses forged original Ed25519 witness signature',()=>{
  const v=portableRecovery128Fixture(),ev=v.archive.entries[0].evidence;
