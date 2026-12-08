@@ -6,7 +6,6 @@ const assert=require('node:assert/strict');
 const crypto=require('node:crypto');
 const {canonical,fingerprint}=require('./github-proof-v7105-independent-review-quorum.cjs');
 const {verifyLedger}=require('./github-proof-v7109-review-receipt-ledger.cjs');
-const {snapshotText}=require('./github-proof-v7113-atomic-recovery-history.cjs');
 const {recoveryPayload,DOMAIN:RECOVERY_DOMAIN}=require('./github-proof-v7111-independent-recovery.cjs');
 const {entryDigest,GENESIS_SHA256}=require('./github-proof-v7112-recovery-decision-ledger.cjs');
 const sha=x=>crypto.createHash('sha256').update(x).digest('hex');
@@ -36,7 +35,6 @@ function verifyWitnessedRecovery({original,lock_present,verified,external_decisi
  assert.ok(Array.isArray(witnesses)&&witnesses.length>=2&&witnesses.length<=64,
   'Independent recovery witness trust roster required');
  assert.ok(Array.isArray(attestations)&&attestations.length===2,'Two signed recovery attestations required');
- const historical=new Set(verified.receipts.flatMap(()=>[])); // populated below from exact receipt snapshots
  return {payload,signed,witnesses,attestations};
 }
 function verifyPortableHistory({bundle,trust}){
@@ -50,8 +48,8 @@ function verifyPortableHistory({bundle,trust}){
   'Original portable snapshot map required');
  assert.ok(Object.keys(bundle.snapshots).length<=64,'Unbounded portable snapshot map');
  assert.ok(trust&&Object.getPrototypeOf(trust)===Object.prototype,'Independent portable trust bundle required');
- const {pins,external_decision_pins,external_conflict_observations,external_receipt_pins,
-  trusted_receipt_witness_spki_sha256,expected_archive_sha256}=trust;
+ const {pins,external_decision_pins,external_conflict_observations,
+  receipt_trust_by_snapshot_sha256,expected_archive_sha256}=trust;
  assert.ok(pins&&pins.genesis_sha256===GENESIS_SHA256&&isSha(pins.head_sha256),
   'Independently pinned original history required');
  assert.ok(Number.isSafeInteger(pins.floor_sequence)&&pins.floor_sequence>=1&&isSha(pins.floor_sha256),
@@ -60,10 +58,8 @@ function verifyPortableHistory({bundle,trust}){
  assert.equal(sha(JSON.stringify(bundle)),expected_archive_sha256,'Portable archive differs from external digest');
  assert.ok(external_decision_pins&&Object.getPrototypeOf(external_decision_pins)===Object.prototype,
   'Independent original decision pins required');
- assert.ok(external_receipt_pins&&Object.getPrototypeOf(external_receipt_pins)===Object.prototype,
-  'Independent receipt anchors required');
- assert.ok(Array.isArray(trusted_receipt_witness_spki_sha256),
-  'Independent custodian SPKI roster required');
+ assert.ok(receipt_trust_by_snapshot_sha256&&Object.getPrototypeOf(receipt_trust_by_snapshot_sha256)===Object.prototype,
+  'Independent per-snapshot receipt anchors required');
  assert.ok(Array.isArray(external_conflict_observations)&&external_conflict_observations.length<=128,
   'Independent conflict observations required');
  const conflicts=new Map();
@@ -95,10 +91,10 @@ function verifyPortableHistory({bundle,trust}){
   assert.deepEqual(Object.keys(original.trust).sort(),
    ['external_receipt_pins','trusted_witness_spki_sha256'].sort(),'Unexpected original receipt trust fields');
   // Constrain the original self-described trust to independently obtained anchors.
-  assert.deepEqual(original.trust.external_receipt_pins,external_receipt_pins,
-   'Historical original receipt anchors differ from independent trust');
-  assert.deepEqual(original.trust.trusted_witness_spki_sha256,trusted_receipt_witness_spki_sha256,
-   'Historical custodian keys differ from independent trust');
+  assert.ok(Object.hasOwn(receipt_trust_by_snapshot_sha256,original.expected_snapshot_sha256),
+   'Missing independent per-snapshot receipt trust');
+  assert.deepEqual(original.trust,receipt_trust_by_snapshot_sha256[original.expected_snapshot_sha256],
+   'Historical original receipt trust differs from independent trust');
   const originalBytes=bundle.snapshots[original.expected_snapshot_sha256];
   const verified=snapshotEvidence(originalBytes,original.expected_snapshot_sha256,
    original.anchors,original.trust);
