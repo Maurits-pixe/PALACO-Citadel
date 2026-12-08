@@ -37,11 +37,11 @@ class IncidentRegistryTests(unittest.TestCase):
 
     def test_authentic_append_and_reopen(self):
         self.assertEqual(self.append(),(True,"INCIDENT_COMMITTED_QUARANTINE_HOLD"))
-        with sqlite3.connect(self.path) as other:
-            try:
-                self.assertEqual(self.inspect(other),(False,"AUTHENTIC_SNAPSHOT_CONFLICT_QUARANTINED"))
-            finally:
-                other.close()
+        other=sqlite3.connect(self.path)
+        try:
+            self.assertEqual(self.inspect(other),(False,"AUTHENTIC_SNAPSHOT_CONFLICT_QUARANTINED"))
+        finally:
+            other.close()
 
     def test_stale_writer_rejected(self):
         self.assertTrue(self.append()[0])
