@@ -1,0 +1,108 @@
+import base64
+import unittest
+from unittest.mock import patch
+from cryptography.hazmat.primitives.asymmetric.ed25519 import Ed25519PrivateKey
+import test_visitcard_v146_runtime_admission as runtime_fixture
+import test_visitcard_v150_git_object_proof as git_fixture
+import visitcard_v142_runtime_attestation as rt
+import visitcard_v147_source_provenance as src
+import visitcard_v151_source_admission as current
+import visitcard_v151_source_binding as binding
+import visitcard_v118_quarantine_gate as custody
+from visitcard_v74_trusted_time import _digest
+from visitcard_witness_enrollment import _canonical
+
+class SourceAdmissionTests(unittest.TestCase):
+    def setUp(self):
+        self.r=runtime_fixture.RuntimeAdmissionTests("test_authentic_runtime_admits")
+        self.r.setUp()
+        self.addCleanup(self.r.doCleanups)
+        self.g=git_fixture.GitObjectProofTests("test_valid_independent_git_objects")
+        self.g.setUp()
+        self.r.config["files"]={n:self.g.files[n] for n in rt.REQUIRED}
+        self.r.sign()
+        self.private={n:Ed25519PrivateKey.generate() for n in ("source-a","source-b")}
+        self.keys={n:k.public_key().public_bytes_raw() for n,k in self.private.items()}
+        self.evidence=dict(commit_sha=self.g.commit_id,expected_commit_sha=self.g.commit_id,
+            commit_bytes=self.g.commit,trees=self.g.trees,files=self.g.files,
+            witness_keys=self.keys)
+        self.sign()
+
+    def sign(self):
+        p=src.subject(identity=self.r.f.identity,marker_pin=self.r.f.config["pin"],
+            release_pin=self.r.config["release_sha256"],
+            commit_sha=self.evidence["commit_sha"],files=self.evidence["files"])
+        env={"payload":p,"signatures":{
+            n:base64.urlsafe_b64encode(k.sign(src.DOMAIN+n.encode()+b"\x00"+
+                _canonical(p))).rstrip(b"=").decode() for n,k in self.private.items()}}
+        self.evidence.update(attestation=env,pinned_attestation_sha256=_digest(env))
+
+    def verify(self,side_effect=None,**changes):
+        f=self.r.f
+        args=dict(f.f.base.f.args,highwater=f.f.f.highwater,
+            publication_admission=f.f.admission,admission_marker=f.config,
+            runtime_attestation=self.r.config,source_evidence=self.evidence)
+        args.update(changes)
+        with patch.object(custody,"verify_rotated_attested_replay",
+                return_value=(True,"TEST_REPLAY"),side_effect=side_effect):
+            return current.verify_source_admitted_publication(**args)
+
+    def unchanged(self):
+        self.assertEqual(self.r.f.f.counts(),(1,1,1))
+        self.assertFalse(self.r.f.db.in_transaction)
+
+    def test_authentic_source_admission(self):
+        self.assertEqual(self.verify(),(True,"GENERATION_RECEIPT_CONSUMED_PUBLICATION_QUEUED_HOLD"))
+        self.assertEqual(self.r.f.f.counts(),(2,2,1))
+
+    def test_missing_source_evidence(self):
+        self.assertEqual(self.verify(source_evidence={}),
+            (False,"SOURCE_EVIDENCE_CONFIGURATION_INVALID"))
+        self.unchanged()
+
+    def test_runtime_source_divergence(self):
+        self.r.config["files"][rt.REQUIRED[0]]+=b"# changed\n"
+        self.r.sign()
+        self.assertEqual(self.verify(),(False,"SOURCE_RUNTIME_BYTES_DIVERGENCE"))
+        self.unchanged()
+
+    def test_commit_anchor_divergence(self):
+        self.evidence["expected_commit_sha"]="0"*40
+        self.assertEqual(self.verify(),(False,"SOURCE_COMMIT_PIN_MISMATCH"))
+        self.unchanged()
+
+    def test_commit_object_mutation(self):
+        self.evidence["commit_bytes"]+=b"!"
+        self.assertEqual(self.verify(),(False,"GIT_COMMIT_OBJECT_MISMATCH"))
+        self.unchanged()
+
+    def test_signed_transitive_mutation_without_git_change(self):
+        self.evidence["files"]["visitcard_fixture.py"]=b"value=3\n"
+        self.sign()
+        self.assertEqual(self.verify(),(False,"GIT_SOURCE_BLOB_MISMATCH"))
+        self.unchanged()
+
+    def test_runtime_witness_reuse(self):
+        self.private=self.r.private
+        self.evidence["witness_keys"]=self.r.keys
+        self.sign()
+        self.assertEqual(self.verify(),(False,"SOURCE_RUNTIME_WITNESS_REUSE"))
+        self.unchanged()
+
+    def test_source_signature_mutation(self):
+        env=self.evidence["attestation"]
+        env["signatures"]["source-a"]=env["signatures"]["source-b"]
+        self.evidence["pinned_attestation_sha256"]=_digest(env)
+        self.assertFalse(self.verify()[0])
+        self.unchanged()
+
+    def test_git_mutation_during_replay(self):
+        def replay(**kwargs):
+            self.evidence["commit_bytes"]+=b"!"
+            return True,"TEST_REPLAY"
+        self.assertEqual(self.verify(side_effect=replay),(False,"GIT_COMMIT_OBJECT_MISMATCH"))
+        self.unchanged()
+
+    def test_execution_denied(self):
+        self.assertFalse(current.execution_permitted())
+        self.assertFalse(binding.execution_permitted())
