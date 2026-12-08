@@ -7,6 +7,7 @@ import test_visitcard_v150_git_object_proof as git_fixture
 import visitcard_v142_runtime_attestation as rt
 import visitcard_v147_source_provenance as src
 import visitcard_v151_source_admission as current
+import visitcard_v171_external_activation_state as state
 import visitcard_v151_source_binding as binding
 import visitcard_v118_quarantine_gate as custody
 from visitcard_v74_trusted_time import _digest
@@ -27,6 +28,16 @@ class SourceAdmissionTests(unittest.TestCase):
             commit_bytes=self.g.commit,trees=self.g.trees,files=self.g.files,
             witness_keys=self.keys)
         self.sign()
+        self.state_private={n:Ed25519PrivateKey.generate() for n in ("state-a","state-b")}
+        self.state_keys={n:k.public_key().public_bytes_raw() for n,k in self.state_private.items()}
+        hw=self.r.f.f.f.highwater
+        p=state.subject(identity=self.r.f.identity,marker_pin=self.r.f.config["pin"],
+            highwater_pin=hw["pinned_checkpoint_sha256"],count=len(hw["history"]),state="BOOTSTRAP")
+        env={"payload":p,"signatures":{n:base64.urlsafe_b64encode(
+            k.sign(state.DOMAIN+n.encode()+b"\x00"+_canonical(p))).rstrip(b"=").decode()
+            for n,k in self.state_private.items()}}
+        self.external_state_config=dict(external_state=env,expected_state_sha256=_digest(env),
+            state_keys=self.state_keys)
 
     def sign(self):
         p=src.subject(identity=self.r.f.identity,marker_pin=self.r.f.config["pin"],
@@ -41,7 +52,8 @@ class SourceAdmissionTests(unittest.TestCase):
         f=self.r.f
         args=dict(f.f.base.f.args,highwater=f.f.f.highwater,
             publication_admission=f.f.admission,admission_marker=f.config,
-            runtime_attestation=self.r.config,source_evidence=self.evidence)
+            runtime_attestation=self.r.config,source_evidence=self.evidence,
+            external_state_config=self.external_state_config)
         args.update(changes)
         with patch.object(custody,"verify_rotated_attested_replay",
                 return_value=(True,"TEST_REPLAY"),side_effect=side_effect):
@@ -113,6 +125,24 @@ class SourceAdmissionTests(unittest.TestCase):
             self.r.config["files"][rt.REQUIRED[0]]+=b"# changed\n"
             return True,"TEST_REPLAY"
         self.assertEqual(self.verify(side_effect=replay),(False,"RUNTIME_ATTESTATION_MISMATCH"))
+        self.unchanged()
+
+    def test_missing_external_state_denied(self):
+        self.assertEqual(self.verify(external_state_config=None),
+            (False,"EXTERNAL_ACTIVATION_STATE_REQUIRED"))
+        self.unchanged()
+
+    def test_wrong_external_state_pin_denied(self):
+        self.external_state_config["expected_state_sha256"]="0"*64
+        self.assertEqual(self.verify(),(False,"EXTERNAL_ACTIVATION_STATE_REQUIRED_OR_DIVERGENT"))
+        self.unchanged()
+
+    def test_bootstrap_state_mutation_during_replay(self):
+        def replay(**kwargs):
+            self.external_state_config["expected_state_sha256"]="0"*64
+            return True,"TEST_REPLAY"
+        self.assertEqual(self.verify(side_effect=replay),
+            (False,"TRANSACTION_EVIDENCE_IDENTITY_DIVERGENCE"))
         self.unchanged()
 
     def test_execution_denied(self):
