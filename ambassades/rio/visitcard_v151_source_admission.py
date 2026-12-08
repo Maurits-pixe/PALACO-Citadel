@@ -2,6 +2,7 @@
 import sqlite3
 from visitcard_v154_evidence_identity import evidence_identity
 from visitcard_v156_evidence_custody import capture,materialize
+from visitcard_v161_replay_custody import replay_input,replay_parameters_from_snapshot,global_identity
 from visitcard_v151_source_binding import verify_source_binding
 from visitcard_v142_runtime_attestation import verify_runtime
 from visitcard_v139_admission_marker import _validate, _schema
@@ -47,21 +48,34 @@ def verify_source_admitted_publication(*,db,replay_parameters,previous_ledger,
         db.execute("BEGIN IMMEDIATE")
         try:
             original=dict(marker=admission_marker,runtime=runtime_attestation,source=source_evidence)
+            transaction_original=dict(marker=dict(receipt=receipt,receipt_keys=receipt_keys,
+                expected_subject_sha256=expected_subject_sha256),
+                runtime=highwater,source=publication_admission)
+            replay_original_args=dict(replay_parameters=replay_parameters,
+                previous_ledger=previous_ledger,custody_keys=custody_keys,
+                custody_signatures=custody_signatures,
+                pinned_previous_sha256=pinned_previous_sha256,pinned_ledger_sha256=pinned_ledger_sha256)
+            replay_original=replay_input(**replay_original_args)
+            global_pin=global_identity(original,transaction_original,replay_original)
             frozen,initial_evidence=capture(**original)
             working=materialize(frozen)
             admission_marker=working["marker"]
             runtime_attestation=working["runtime"]
             source_evidence=working["source"]
-            # Separate bounded custody for transactional receipt and history inputs.
-            transaction_original=dict(marker=dict(receipt=receipt,receipt_keys=receipt_keys,
-                expected_subject_sha256=expected_subject_sha256),
-                runtime=highwater,source=publication_admission)
             transaction_frozen,transaction_pin=capture(**transaction_original)
             transaction_working=materialize(transaction_frozen)
             receipt=transaction_working["marker"]["receipt"]
             receipt_keys=transaction_working["marker"]["receipt_keys"]
             highwater=transaction_working["runtime"]
             publication_admission=transaction_working["source"]
+            replay_frozen,replay_pin=capture(**replay_original)
+            replay_working=materialize(replay_frozen)
+            replay_parameters=replay_parameters_from_snapshot(replay_working)
+            previous_ledger=replay_working["runtime"]["previous_ledger"]
+            custody_keys=replay_working["source"]["keys"]
+            custody_signatures=replay_working["source"]["signatures"]
+            if global_identity(working,transaction_working,replay_working)!=global_pin:
+                return False,"GLOBAL_EVIDENCE_CAPTURE_DIVERGENCE"
             if not _marker_ok(db,registry_identity,admission_marker):
                 return False,"MANDATORY_ADMISSION_MARKER_INVALID"
             runtime_result=_runtime_ok(registry_identity,admission_marker,runtime_attestation)
@@ -72,6 +86,13 @@ def verify_source_admitted_publication(*,db,replay_parameters,previous_ledger,
                 evidence=source_evidence)
             if source_result!=(True,"VERIFIED_SOURCE_RUNTIME_BINDING_HOLD"):
                 return source_result
+            replay_current=replay_input(replay_parameters=replay_parameters,
+                previous_ledger=previous_ledger,custody_keys=custody_keys,
+                custody_signatures=custody_signatures,
+                pinned_previous_sha256=pinned_previous_sha256,pinned_ledger_sha256=pinned_ledger_sha256)
+            if (evidence_identity(**replay_input(**replay_original_args))!=replay_pin
+                or evidence_identity(**replay_current)!=replay_pin):
+                return False,"HISTORICAL_REPLAY_EVIDENCE_DIVERGENCE"
             if (evidence_identity(**transaction_original)!=transaction_pin
                 or evidence_identity(marker=dict(receipt=receipt,receipt_keys=receipt_keys,
                     expected_subject_sha256=expected_subject_sha256),runtime=highwater,
@@ -180,6 +201,13 @@ def verify_source_admitted_publication(*,db,replay_parameters,previous_ledger,
                 evidence=source_evidence)
             if source_result!=(True,"VERIFIED_SOURCE_RUNTIME_BINDING_HOLD"):
                 return source_result
+            replay_current=replay_input(replay_parameters=replay_parameters,
+                previous_ledger=previous_ledger,custody_keys=custody_keys,
+                custody_signatures=custody_signatures,
+                pinned_previous_sha256=pinned_previous_sha256,pinned_ledger_sha256=pinned_ledger_sha256)
+            if (evidence_identity(**replay_input(**replay_original_args))!=replay_pin
+                or evidence_identity(**replay_current)!=replay_pin):
+                return False,"HISTORICAL_REPLAY_EVIDENCE_DIVERGENCE"
             if (evidence_identity(**transaction_original)!=transaction_pin
                 or evidence_identity(marker=dict(receipt=receipt,receipt_keys=receipt_keys,
                     expected_subject_sha256=expected_subject_sha256),runtime=highwater,
@@ -222,6 +250,13 @@ def verify_source_admitted_publication(*,db,replay_parameters,previous_ledger,
                 evidence=source_evidence)
             if source_result!=(True,"VERIFIED_SOURCE_RUNTIME_BINDING_HOLD"):
                 return source_result
+            replay_current=replay_input(replay_parameters=replay_parameters,
+                previous_ledger=previous_ledger,custody_keys=custody_keys,
+                custody_signatures=custody_signatures,
+                pinned_previous_sha256=pinned_previous_sha256,pinned_ledger_sha256=pinned_ledger_sha256)
+            if (evidence_identity(**replay_input(**replay_original_args))!=replay_pin
+                or evidence_identity(**replay_current)!=replay_pin):
+                return False,"HISTORICAL_REPLAY_EVIDENCE_DIVERGENCE"
             if (evidence_identity(**transaction_original)!=transaction_pin
                 or evidence_identity(marker=dict(receipt=receipt,receipt_keys=receipt_keys,
                     expected_subject_sha256=expected_subject_sha256),runtime=highwater,
