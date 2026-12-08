@@ -1,0 +1,28 @@
+name: Atelier v7.106 historical reviewer succession and rollback guard (HOLD)
+on:
+  push:
+    branches:
+      - feature/citadel-atelier-v7106-reviewer-history-antirollback-20261208
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  historical-reviewer-proof:
+    name: 14 signed historical reviewer and anti-rollback regressions
+    runs-on: ubuntu-latest
+    timeout-minutes: 7
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+      - name: Verify all independent signed-history cryptographic fixtures
+        run: node --test --test-reporter=tap atelier/github-proof-v7106-reviewer-history-continuity.test.cjs
+      - name: Preserve separately sourced reviewer trust boundaries
+        run: |
+          echo 'All test signer keys, genesis pins, rollback floors and trust roots are ephemeral test fixtures.'
+          echo 'No real external reviewer has been enrolled; no revocation journal has been activated.'
+          echo 'This is review-only evidence verification, never GO authority.'
+          echo 'GO-13: DRAFT / HOLD / DENY. No merge, public rollout, key release or custody transfer.'
