@@ -64,8 +64,9 @@ test('v7.106 refuses silent reviewer deletion and key substitution',()=>{
  const f=fixture();f.transitions[1].roster.reviewers=f.transitions[1].roster.reviewers.filter(x=>x.id!=='reviewer-b');
  assert.throws(()=>verifyHistory(f),/Historical reviewer identity cannot disappear/);
  const g=fixture(),rec=g.transitions[1].roster.reviewers.find(x=>x.id==='reviewer-c');
- rec.public_key_pem=g.pairs.get('reviewer-d').publicKey.export({format:'pem',type:'spki'}).toString();
- rec.spki_sha256=fingerprint(g.pairs.get('reviewer-d').publicKey);
+ const replacement=crypto.generateKeyPairSync('ed25519').publicKey;
+ rec.public_key_pem=replacement.export({format:'pem',type:'spki'}).toString();
+ rec.spki_sha256=fingerprint(replacement);
  assert.throws(()=>verifyHistory(g),/Reviewer identity public key substitution/);
 });
 test('v7.106 refuses revoked predecessor signer even when signature predates revocation',()=>{
