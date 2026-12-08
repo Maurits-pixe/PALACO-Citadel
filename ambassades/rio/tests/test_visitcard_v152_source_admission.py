@@ -7,6 +7,7 @@ import test_visitcard_v150_git_object_proof as git_fixture
 import visitcard_v142_runtime_attestation as rt
 import visitcard_v147_source_provenance as src
 import visitcard_v151_source_admission as current
+import visitcard_v182_recovery_quarantine as quarantine
 import visitcard_v171_external_activation_state as state
 import visitcard_v151_source_binding as binding
 import visitcard_v118_quarantine_gate as custody
@@ -18,6 +19,8 @@ class SourceAdmissionTests(unittest.TestCase):
         self.r=runtime_fixture.RuntimeAdmissionTests("test_authentic_runtime_admits")
         self.r.setUp()
         self.addCleanup(self.r.doCleanups)
+        quarantine.initialize(self.r.f.db,identity=self.r.f.identity)
+        self.quarantine_pin=_digest([])
         self.g=git_fixture.GitObjectProofTests("test_valid_independent_git_objects")
         self.g.setUp()
         self.r.config["files"]={n:self.g.files[n] for n in rt.REQUIRED}
@@ -53,7 +56,8 @@ class SourceAdmissionTests(unittest.TestCase):
         args=dict(f.f.base.f.args,highwater=f.f.f.highwater,
             publication_admission=f.f.admission,admission_marker=f.config,
             runtime_attestation=self.r.config,source_evidence=self.evidence,
-            external_state_config=self.external_state_config)
+            external_state_config=self.external_state_config,
+            quarantine_history_sha256=self.quarantine_pin)
         args.update(changes)
         with patch.object(custody,"verify_rotated_attested_replay",
                 return_value=(True,"TEST_REPLAY"),side_effect=side_effect):
