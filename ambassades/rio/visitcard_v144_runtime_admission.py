@@ -43,6 +43,8 @@ def verify_runtime_admitted_publication(*,db,replay_parameters,previous_ledger,
             return False,"INVALID_CONSUMPTION_RUNTIME"
         db.execute("BEGIN IMMEDIATE")
         try:
+            if db.execute("SELECT 1 FROM main.sqlite_schema WHERE lower(name)='rio_v136_admission_required' LIMIT 1").fetchone():
+                return False,"LEGACY_SOURCE_ROUTE_DISABLED"
             if not _marker_ok(db,registry_identity,admission_marker):
                 return False,"MANDATORY_ADMISSION_MARKER_INVALID"
             runtime_result=_runtime_ok(registry_identity,admission_marker,runtime_attestation)
