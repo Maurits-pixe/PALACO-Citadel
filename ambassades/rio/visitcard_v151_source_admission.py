@@ -1,5 +1,7 @@
 """Draft v15.1: bind supplied runtime evidence to signed source and Git objects."""
 import sqlite3
+from visitcard_v182_recovery_quarantine import _read as read_recovery_quarantine
+from visitcard_v126_consumption_highwater import _hex
 from visitcard_v173_state_transition import verify_transition
 from visitcard_v171_external_activation_state import verify_in_transaction as verify_external_state
 from visitcard_v163_evidence_journal import append_in_transaction as append_evidence
@@ -41,10 +43,20 @@ def _runtime_ok(identity,marker,config):
         return False,"RUNTIME_ADMISSION_BUDGET_EXCEEDED"
     return verify_runtime(identity=identity,marker_pin=marker["pin"],**config)
 
+def _quarantine_ok(db,identity,pin):
+    if not db.in_transaction or not _hex(pin):
+        return False,"RECOVERY_QUARANTINE_ANCHOR_REQUIRED"
+    history=read_recovery_quarantine(db,identity)
+    if _digest(history)!=pin:
+        return False,"RECOVERY_QUARANTINE_HISTORY_DIVERGENCE"
+    if history:
+        return False,"RECOVERY_QUARANTINE_ACTIVE"
+    return True,"VERIFIED_EMPTY_RECOVERY_QUARANTINE_HOLD"
+
 def verify_source_admitted_publication(*,db,replay_parameters,previous_ledger,
         pinned_previous_sha256,pinned_ledger_sha256,custody_keys,custody_signatures,
         registry_identity,generation,challenge,receipt,expected_subject_sha256,
-        receipt_keys,highwater,publication_admission,admission_marker,runtime_attestation,source_evidence,evidence_checkpoint=None,activation_config=None,external_state_config=None,transition_config=None):
+        receipt_keys,highwater,publication_admission,admission_marker,runtime_attestation,source_evidence,evidence_checkpoint=None,activation_config=None,external_state_config=None,transition_config=None,quarantine_history_sha256=None):
     try:
         if type(db) is not sqlite3.Connection or db.in_transaction:
             return False,"INVALID_CONSUMPTION_RUNTIME"
@@ -52,6 +64,11 @@ def verify_source_admitted_publication(*,db,replay_parameters,previous_ledger,
         try:
             if type(external_state_config) is not dict or set(external_state_config)!={"external_state","expected_state_sha256","state_keys"}:
                 return False,"EXTERNAL_ACTIVATION_STATE_REQUIRED"
+            if not _hex(quarantine_history_sha256):
+                return False,"RECOVERY_QUARANTINE_ANCHOR_REQUIRED"
+            quarantine_result=_quarantine_ok(db,registry_identity,quarantine_history_sha256)
+            if not quarantine_result[0]:
+                return quarantine_result
             checkpoint_original=evidence_checkpoint
             activation_original=activation_config
             state_original=external_state_config
@@ -70,6 +87,7 @@ def verify_source_admitted_publication(*,db,replay_parameters,previous_ledger,
                 transaction_original['marker']['activation_config']=activation_original
             transaction_original["marker"]["external_state_config"]=state_original
             transaction_original["marker"]["transition_config"]=transition_original
+            transaction_original["marker"]["quarantine_history_sha256"]=quarantine_history_sha256
             replay_original=replay_input(**replay_original_args)
             global_pin=global_identity(original,transaction_original,replay_original)
             frozen,initial_evidence=capture(**original)
@@ -120,6 +138,7 @@ def verify_source_admitted_publication(*,db,replay_parameters,previous_ledger,
                 transaction_current["marker"]["activation_config"]=activation_config
             transaction_current["marker"]["external_state_config"]=external_state_config
             transaction_current["marker"]["transition_config"]=transition_config
+            transaction_current["marker"]["quarantine_history_sha256"]=quarantine_history_sha256
             if (evidence_identity(**transaction_original)!=transaction_pin
                 or evidence_identity(**transaction_current)!=transaction_pin):
                 return False,"TRANSACTION_EVIDENCE_IDENTITY_DIVERGENCE"
@@ -286,6 +305,7 @@ def verify_source_admitted_publication(*,db,replay_parameters,previous_ledger,
                 transaction_current["marker"]["activation_config"]=activation_config
             transaction_current["marker"]["external_state_config"]=external_state_config
             transaction_current["marker"]["transition_config"]=transition_config
+            transaction_current["marker"]["quarantine_history_sha256"]=quarantine_history_sha256
             if (evidence_identity(**transaction_original)!=transaction_pin
                 or evidence_identity(**transaction_current)!=transaction_pin):
                 return False,"TRANSACTION_EVIDENCE_IDENTITY_DIVERGENCE"
@@ -325,6 +345,9 @@ def verify_source_admitted_publication(*,db,replay_parameters,previous_ledger,
                 if transition_result!=(True,"VERIFIED_MONOTONIC_STATE_TRANSITION_HOLD"):
                     return transition_result
 
+            quarantine_result=_quarantine_ok(db,registry_identity,quarantine_history_sha256)
+            if not quarantine_result[0]:
+                return quarantine_result
             next_history=history+[{"sequence":len(history)+1,"challenge":challenge,
                                   "receipt_sha256":_digest(receipt)}]
             expected_rows=validate_history(next_history)
@@ -363,6 +386,7 @@ def verify_source_admitted_publication(*,db,replay_parameters,previous_ledger,
                 transaction_current["marker"]["activation_config"]=activation_config
             transaction_current["marker"]["external_state_config"]=external_state_config
             transaction_current["marker"]["transition_config"]=transition_config
+            transaction_current["marker"]["quarantine_history_sha256"]=quarantine_history_sha256
             if (evidence_identity(**transaction_original)!=transaction_pin
                 or evidence_identity(**transaction_current)!=transaction_pin):
                 return False,"TRANSACTION_EVIDENCE_IDENTITY_DIVERGENCE"
@@ -383,6 +407,9 @@ def verify_source_admitted_publication(*,db,replay_parameters,previous_ledger,
                 if changed!=(True,"VERIFIED_SOURCE_RUNTIME_BINDING_HOLD"):
                     return changed
                 return False,"CONSTITUTIONAL_EVIDENCE_IDENTITY_DIVERGENCE"
+            quarantine_result=_quarantine_ok(db,registry_identity,quarantine_history_sha256)
+            if not quarantine_result[0]:
+                return quarantine_result
             db.commit()
             return True,"GENERATION_RECEIPT_CONSUMED_PUBLICATION_QUEUED_HOLD"
         finally:
