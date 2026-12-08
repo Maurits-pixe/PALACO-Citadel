@@ -729,7 +729,7 @@ test('v7.135 atomically appends exactly one signed historical archive receipt',(
 test('v7.135 refuses stale original stored custody archive history',()=>storage135(v=>{
  commitArchive135({...v.base,entries:v.entries.slice(0,1),pins:v.first});
  assert.throws(()=>recoverArchive135({...v.base,pins:v.pins}),
-  /Independent latest custody archive receipt history head mismatch/);
+  /Independent latest custody archive receipt ledger head mismatch/);
 }));
 test('v7.135 requires independently pinned old head before any append',()=>storage135(v=>{
  commitArchive135({...v.base,entries:v.entries.slice(0,1),pins:v.first});
