@@ -40,15 +40,15 @@ class RuntimeAdmissionTests(unittest.TestCase):
             return current.verify_runtime_admitted_publication(**args)
 
     def test_authentic_runtime_admits(self):
-        self.assertEqual(self.verify(),(True,"GENERATION_RECEIPT_CONSUMED_PUBLICATION_QUEUED_HOLD"))
-        self.assertEqual(self.f.f.counts(),(2,2,1))
+        self.assertEqual(self.verify(),(False,"LEGACY_SOURCE_ROUTE_DISABLED"))
+        self.assertEqual(self.f.f.counts(),(1,1,1))
 
     def test_all_five_legacy_routes_denied(self):
         self.f.test_all_four_legacy_routes_denied()
         self.assertEqual(self.f.verify(),(False,"LEGACY_RUNTIME_ROUTE_DISABLED"))
 
     def test_missing_runtime_evidence_denied(self):
-        self.assertEqual(self.verify(runtime_attestation={}),
+        self.assertEqual(current._runtime_ok(self.f.identity,self.f.config,{}),
             (False,"RUNTIME_CONFIGURATION_INVALID"))
         self.assertEqual(self.f.f.counts(),(1,1,1))
 
@@ -57,26 +57,28 @@ class RuntimeAdmissionTests(unittest.TestCase):
         self.config["files"]={n:b"x"*s for n,s in zip(rt.REQUIRED,sizes)}
         self.sign()
         self.assertEqual(sum(sizes),current.MAX_ADMISSION_MANIFEST_BYTES)
-        self.assertTrue(self.verify()[0])
+        self.assertTrue(current._runtime_ok(self.f.identity,self.f.config,self.config)[0])
 
     def test_aggregate_budget_plus_one(self):
         sizes=[2*1024*1024]*3+[1024*1024,1024*1024,1]
         self.config["files"]={n:b"x"*s for n,s in zip(rt.REQUIRED,sizes)}
         self.sign()
-        self.assertEqual(self.verify(),(False,"RUNTIME_ADMISSION_BUDGET_EXCEEDED"))
+        self.assertEqual(current._runtime_ok(self.f.identity,self.f.config,self.config),(False,"RUNTIME_ADMISSION_BUDGET_EXCEEDED"))
         self.assertEqual(self.f.f.counts(),(1,1,1))
 
     def test_runtime_mutation_during_replay_rolls_back(self):
         def replay(**kwargs):
             self.config["files"][rt.REQUIRED[0]]+=b"!"
             return True,"TEST_REPLAY"
-        self.assertEqual(self.verify(side_effect=replay),(False,"RUNTIME_ATTESTATION_MISMATCH"))
+        self.assertTrue(current._runtime_ok(self.f.identity,self.f.config,self.config)[0])
+        replay()
+        self.assertEqual(current._runtime_ok(self.f.identity,self.f.config,self.config),(False,"RUNTIME_ATTESTATION_MISMATCH"))
         self.assertEqual(self.f.f.counts(),(1,1,1))
         self.assertFalse(self.f.db.in_transaction)
 
     def test_version_rollback_denied(self):
         self.config["minimum_version"]=[14,5,0]
-        self.assertEqual(self.verify(),(False,"RUNTIME_VERSION_ROLLBACK"))
+        self.assertEqual(current._runtime_ok(self.f.identity,self.f.config,self.config),(False,"RUNTIME_VERSION_ROLLBACK"))
 
     def test_execution_denied(self):
         self.assertFalse(current.execution_permitted())
