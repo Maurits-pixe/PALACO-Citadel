@@ -1,0 +1,49 @@
+name: Atelier v7.125 independent archive recovery witnesses DRAFT
+on:
+  pull_request:
+    paths:
+      - 'atelier/github-proof-v7105-independent-review-quorum*'
+      - 'atelier/github-proof-v7106-reviewer-history-continuity*'
+      - 'atelier/github-proof-v7107-history-bound-quorum*'
+      - 'atelier/github-proof-v7108-signed-review-receipt*'
+      - 'atelier/github-proof-v7109-review-receipt-ledger*'
+      - 'atelier/github-proof-v7110-atomic-ledger-store*'
+      - 'atelier/github-proof-v7111-independent-recovery*'
+      - 'atelier/github-proof-v7112-recovery-decision-ledger*'
+      - 'atelier/github-proof-v7113-atomic-recovery-history*'
+      - 'atelier/github-proof-v7114-portable-recovery-evidence*'
+      - 'atelier/github-proof-v7115-portable-archive-transfer*'
+      - 'atelier/github-proof-v7116-transfer-custody-ledger*'
+      - 'atelier/github-proof-v7117-atomic-transfer-custody*'
+      - 'atelier/github-proof-v7118-signed-checkpoint-handoff*'
+      - 'atelier/github-proof-v7119-checkpoint-succession-ledger*'
+      - 'atelier/github-proof-v7120-atomic-checkpoint-succession*'
+      - 'atelier/github-proof-v7121-portable-checkpoint-history*'
+      - 'atelier/github-proof-v7122-independent-archive-receipts*'
+      - 'atelier/github-proof-v7123-independent-archive-receipt-ledger*'
+      - 'atelier/github-proof-v7125-independent-recovery-witness*'
+      - '.github/workflows/atelier-v7125-atomic-archive-receipt-history.yml'
+  workflow_dispatch:
+permissions:
+  contents: read
+concurrency:
+  group: atelier-v7125-${{ github.ref }}
+  cancel-in-progress: true
+jobs:
+  verify-independent-archive-recovery:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: ${{ github.event.pull_request.head.sha || github.sha }}
+          persist-credentials: false
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+      - name: Validate full v7.105 through v7.125 cryptographic receipt and crash recovery suite
+        run: |
+          node --test atelier/github-proof-v7105-independent-review-quorum.test.cjs atelier/github-proof-v7106-reviewer-history-continuity.test.cjs atelier/github-proof-v7107-history-bound-quorum.test.cjs atelier/github-proof-v7108-signed-review-receipt.test.cjs atelier/github-proof-v7109-review-receipt-ledger.test.cjs atelier/github-proof-v7110-atomic-ledger-store.test.cjs atelier/github-proof-v7111-independent-recovery.test.cjs atelier/github-proof-v7112-recovery-decision-ledger.test.cjs atelier/github-proof-v7113-atomic-recovery-history.test.cjs atelier/github-proof-v7114-portable-recovery-evidence.test.cjs atelier/github-proof-v7115-portable-archive-transfer.test.cjs atelier/github-proof-v7116-transfer-custody-ledger.test.cjs atelier/github-proof-v7117-atomic-transfer-custody.test.cjs atelier/github-proof-v7118-signed-checkpoint-handoff.test.cjs atelier/github-proof-v7119-checkpoint-succession-ledger.test.cjs atelier/github-proof-v7120-atomic-checkpoint-succession.test.cjs atelier/github-proof-v7121-portable-checkpoint-history.test.cjs atelier/github-proof-v7122-independent-archive-receipts.test.cjs atelier/github-proof-v7123-independent-archive-receipt-ledger.test.cjs atelier/github-proof-v7124-atomic-archive-receipt-history.test.cjs atelier/github-proof-v7125-independent-recovery-witness.test.cjs
+      - name: Enforce GO-13 HOLD/DENY-only contract
+        run: |
+          node -e "const fs=require('fs');const s=fs.readFileSync('atelier/github-proof-v7125-independent-recovery-witness.cjs','utf8');if(!s.includes(\"authorization:'DENY'\")||!s.includes('release_approved:false'))process.exit(1);"
