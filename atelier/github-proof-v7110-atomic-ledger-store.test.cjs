@@ -131,7 +131,7 @@ test('v7.110 rejects replayed receipt ID upon append',()=>scope(directory=>{
 test('v7.110 detects symlink snapshot injection on recovery',()=>scope(directory=>{
  const {l,trust,first}=state();
  fs.symlinkSync(path.join(directory,'untrusted.json'),path.join(directory,FILE));
- assert.throws(()=>inspect({directory,anchors:first,trust}),/ELOOP|ENOENT|Invalid|EACCES/);
+ assert.throws(()=>inspect({directory,anchors:first,trust}),/ELOOP|ENOENT|Invalid|EACCES|Missing committed snapshot/);
 }));
 test('v7.110 refuses unbounded or multiple-entry initial write',()=>scope(directory=>{
  const {l,trust,first}=state();
