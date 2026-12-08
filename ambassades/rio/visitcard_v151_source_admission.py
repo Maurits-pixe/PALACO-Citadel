@@ -1,6 +1,7 @@
 """Draft v15.1: bind supplied runtime evidence to signed source and Git objects."""
 import sqlite3
-from visitcard_v186_quarantine_checkpoint import verify_in_transaction as verify_quarantine_checkpoint
+from visitcard_v192_rotated_quarantine_checkpoint import verify_in_transaction as verify_quarantine_checkpoint
+from visitcard_v190_quarantine_succession import decoded as decode_quarantine_roster
 from visitcard_v182_recovery_quarantine import _read as read_recovery_quarantine
 from visitcard_v126_consumption_highwater import _hex
 from visitcard_v173_state_transition import verify_transition
@@ -53,10 +54,10 @@ def _quarantine_ok(db,identity,pin,marker_pin,config):
     if history:
         return False,"RECOVERY_QUARANTINE_ACTIVE"
     if type(config) is not dict or set(config)!={"history","previous_history","checkpoint",
-        "expected_checkpoint_sha256","previous_checkpoint","expected_previous_sha256","witness_keys"}:
+        "expected_checkpoint_sha256","previous_checkpoint","expected_previous_sha256","succession_config","previous_generation"}:
         return False,"SIGNED_QUARANTINE_CHECKPOINT_REQUIRED"
     result=verify_quarantine_checkpoint(db=db,identity=identity,marker_pin=marker_pin,**config)
-    if result!=(True,"VERIFIED_SIGNED_EMPTY_QUARANTINE_HOLD"):
+    if result!=(True,"VERIFIED_ROTATED_EMPTY_QUARANTINE_HOLD"):
         return False,"SIGNED_QUARANTINE_CHECKPOINT_INVALID"
     return True,"VERIFIED_EMPTY_RECOVERY_QUARANTINE_HOLD"
 
@@ -280,9 +281,13 @@ def verify_source_admitted_publication(*,db,replay_parameters,previous_ledger,
             if transition_config is not None:
                 reserved_names.update(transition_keys)
                 reserved_keys.update(k.hex() for k in transition_keys.values())
-            quarantine_keys=quarantine_checkpoint_config["witness_keys"]
-            if set(quarantine_keys)&reserved_names or {k.hex() for k in quarantine_keys.values()}&reserved_keys:
-                return False,"QUARANTINE_CHECKPOINT_WITNESS_REUSE"
+            succession=quarantine_checkpoint_config["succession_config"]
+            quarantine_rosters=[succession["initial_keys"]]+[
+                decode_quarantine_roster(event["incoming"]["payload"]["new_roster"])
+                for event in succession["history"]]
+            for quarantine_keys in quarantine_rosters:
+                if set(quarantine_keys)&reserved_names or {k.hex() for k in quarantine_keys.values()}&reserved_keys:
+                    return False,"QUARANTINE_CHECKPOINT_WITNESS_REUSE"
             result=verify_quarantine_replay(replay_parameters=replay_parameters,
                 ledger=ledger,previous_ledger=previous_ledger,
                 pinned_previous_sha256=pinned_previous_sha256,pinned_ledger_sha256=pinned_ledger_sha256,
