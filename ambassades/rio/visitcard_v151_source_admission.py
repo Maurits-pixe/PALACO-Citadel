@@ -1,5 +1,6 @@
 """Draft v15.1: bind supplied runtime evidence to signed source and Git objects."""
 import sqlite3
+from visitcard_v165_evidence_checkpoint import verify_in_transaction as verify_evidence_checkpoint
 from visitcard_v163_evidence_journal import append_in_transaction as append_evidence
 from visitcard_v154_evidence_identity import evidence_identity
 from visitcard_v156_evidence_custody import capture,materialize
@@ -42,12 +43,24 @@ def _runtime_ok(identity,marker,config):
 def verify_source_admitted_publication(*,db,replay_parameters,previous_ledger,
         pinned_previous_sha256,pinned_ledger_sha256,custody_keys,custody_signatures,
         registry_identity,generation,challenge,receipt,expected_subject_sha256,
-        receipt_keys,highwater,publication_admission,admission_marker,runtime_attestation,source_evidence):
+        receipt_keys,highwater,publication_admission,admission_marker,runtime_attestation,source_evidence,evidence_checkpoint=None):
     try:
         if type(db) is not sqlite3.Connection or db.in_transaction:
             return False,"INVALID_CONSUMPTION_RUNTIME"
         db.execute("BEGIN IMMEDIATE")
         try:
+            checkpoint_original=evidence_checkpoint
+            checkpoint_required=db.execute("SELECT 1 FROM main.sqlite_schema WHERE lower(name)='rio_v163_evidence' LIMIT 1").fetchone() is not None
+            if checkpoint_required and evidence_checkpoint is None:
+                return False,"HISTORICAL_EVIDENCE_CHECKPOINT_REQUIRED"
+            if evidence_checkpoint is not None:
+                if type(evidence_checkpoint) is not dict or set(evidence_checkpoint)!={"start","history","previous_history","pinned_previous_checkpoint_sha256","checkpoint","pinned_checkpoint_sha256","witness_keys"}:
+                    return False,"HISTORICAL_EVIDENCE_CHECKPOINT_INVALID"
+                cp_frozen,cp_pin=capture(marker=evidence_checkpoint,runtime=None,source=None)
+                evidence_checkpoint=materialize(cp_frozen)["marker"]
+                cp_result=verify_evidence_checkpoint(db=db,identity=registry_identity,**evidence_checkpoint)
+                if cp_result!=(True,"VERIFIED_EVIDENCE_CHECKPOINT_INFORMATIONAL_HOLD"):
+                    return cp_result
             original=dict(marker=admission_marker,runtime=runtime_attestation,source=source_evidence)
             transaction_original=dict(marker=dict(receipt=receipt,receipt_keys=receipt_keys,
                 expected_subject_sha256=expected_subject_sha256),
@@ -56,6 +69,8 @@ def verify_source_admitted_publication(*,db,replay_parameters,previous_ledger,
                 previous_ledger=previous_ledger,custody_keys=custody_keys,
                 custody_signatures=custody_signatures,
                 pinned_previous_sha256=pinned_previous_sha256,pinned_ledger_sha256=pinned_ledger_sha256)
+            if evidence_checkpoint is not None:
+                transaction_original['marker']['evidence_checkpoint']=checkpoint_original
             replay_original=replay_input(**replay_original_args)
             global_pin=global_identity(original,transaction_original,replay_original)
             frozen,initial_evidence=capture(**original)
@@ -69,6 +84,10 @@ def verify_source_admitted_publication(*,db,replay_parameters,previous_ledger,
             receipt_keys=transaction_working["marker"]["receipt_keys"]
             highwater=transaction_working["runtime"]
             publication_admission=transaction_working["source"]
+            if evidence_checkpoint is not None:
+                evidence_checkpoint=transaction_working['marker']['evidence_checkpoint']
+                if evidence_identity(marker=evidence_checkpoint,runtime=None,source=None)!=cp_pin:
+                    return False,"HISTORICAL_CHECKPOINT_CAPTURE_DIVERGENCE"
             replay_frozen,replay_pin=capture(**replay_original)
             replay_working=materialize(replay_frozen)
             replay_parameters=replay_parameters_from_snapshot(replay_working)
@@ -94,10 +113,12 @@ def verify_source_admitted_publication(*,db,replay_parameters,previous_ledger,
             if (evidence_identity(**replay_input(**replay_original_args))!=replay_pin
                 or evidence_identity(**replay_current)!=replay_pin):
                 return False,"HISTORICAL_REPLAY_EVIDENCE_DIVERGENCE"
+            transaction_current=dict(marker=dict(receipt=receipt,receipt_keys=receipt_keys,
+                expected_subject_sha256=expected_subject_sha256),runtime=highwater,source=publication_admission)
+            if evidence_checkpoint is not None:
+                transaction_current["marker"]["evidence_checkpoint"]=evidence_checkpoint
             if (evidence_identity(**transaction_original)!=transaction_pin
-                or evidence_identity(marker=dict(receipt=receipt,receipt_keys=receipt_keys,
-                    expected_subject_sha256=expected_subject_sha256),runtime=highwater,
-                    source=publication_admission)!=transaction_pin):
+                or evidence_identity(**transaction_current)!=transaction_pin):
                 return False,"TRANSACTION_EVIDENCE_IDENTITY_DIVERGENCE"
             if evidence_identity(marker=admission_marker,runtime=runtime_attestation,
                     source=source_evidence)!=initial_evidence:
@@ -177,6 +198,12 @@ def verify_source_admitted_publication(*,db,replay_parameters,previous_ledger,
             source_keys=source_evidence["witness_keys"]
             if set(source_keys)&reserved_names or {k.hex() for k in source_keys.values()}&reserved_keys:
                 return False,"SOURCE_WITNESS_REUSE"
+            if evidence_checkpoint is not None:
+                reserved_names.update(source_keys)
+                reserved_keys.update(k.hex() for k in source_keys.values())
+                cp_keys=evidence_checkpoint["witness_keys"]
+                if set(cp_keys)&reserved_names or {k.hex() for k in cp_keys.values()}&reserved_keys:
+                    return False,"EVIDENCE_CHECKPOINT_WITNESS_REUSE"
             result=verify_quarantine_replay(replay_parameters=replay_parameters,
                 ledger=ledger,previous_ledger=previous_ledger,
                 pinned_previous_sha256=pinned_previous_sha256,pinned_ledger_sha256=pinned_ledger_sha256,
@@ -209,10 +236,12 @@ def verify_source_admitted_publication(*,db,replay_parameters,previous_ledger,
             if (evidence_identity(**replay_input(**replay_original_args))!=replay_pin
                 or evidence_identity(**replay_current)!=replay_pin):
                 return False,"HISTORICAL_REPLAY_EVIDENCE_DIVERGENCE"
+            transaction_current=dict(marker=dict(receipt=receipt,receipt_keys=receipt_keys,
+                expected_subject_sha256=expected_subject_sha256),runtime=highwater,source=publication_admission)
+            if evidence_checkpoint is not None:
+                transaction_current["marker"]["evidence_checkpoint"]=evidence_checkpoint
             if (evidence_identity(**transaction_original)!=transaction_pin
-                or evidence_identity(marker=dict(receipt=receipt,receipt_keys=receipt_keys,
-                    expected_subject_sha256=expected_subject_sha256),runtime=highwater,
-                    source=publication_admission)!=transaction_pin):
+                or evidence_identity(**transaction_current)!=transaction_pin):
                 return False,"TRANSACTION_EVIDENCE_IDENTITY_DIVERGENCE"
             if evidence_identity(marker=admission_marker,runtime=runtime_attestation,
                     source=source_evidence)!=initial_evidence:
@@ -231,6 +260,10 @@ def verify_source_admitted_publication(*,db,replay_parameters,previous_ledger,
                 if changed!=(True,"VERIFIED_SOURCE_RUNTIME_BINDING_HOLD"):
                     return changed
                 return False,"CONSTITUTIONAL_EVIDENCE_IDENTITY_DIVERGENCE"
+            if evidence_checkpoint is not None:
+                cp_result=verify_evidence_checkpoint(db=db,identity=registry_identity,**evidence_checkpoint)
+                if cp_result!=(True,"VERIFIED_EVIDENCE_CHECKPOINT_INFORMATIONAL_HOLD"):
+                    return cp_result
             next_history=history+[{"sequence":len(history)+1,"challenge":challenge,
                                   "receipt_sha256":_digest(receipt)}]
             expected_rows=validate_history(next_history)
@@ -261,10 +294,12 @@ def verify_source_admitted_publication(*,db,replay_parameters,previous_ledger,
             if (evidence_identity(**replay_input(**replay_original_args))!=replay_pin
                 or evidence_identity(**replay_current)!=replay_pin):
                 return False,"HISTORICAL_REPLAY_EVIDENCE_DIVERGENCE"
+            transaction_current=dict(marker=dict(receipt=receipt,receipt_keys=receipt_keys,
+                expected_subject_sha256=expected_subject_sha256),runtime=highwater,source=publication_admission)
+            if evidence_checkpoint is not None:
+                transaction_current["marker"]["evidence_checkpoint"]=evidence_checkpoint
             if (evidence_identity(**transaction_original)!=transaction_pin
-                or evidence_identity(marker=dict(receipt=receipt,receipt_keys=receipt_keys,
-                    expected_subject_sha256=expected_subject_sha256),runtime=highwater,
-                    source=publication_admission)!=transaction_pin):
+                or evidence_identity(**transaction_current)!=transaction_pin):
                 return False,"TRANSACTION_EVIDENCE_IDENTITY_DIVERGENCE"
             if evidence_identity(marker=admission_marker,runtime=runtime_attestation,
                     source=source_evidence)!=initial_evidence:
