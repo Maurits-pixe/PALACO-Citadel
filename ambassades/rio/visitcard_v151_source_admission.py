@@ -1,5 +1,6 @@
 """Draft v15.1: bind supplied runtime evidence to signed source and Git objects."""
 import sqlite3
+from visitcard_v154_evidence_identity import evidence_identity
 from visitcard_v151_source_binding import verify_source_binding
 from visitcard_v142_runtime_attestation import verify_runtime
 from visitcard_v139_admission_marker import _validate, _schema
@@ -44,6 +45,8 @@ def verify_source_admitted_publication(*,db,replay_parameters,previous_ledger,
             return False,"INVALID_CONSUMPTION_RUNTIME"
         db.execute("BEGIN IMMEDIATE")
         try:
+            initial_evidence=evidence_identity(marker=admission_marker,
+                runtime=runtime_attestation,source=source_evidence)
             if not _marker_ok(db,registry_identity,admission_marker):
                 return False,"MANDATORY_ADMISSION_MARKER_INVALID"
             runtime_result=_runtime_ok(registry_identity,admission_marker,runtime_attestation)
@@ -54,6 +57,9 @@ def verify_source_admitted_publication(*,db,replay_parameters,previous_ledger,
                 evidence=source_evidence)
             if source_result!=(True,"VERIFIED_SOURCE_RUNTIME_BINDING_HOLD"):
                 return source_result
+            if evidence_identity(marker=admission_marker,runtime=runtime_attestation,
+                    source=source_evidence)!=initial_evidence:
+                return False,"CONSTITUTIONAL_EVIDENCE_IDENTITY_DIVERGENCE"
             if db.execute("SELECT singleton,identity FROM rio_v124_identity").fetchall()!=[(1,registry_identity)]:
                 return False,"REGISTRY_IDENTITY_MISMATCH"
             from visitcard_v126_consumption_highwater import _verify_in_transaction, MAX_RECORDS, validate_history
@@ -140,6 +146,9 @@ def verify_source_admitted_publication(*,db,replay_parameters,previous_ledger,
                 evidence=source_evidence)
             if source_result!=(True,"VERIFIED_SOURCE_RUNTIME_BINDING_HOLD"):
                 return source_result
+            if evidence_identity(marker=admission_marker,runtime=runtime_attestation,
+                    source=source_evidence)!=initial_evidence:
+                return False,"CONSTITUTIONAL_EVIDENCE_IDENTITY_DIVERGENCE"
             next_history=history+[{"sequence":len(history)+1,"challenge":challenge,
                                   "receipt_sha256":_digest(receipt)}]
             expected_rows=validate_history(next_history)
@@ -160,12 +169,15 @@ def verify_source_admitted_publication(*,db,replay_parameters,previous_ledger,
                 evidence=source_evidence)
             if source_result!=(True,"VERIFIED_SOURCE_RUNTIME_BINDING_HOLD"):
                 return source_result
+            if evidence_identity(marker=admission_marker,runtime=runtime_attestation,
+                    source=source_evidence)!=initial_evidence:
+                return False,"CONSTITUTIONAL_EVIDENCE_IDENTITY_DIVERGENCE"
             db.commit()
             return True,"GENERATION_RECEIPT_CONSUMED_PUBLICATION_QUEUED_HOLD"
         finally:
             if db.in_transaction:
                 db.rollback()
-    except (sqlite3.Error,ValueError,TypeError,KeyError,AttributeError,IndexError,OverflowError,RecursionError,InvalidSignature):
+    except (sqlite3.Error,ValueError,TypeError,KeyError,AttributeError,IndexError,OverflowError,RecursionError,RuntimeError,InvalidSignature):
         return False,"INVALID_RECEIPT_CONSUMPTION"
 
 def execution_permitted(*args,**kwargs):
