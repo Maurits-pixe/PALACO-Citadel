@@ -47,10 +47,10 @@ def subject(identity,start,history,previous_history,previous_checkpoint_sha256):
         "previous_history_sha256":_digest(previous_history),
         "previous_checkpoint_sha256":previous_checkpoint_sha256,"go13":"HOLD"}
 
-def verify_checkpoint(*,db,identity,start,history,previous_history,
+def verify_in_transaction(*,db,identity,start,history,previous_history,
         pinned_previous_checkpoint_sha256,checkpoint,pinned_checkpoint_sha256,witness_keys):
     try:
-        if type(db) is not sqlite3.Connection or db.in_transaction:
+        if type(db) is not sqlite3.Connection or not db.in_transaction:
             return False,"INVALID_EVIDENCE_CHECKPOINT_RUNTIME"
         expected=subject(identity,start,history,previous_history,pinned_previous_checkpoint_sha256)
         if (type(checkpoint) is not dict or set(checkpoint)!={"payload","signatures"}
@@ -68,41 +68,55 @@ def verify_checkpoint(*,db,identity,start,history,previous_history,
         for name,key in witness_keys.items():
             Ed25519PublicKey.from_public_bytes(key).verify(
                 _sig(checkpoint["signatures"][name]),DOMAIN+name.encode()+b"\x00"+_canonical(expected))
-        db.execute("BEGIN")
-        try:
-            if db.execute("SELECT singleton,identity FROM main.rio_v124_identity LIMIT 2").fetchall()!=[(1,identity)]:
-                return False,"EVIDENCE_CHECKPOINT_IDENTITY_MISMATCH"
-            if db.execute("SELECT type FROM main.sqlite_schema WHERE name='rio_v163_evidence'").fetchall()!=[("table",)]:
-                return False,"EVIDENCE_CHECKPOINT_REGISTER_MISSING"
-            rows=db.execute("SELECT sequence,identity,challenge,receipt_sha256,request_sha256,global_sha256 FROM main.rio_v163_evidence ORDER BY sequence LIMIT ?",(MAX_RECORDS+1,)).fetchall()
-            if rows!=[tuple(r[f] for f in FIELDS) for r in history]:
-                return False,"EVIDENCE_CHECKPOINT_HISTORY_DIVERGENCE"
-            end=start+len(history)-1
-            if db.execute("SELECT count(*),coalesce(max(sequence),0) FROM main.rio_v130_publications").fetchone()!=(end,end):
-                return False,"EVIDENCE_CHECKPOINT_PUBLICATION_COVERAGE"
-            if db.execute("SELECT count(*) FROM main.rio_v124_consumed").fetchone()!=(end,):
-                return False,"EVIDENCE_CHECKPOINT_CONSUMPTION_COVERAGE"
-            total=0
-            for record in history:
-                seq,_,challenge,receipt_pin,request_pin,_=(record[f] for f in FIELDS)
-                if db.execute("SELECT receipt_sha256 FROM main.rio_v124_consumed WHERE challenge=?",(challenge,)).fetchone()!=(receipt_pin,):
-                    return False,"EVIDENCE_CHECKPOINT_CONSUMPTION_DIVERGENCE"
-                row=db.execute("SELECT request_sha256,length(CAST(request_json AS BLOB)) FROM main.rio_v130_publications WHERE sequence=?",(seq,)).fetchone()
-                if row is None or row[0]!=request_pin or type(row[1]) is not int or not 0<row[1]<=MAX_INTENT_BYTES:
-                    return False,"EVIDENCE_CHECKPOINT_PUBLICATION_DIVERGENCE"
-                total+=row[1]
-                if total>MAX_READ_BYTES:
-                    return False,"EVIDENCE_CHECKPOINT_READ_BUDGET"
-                body=db.execute("SELECT request_json FROM main.rio_v130_publications WHERE sequence=?",(seq,)).fetchone()[0]
-                intent=json.loads(body)
-                if (_canonical(intent).decode()!=body or _digest(intent)!=request_pin
-                    or intent["history"][-1]!={"sequence":seq,"challenge":challenge,"receipt_sha256":receipt_pin}):
-                    return False,"EVIDENCE_CHECKPOINT_PUBLICATION_DIVERGENCE"
-            return True,"VERIFIED_EVIDENCE_CHECKPOINT_INFORMATIONAL_HOLD"
-        finally:
-            db.rollback()
+        if db.execute("SELECT singleton,identity FROM main.rio_v124_identity LIMIT 2").fetchall()!=[(1,identity)]:
+            return False,"EVIDENCE_CHECKPOINT_IDENTITY_MISMATCH"
+        if db.execute("SELECT type FROM main.sqlite_schema WHERE name='rio_v163_evidence'").fetchall()!=[("table",)]:
+            return False,"EVIDENCE_CHECKPOINT_REGISTER_MISSING"
+        rows=db.execute("SELECT sequence,identity,challenge,receipt_sha256,request_sha256,global_sha256 FROM main.rio_v163_evidence ORDER BY sequence LIMIT ?",(MAX_RECORDS+1,)).fetchall()
+        if rows!=[tuple(r[f] for f in FIELDS) for r in history]:
+            return False,"EVIDENCE_CHECKPOINT_HISTORY_DIVERGENCE"
+        end=start+len(history)-1
+        if db.execute("SELECT count(*),coalesce(max(sequence),0) FROM main.rio_v130_publications").fetchone()!=(end,end):
+            return False,"EVIDENCE_CHECKPOINT_PUBLICATION_COVERAGE"
+        if db.execute("SELECT count(*) FROM main.rio_v124_consumed").fetchone()!=(end,):
+            return False,"EVIDENCE_CHECKPOINT_CONSUMPTION_COVERAGE"
+        total=0
+        for record in history:
+            seq,_,challenge,receipt_pin,request_pin,_=(record[f] for f in FIELDS)
+            if db.execute("SELECT receipt_sha256 FROM main.rio_v124_consumed WHERE challenge=?",(challenge,)).fetchone()!=(receipt_pin,):
+                return False,"EVIDENCE_CHECKPOINT_CONSUMPTION_DIVERGENCE"
+            row=db.execute("SELECT request_sha256,length(CAST(request_json AS BLOB)) FROM main.rio_v130_publications WHERE sequence=?",(seq,)).fetchone()
+            if row is None or row[0]!=request_pin or type(row[1]) is not int or not 0<row[1]<=MAX_INTENT_BYTES:
+                return False,"EVIDENCE_CHECKPOINT_PUBLICATION_DIVERGENCE"
+            total+=row[1]
+            if total>MAX_READ_BYTES:
+                return False,"EVIDENCE_CHECKPOINT_READ_BUDGET"
+            body=db.execute("SELECT request_json FROM main.rio_v130_publications WHERE sequence=?",(seq,)).fetchone()[0]
+            intent=json.loads(body)
+            if (_canonical(intent).decode()!=body or _digest(intent)!=request_pin
+                or intent["history"][-1]!={"sequence":seq,"challenge":challenge,"receipt_sha256":receipt_pin}):
+                return False,"EVIDENCE_CHECKPOINT_PUBLICATION_DIVERGENCE"
+        return True,"VERIFIED_EVIDENCE_CHECKPOINT_INFORMATIONAL_HOLD"
     except (sqlite3.Error,ValueError,TypeError,KeyError,AttributeError,IndexError,
             OverflowError,RecursionError,InvalidSignature):
+        return False,"INVALID_EVIDENCE_CHECKPOINT"
+
+def verify_checkpoint(*,db,identity,start,history,previous_history,
+        pinned_previous_checkpoint_sha256,checkpoint,pinned_checkpoint_sha256,witness_keys):
+    try:
+        if type(db) is not sqlite3.Connection or db.in_transaction:
+            return False,"INVALID_EVIDENCE_CHECKPOINT_RUNTIME"
+        db.execute("BEGIN")
+        try:
+            return verify_in_transaction(db=db,identity=identity,start=start,
+                history=history,previous_history=previous_history,
+                pinned_previous_checkpoint_sha256=pinned_previous_checkpoint_sha256,
+                checkpoint=checkpoint,pinned_checkpoint_sha256=pinned_checkpoint_sha256,
+                witness_keys=witness_keys)
+        finally:
+            if db.in_transaction:
+                db.rollback()
+    except sqlite3.Error:
         return False,"INVALID_EVIDENCE_CHECKPOINT"
 
 def execution_permitted(*args,**kwargs):
