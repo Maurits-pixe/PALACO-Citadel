@@ -1,0 +1,28 @@
+name: Atelier v7.107 latest verified historical reviewer quorum (HOLD)
+on:
+  push:
+    branches:
+      - feature/citadel-atelier-v7107-historical-quorum-binding-20261208
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  historical-latest-quorum:
+    name: 10 latest-history reviewer quorum and revocation attack tests
+    runs-on: ubuntu-latest
+    timeout-minutes: 7
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+      - name: Validate latest historical roster and review-only Ed25519 quorum binding
+        run: node --test --test-reporter=tap atelier/github-proof-v7107-historical-quorum-binding.test.cjs
+      - name: Preserve external signer and governance boundaries
+        run: |
+          echo 'Test keys and out-of-band SHA-256 commitments are generated only as local fixtures.'
+          echo 'No real independent reviewer enrollment or issued signatures are claimed.'
+          echo 'Historical proof and reviewer quorum confer REVIEW_ONLY, never execution authority.'
+          echo 'GO-13: DRAFT / HOLD / DENY. No merge, key release, custody transfer or deployment.'
