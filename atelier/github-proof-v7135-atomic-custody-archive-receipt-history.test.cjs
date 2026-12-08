@@ -785,15 +785,15 @@ test('v7.135 rejects independently pinned exact snapshot SHA mismatch',()=>stora
 test('v7.135 rejects missing independently pinned historical custody witness roster',()=>storage135(v=>{
  commitArchive135({...v.base,entries:v.entries.slice(0,1),pins:v.first});
  assert.throws(()=>recoverArchive135({...v.base,pins:v.first,
-  independent_historical_custody_witness_rosters:{}}),
-  /Missing independent historical custody archive witness generation/);
+  independent_historical_archive_witness_rosters:{}}),
+  /Missing historical independent custody archive witness roster/);
 }));
 test('v7.135 rejects conflicting independent receipt observation after commit',()=>storage135(v=>{
  commitArchive135({...v.base,entries:v.entries.slice(0,1),pins:v.first});
  assert.throws(()=>recoverArchive135({...v.base,pins:v.first,
-  external_receipt_observations:[{receipt_id:'portable-custody-archive-00000001',
+  external_receipt_observations:[{receipt_id:'portable-custody-archive-receipt-000001',
    receipt_sha256:'0'.repeat(64)}]}),
-  /Conflicting independent custody archive publication/);
+  /Conflicting independent custody archive receipt publication/);
 }));
 test('v7.135 rejects symlink substitution of original committed receipt snapshot',()=>storage135(v=>{
  fs.symlinkSync(path.join(v.storeDir,'untrusted.json'),path.join(v.storeDir,ARCHIVE_135_FILE));
