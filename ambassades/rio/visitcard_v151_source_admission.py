@@ -1,5 +1,6 @@
 """Draft v15.1: bind supplied runtime evidence to signed source and Git objects."""
 import sqlite3
+from visitcard_v163_evidence_journal import append_in_transaction as append_evidence
 from visitcard_v154_evidence_identity import evidence_identity
 from visitcard_v156_evidence_custody import capture,materialize
 from visitcard_v161_replay_custody import replay_input,replay_parameters_from_snapshot,global_identity
@@ -237,9 +238,12 @@ def verify_source_admitted_publication(*,db,replay_parameters,previous_ledger,
             rows=db.execute("SELECT challenge,receipt_sha256 FROM rio_v124_consumed LIMIT ?",(MAX_RECORDS+1,)).fetchall()
             if len(rows)!=len(next_history) or set(rows)!=expected_rows:
                 return False,"HIGHWATER_CONSUMPTION_READBACK_MISMATCH"
-            enqueue_in_transaction(db, identity=registry_identity,
+            request_pin=enqueue_in_transaction(db, identity=registry_identity,
                 prior_checkpoint_sha256=highwater["pinned_checkpoint_sha256"],
                 previous_history=history, next_history=next_history)
+            append_evidence(db,identity=registry_identity,sequence=len(next_history),
+                challenge=challenge,receipt_sha256=_digest(receipt),
+                request_sha256=request_pin,global_sha256=global_pin)
             if not _marker_ok(db,registry_identity,admission_marker):
                 return False,"MANDATORY_ADMISSION_MARKER_INVALID"
             runtime_result=_runtime_ok(registry_identity,admission_marker,runtime_attestation)
