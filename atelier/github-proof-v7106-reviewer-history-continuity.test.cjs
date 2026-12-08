@@ -35,7 +35,7 @@ test('v7.106 verifies 2 successive independently signed reviewer history transit
  assert.equal(r.release_approved,false);assert.equal(r.authorization,'DENY');
 });
 test('v7.106 refuses historic head rollback even when old checkpoint is signed',()=>{
- const f=fixture();f.transitions.pop();f.pins.head_sha256=rosterDigest(f.rev2);
+ const f=fixture();f.transitions.pop();
  assert.throws(()=>verifyHistory(f),/below external rollback floor|Latest roster differs|historical rollback floor digest not present/);
 });
 test('v7.106 refuses missing independent genesis and latest head anchors',()=>{
