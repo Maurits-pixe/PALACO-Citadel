@@ -32,7 +32,7 @@ on:
       - 'atelier/github-proof-v7133-independent-portable-custody-archive-receipts*'
       - 'atelier/github-proof-v7134-custody-archive-receipt-history*'
       - 'atelier/github-proof-v7135-atomic-custody-archive-receipt-history*'
-      - '.github/workflows/atelier-v7125-atomic-archive-receipt-history.yml'
+      - '.github/workflows/atelier-v7135-atomic-custody-archive-receipt-history.yml'
   workflow_dispatch:
 permissions:
   contents: read
