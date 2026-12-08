@@ -52,6 +52,16 @@ def verify_source_admitted_publication(*,db,replay_parameters,previous_ledger,
             admission_marker=working["marker"]
             runtime_attestation=working["runtime"]
             source_evidence=working["source"]
+            # Separate bounded custody for transactional receipt and history inputs.
+            transaction_original=dict(marker=dict(receipt=receipt,receipt_keys=receipt_keys,
+                expected_subject_sha256=expected_subject_sha256),
+                runtime=highwater,source=publication_admission)
+            transaction_frozen,transaction_pin=capture(**transaction_original)
+            transaction_working=materialize(transaction_frozen)
+            receipt=transaction_working["marker"]["receipt"]
+            receipt_keys=transaction_working["marker"]["receipt_keys"]
+            highwater=transaction_working["runtime"]
+            publication_admission=transaction_working["source"]
             if not _marker_ok(db,registry_identity,admission_marker):
                 return False,"MANDATORY_ADMISSION_MARKER_INVALID"
             runtime_result=_runtime_ok(registry_identity,admission_marker,runtime_attestation)
@@ -62,6 +72,11 @@ def verify_source_admitted_publication(*,db,replay_parameters,previous_ledger,
                 evidence=source_evidence)
             if source_result!=(True,"VERIFIED_SOURCE_RUNTIME_BINDING_HOLD"):
                 return source_result
+            if (evidence_identity(**transaction_original)!=transaction_pin
+                or evidence_identity(marker=dict(receipt=receipt,receipt_keys=receipt_keys,
+                    expected_subject_sha256=expected_subject_sha256),runtime=highwater,
+                    source=publication_admission)!=transaction_pin):
+                return False,"TRANSACTION_EVIDENCE_IDENTITY_DIVERGENCE"
             if evidence_identity(marker=admission_marker,runtime=runtime_attestation,
                     source=source_evidence)!=initial_evidence:
                 return False,"CONSTITUTIONAL_EVIDENCE_IDENTITY_DIVERGENCE"
@@ -165,6 +180,11 @@ def verify_source_admitted_publication(*,db,replay_parameters,previous_ledger,
                 evidence=source_evidence)
             if source_result!=(True,"VERIFIED_SOURCE_RUNTIME_BINDING_HOLD"):
                 return source_result
+            if (evidence_identity(**transaction_original)!=transaction_pin
+                or evidence_identity(marker=dict(receipt=receipt,receipt_keys=receipt_keys,
+                    expected_subject_sha256=expected_subject_sha256),runtime=highwater,
+                    source=publication_admission)!=transaction_pin):
+                return False,"TRANSACTION_EVIDENCE_IDENTITY_DIVERGENCE"
             if evidence_identity(marker=admission_marker,runtime=runtime_attestation,
                     source=source_evidence)!=initial_evidence:
                 return False,"CONSTITUTIONAL_EVIDENCE_IDENTITY_DIVERGENCE"
@@ -202,6 +222,11 @@ def verify_source_admitted_publication(*,db,replay_parameters,previous_ledger,
                 evidence=source_evidence)
             if source_result!=(True,"VERIFIED_SOURCE_RUNTIME_BINDING_HOLD"):
                 return source_result
+            if (evidence_identity(**transaction_original)!=transaction_pin
+                or evidence_identity(marker=dict(receipt=receipt,receipt_keys=receipt_keys,
+                    expected_subject_sha256=expected_subject_sha256),runtime=highwater,
+                    source=publication_admission)!=transaction_pin):
+                return False,"TRANSACTION_EVIDENCE_IDENTITY_DIVERGENCE"
             if evidence_identity(marker=admission_marker,runtime=runtime_attestation,
                     source=source_evidence)!=initial_evidence:
                 return False,"CONSTITUTIONAL_EVIDENCE_IDENTITY_DIVERGENCE"
