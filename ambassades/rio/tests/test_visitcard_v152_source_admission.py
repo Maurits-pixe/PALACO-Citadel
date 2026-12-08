@@ -9,6 +9,7 @@ import visitcard_v147_source_provenance as src
 import visitcard_v151_source_admission as current
 import visitcard_v182_recovery_quarantine as quarantine
 import visitcard_v192_rotated_quarantine_checkpoint as qcp
+import visitcard_v196_succession_publication as qpub
 from visitcard_v173_state_transition import roster as quarantine_roster
 import visitcard_v171_external_activation_state as state
 import visitcard_v151_source_binding as binding
@@ -25,6 +26,8 @@ class SourceAdmissionTests(unittest.TestCase):
         self.quarantine_pin=_digest([])
         self.quarantine_private={n:Ed25519PrivateKey.generate() for n in ('qcp-a','qcp-b')}
         self.quarantine_keys={n:k.public_key().public_bytes_raw() for n,k in self.quarantine_private.items()}
+        self.publication_private={n:Ed25519PrivateKey.generate() for n in ("qpub-a","qpub-b")}
+        self.publication_keys={n:k.public_key().public_bytes_raw() for n,k in self.publication_private.items()}
         self.sign_quarantine()
         self.g=git_fixture.GitObjectProofTests("test_valid_independent_git_objects")
         self.g.setUp()
@@ -61,6 +64,21 @@ class SourceAdmissionTests(unittest.TestCase):
                 expected_previous_history_sha256=_digest([]),
                 expected_current_roster_sha256=quarantine_roster(self.quarantine_keys)))
 
+        self.sign_quarantine_publication(self.quarantine_checkpoint_config)
+
+    def sign_quarantine_publication(self,config):
+        p=qpub.subject(identity=self.r.f.identity,marker_pin=self.r.f.config["pin"],
+            generation=0,succession_prefix=[],checkpoint_pin=config["expected_checkpoint_sha256"],
+            previous_receipt_pin=qpub.GENESIS,publication_keys=self.publication_keys)
+        env={"payload":p,"signatures":{n:base64.urlsafe_b64encode(
+            k.sign(qpub.DOMAIN+n.encode()+b"\x00"+_canonical(p))).rstrip(b"=").decode()
+            for n,k in self.publication_private.items()}}
+        receipts=[env]
+        self.succession_publication_config=dict(receipts=receipts,
+            expected_receipts_sha256=_digest(receipts),previous_receipts=receipts,
+            expected_previous_receipts_sha256=_digest(receipts),publication_keys=self.publication_keys,
+            expected_publication_roster_sha256=quarantine_roster(self.publication_keys))
+
     def sign(self):
         p=src.subject(identity=self.r.f.identity,marker_pin=self.r.f.config["pin"],
             release_pin=self.r.config["release_sha256"],
@@ -77,7 +95,8 @@ class SourceAdmissionTests(unittest.TestCase):
             runtime_attestation=self.r.config,source_evidence=self.evidence,
             external_state_config=self.external_state_config,
             quarantine_history_sha256=self.quarantine_pin,
-            quarantine_checkpoint_config=self.quarantine_checkpoint_config)
+            quarantine_checkpoint_config=self.quarantine_checkpoint_config,
+            succession_publication_config=self.succession_publication_config)
         args.update(changes)
         with patch.object(custody,"verify_rotated_attested_replay",
                 return_value=(True,"TEST_REPLAY"),side_effect=side_effect):
