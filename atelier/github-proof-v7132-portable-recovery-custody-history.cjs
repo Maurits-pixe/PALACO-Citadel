@@ -39,15 +39,15 @@ function verifyPortableRecoveryCustodyHistory({archive,trust}){
  assert.equal(archive.schema,SCHEMA,'Wrong portable recovery custody archive schema');
  assert.ok(trust&&Object.getPrototypeOf(trust)===Object.prototype,
   'Independent recovery custody archive trust required');
+ assert.ok(isSha(trust.expected_archive_sha256),
+  'Independently anchored original portable recovery custody archive SHA required');
+ assert.ok(isSha(trust.expected_snapshot_sha256),
+  'Independent exact original recovery custody snapshot SHA required');
  assert.deepEqual(Object.keys(trust).sort(),[
   'expected_archive_sha256','expected_snapshot_sha256','pins',
   'external_original_receipt_pins','independent_historical_custody_witness_rosters',
   'external_receipt_observations'].sort(),
   'Independent portable recovery custody trust fields missing or unexpected');
- assert.ok(isSha(trust.expected_archive_sha256),
-  'Independently anchored original portable recovery custody archive SHA required');
- assert.ok(isSha(trust.expected_snapshot_sha256),
-  'Independent exact original recovery custody snapshot SHA required');
  const encoded=JSON.stringify(archive);
  assert.ok(Buffer.byteLength(encoded)>0&&Buffer.byteLength(encoded)<=MAX_BYTES,
   'Portable recovery custody archive exceeds resource budget');
