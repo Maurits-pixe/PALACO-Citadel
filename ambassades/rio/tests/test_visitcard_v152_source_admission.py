@@ -8,7 +8,8 @@ import visitcard_v142_runtime_attestation as rt
 import visitcard_v147_source_provenance as src
 import visitcard_v151_source_admission as current
 import visitcard_v182_recovery_quarantine as quarantine
-import visitcard_v186_quarantine_checkpoint as qcp
+import visitcard_v192_rotated_quarantine_checkpoint as qcp
+from visitcard_v173_state_transition import roster as quarantine_roster
 import visitcard_v171_external_activation_state as state
 import visitcard_v151_source_binding as binding
 import visitcard_v118_quarantine_gate as custody
@@ -47,14 +48,18 @@ class SourceAdmissionTests(unittest.TestCase):
             state_keys=self.state_keys)
 
     def sign_quarantine(self):
-        p=qcp.subject(self.r.f.identity,self.r.f.config["pin"],[],self.quarantine_keys)
+        p=qcp.subject(identity=self.r.f.identity,marker_pin=self.r.f.config["pin"],history=[],generation=0,succession_prefix=[],witness_keys=self.quarantine_keys)
         env={"payload":p,"signatures":{n:base64.urlsafe_b64encode(
             k.sign(qcp.DOMAIN+n.encode()+b"\x00"+_canonical(p))).rstrip(b"=").decode()
             for n,k in self.quarantine_private.items()}}
         self.quarantine_checkpoint_config=dict(history=[],previous_history=[],
             checkpoint=env,expected_checkpoint_sha256=_digest(env),
             previous_checkpoint=env,expected_previous_sha256=_digest(env),
-            witness_keys=self.quarantine_keys)
+            previous_generation=0,succession_config=dict(initial_keys=self.quarantine_keys,
+                expected_initial_roster_sha256=quarantine_roster(self.quarantine_keys),
+                history=[],previous_history=[],expected_history_sha256=_digest([]),
+                expected_previous_history_sha256=_digest([]),
+                expected_current_roster_sha256=quarantine_roster(self.quarantine_keys)))
 
     def sign(self):
         p=src.subject(identity=self.r.f.identity,marker_pin=self.r.f.config["pin"],
