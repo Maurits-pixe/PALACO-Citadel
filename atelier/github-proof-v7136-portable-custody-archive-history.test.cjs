@@ -1300,3 +1300,95 @@ test('v7.142 rejects historical external split view',()=>{
 test('v7.142 rejects injected historical lock clearance',()=>{
  const v=fixture142();v.entries[0].evidence.payload.lock_clearance_approved=true;assert.throws(()=>verify142(v),/payload differs/);
 });
+
+
+const {FILE:FILE143,LOCK:LOCK143,snapshotText:raw143,recover:recover143,commit:commit143}=
+ require('./github-proof-v7143-atomic-recovery-ledger.cjs');
+function storage143(fn){
+ const v=fixture142(),directory=fs.mkdtempSync(path.join(os.tmpdir(),'palaco-7143-'));
+ const trust={external_recovery_anchors:v.external_recovery_anchors,external_observations:v.external_observations};
+ const previous_pins={...v.pins,head_sha256:digest142(v.entries[0])};
+ const previous_snapshot_sha256=sha(raw143(v.entries.slice(0,1)));
+ const expected_snapshot_sha256=sha(raw143(v.entries));
+ const initial={directory,entries:v.entries.slice(0,1),pins:previous_pins,trust,
+  expected_snapshot_sha256:previous_snapshot_sha256};
+ const next={directory,entries:v.entries,pins:v.pins,trust,previous_pins,
+  previous_snapshot_sha256,expected_snapshot_sha256};
+ try{return fn({directory,initial,next,file:path.join(directory,FILE143),lock:path.join(directory,LOCK143)});}
+ finally{fs.rmSync(directory,{recursive:true,force:true});}
+}
+test('v7.143 atomically appends original signed recovery and preserves historical quarantine',()=>storage143(v=>{
+ commit143(v.initial);const r=commit143(v.next),s=recover143(v.next);
+ assert.equal(r.recovery_count,2);assert.equal(s.verified.recovery_count,2);
+ assert.deepEqual(s.verified.historically_locked_storage_ids,['transport-storage-000001']);
+ assert.equal(s.verified.recoveries[1].lock_present,false);assert.equal(s.lock_present,false);
+ assert.equal(r.authorization,'DENY');assert.equal(r.release_approved,false);assert.equal(r.lock_clearance_approved,false);
+}));
+test('v7.143 refuses missing independent new snapshot pin before writing',()=>storage143(v=>{
+ delete v.initial.expected_snapshot_sha256;assert.throws(()=>commit143(v.initial),/Independent exact snapshot SHA/);
+ assert.equal(fs.existsSync(v.file),false);assert.equal(fs.existsSync(v.lock),false);
+}));
+test('v7.143 refuses wrong independent new snapshot SHA',()=>storage143(v=>{
+ v.initial.expected_snapshot_sha256='0'.repeat(64);assert.throws(()=>commit143(v.initial),/differs from independent SHA/);
+ assert.equal(fs.existsSync(v.file),false);
+}));
+test('v7.143 refuses existing writer lock and preserves bytes',()=>storage143(v=>{
+ fs.writeFileSync(v.lock,'unresolved crash');
+ assert.throws(()=>commit143(v.initial),{code:'EEXIST'});assert.equal(fs.readFileSync(v.lock,'utf8'),'unresolved crash');
+}));
+test('v7.143 never promotes orphan temporary snapshot',()=>storage143(v=>{
+ const orphan=path.join(v.directory,'.recovery-orphan.tmp');fs.writeFileSync(orphan,raw143(v.initial.entries));
+ assert.throws(()=>recover143(v.initial),/Missing committed recovery snapshot/);
+ assert.equal(fs.existsSync(v.file),false);assert.ok(fs.existsSync(orphan));
+}));
+test('v7.143 read-only recovery preserves unresolved writer lock',()=>storage143(v=>{
+ commit143(v.initial);fs.writeFileSync(v.lock,'crash');
+ const r=recover143(v.initial);assert.equal(r.lock_present,true);assert.equal(r.lock_clearance_approved,false);
+ assert.equal(fs.readFileSync(v.lock,'utf8'),'crash');
+}));
+test('v7.143 refuses old snapshot pin after append',()=>storage143(v=>{
+ commit143(v.initial);commit143(v.next);assert.throws(()=>recover143(v.initial),/differs from independent SHA/);
+}));
+test('v7.143 refuses append without predecessor snapshot anchor',()=>storage143(v=>{
+ commit143(v.initial);delete v.next.previous_snapshot_sha256;
+ assert.throws(()=>commit143(v.next),/Independent previous snapshot and ledger pins/);
+ assert.ok(fs.existsSync(v.lock));assert.equal(sha(fs.readFileSync(v.file)),v.initial.expected_snapshot_sha256);
+}));
+test('v7.143 refuses missing predecessor instead of recreating history',()=>storage143(v=>{
+ assert.throws(()=>commit143(v.next),/Missing committed predecessor snapshot/);
+ assert.ok(fs.existsSync(v.lock));assert.equal(fs.existsSync(v.file),false);
+}));
+test('v7.143 refuses multi-entry genesis write',()=>storage143(v=>{
+ delete v.next.previous_pins;delete v.next.previous_snapshot_sha256;
+ assert.throws(()=>commit143(v.next),/exactly one entry/);assert.ok(fs.existsSync(v.lock));
+}));
+test('v7.143 refuses no-op append',()=>storage143(v=>{
+ commit143(v.initial);assert.throws(()=>commit143({...v.initial,previous_pins:v.initial.pins,
+  previous_snapshot_sha256:v.initial.expected_snapshot_sha256}),/Exactly one recovery attestation append/);
+ assert.ok(fs.existsSync(v.lock));
+}));
+test('v7.143 refuses changed committed bytes',()=>storage143(v=>{
+ commit143(v.initial);fs.appendFileSync(v.file,' ');
+ assert.throws(()=>recover143(v.initial),/differs from independent SHA/);
+}));
+test('v7.143 refuses repinned non-exact JSON bytes',()=>storage143(v=>{
+ commit143(v.initial);fs.appendFileSync(v.file,' ');
+ assert.throws(()=>recover143({...v.initial,expected_snapshot_sha256:sha(fs.readFileSync(v.file))}),/Non-exact recovery snapshot encoding/);
+}));
+test('v7.143 refuses symbolic link snapshot',()=>storage143(v=>{
+ const target=path.join(v.directory,'target.json');fs.writeFileSync(target,raw143(v.initial.entries));fs.symlinkSync(target,v.file);
+ assert.throws(()=>recover143(v.initial),/Invalid recovery storage file/);
+}));
+test('v7.143 refuses hardlinked snapshot',()=>storage143(v=>{
+ commit143(v.initial);fs.linkSync(v.file,path.join(v.directory,'alias.json'));
+ assert.throws(()=>recover143(v.initial),/Invalid recovery storage file/);
+}));
+test('v7.143 refuses changed historical rollback floor',()=>storage143(v=>{
+ commit143(v.initial);v.next.pins={...v.next.pins,floor_sequence:2,floor_sha256:v.next.pins.head_sha256};
+ assert.throws(()=>commit143(v.next),/Historical floor sequence changed/);assert.ok(fs.existsSync(v.lock));
+}));
+test('v7.143 refuses removed external recovery trust anchor before writing',()=>storage143(v=>{
+ delete v.initial.trust.external_recovery_anchors['crash-recovery-000001'];
+ assert.throws(()=>commit143(v.initial),/Missing independent recovery anchor/);
+ assert.equal(fs.existsSync(v.file),false);assert.equal(fs.existsSync(v.lock),false);
+}));
