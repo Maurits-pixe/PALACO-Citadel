@@ -2,6 +2,23 @@ name: Atelier v7.152 atomic governance checkpoint storage DRAFT
 on:
   pull_request:
     paths:
+      - '.github/workflows/atelier-v7136-portable-custody-archive-history.yml'
+      - '.github/workflows/atelier-v7137-exact-portable-archive-ingress.yml'
+      - '.github/workflows/atelier-v7138-independent-transport-attestation.yml'
+      - '.github/workflows/atelier-v7139-transport-attestation-ledger.yml'
+      - '.github/workflows/atelier-v7140-atomic-transport-ledger.yml'
+      - '.github/workflows/atelier-v7141-independent-crash-attestation.yml'
+      - '.github/workflows/atelier-v7142-historical-crash-recovery-ledger.yml'
+      - '.github/workflows/atelier-v7143-atomic-recovery-ledger.yml'
+      - '.github/workflows/atelier-v7144-portable-historical-recovery-archive.yml'
+      - '.github/workflows/atelier-v7145-dual-signed-recovery-archive.yml'
+      - '.github/workflows/atelier-v7146-recovery-custody-succession.yml'
+      - '.github/workflows/atelier-v7147-custody-witness-revocation.yml'
+      - '.github/workflows/atelier-v7148-atomic-custody-revocation.yml'
+      - '.github/workflows/atelier-v7149-portable-revocation-archive.yml'
+      - '.github/workflows/atelier-v7150-governance-archive-checkpoint.yml'
+      - '.github/workflows/atelier-v7151-historical-governance-checkpoint-ledger.yml'
+      - '.github/workflows/atelier-v7152-atomic-governance-checkpoint-storage.yml'
       - 'atelier/github-proof-v7105-independent-review-quorum*'
       - 'atelier/github-proof-v7106-reviewer-history-continuity*'
       - 'atelier/github-proof-v7107-history-bound-quorum*'
@@ -21,6 +38,7 @@ on:
       - 'atelier/github-proof-v7121-portable-checkpoint-history*'
       - 'atelier/github-proof-v7122-independent-archive-receipts*'
       - 'atelier/github-proof-v7123-independent-archive-receipt-ledger*'
+      - 'atelier/github-proof-v7124-atomic-archive-receipt-history*'
       - 'atelier/github-proof-v7125-independent-recovery-witness*'
       - 'atelier/github-proof-v7126-recovery-witness-history*'
       - 'atelier/github-proof-v7127-atomic-recovery-witness-history*'
@@ -33,7 +51,6 @@ on:
       - 'atelier/github-proof-v7134-custody-archive-receipt-history*'
       - 'atelier/github-proof-v7135-atomic-custody-archive-receipt-history*'
       - 'atelier/github-proof-v7136-portable-custody-archive-history*'
-      - 'atelier/github-proof-v7124-atomic-archive-receipt-history*'
       - 'atelier/github-proof-v7137-exact-portable-archive-ingress*'
       - 'atelier/github-proof-v7138-independent-transport-attestation*'
       - 'atelier/github-proof-v7139-transport-attestation-ledger*'
@@ -50,7 +67,6 @@ on:
       - 'atelier/github-proof-v7150-governance-archive-checkpoint*'
       - 'atelier/github-proof-v7151-historical-governance-checkpoint-ledger*'
       - 'atelier/github-proof-v7152-atomic-governance-checkpoint-storage*'
-      - '.github/workflows/atelier-v7152-atomic-governance-checkpoint-storage.yml'
   workflow_dispatch:
 permissions:
   contents: read
@@ -74,4 +90,20 @@ jobs:
           node --test atelier/github-proof-v7105-independent-review-quorum.test.cjs atelier/github-proof-v7106-reviewer-history-continuity.test.cjs atelier/github-proof-v7107-history-bound-quorum.test.cjs atelier/github-proof-v7108-signed-review-receipt.test.cjs atelier/github-proof-v7109-review-receipt-ledger.test.cjs atelier/github-proof-v7110-atomic-ledger-store.test.cjs atelier/github-proof-v7111-independent-recovery.test.cjs atelier/github-proof-v7112-recovery-decision-ledger.test.cjs atelier/github-proof-v7113-atomic-recovery-history.test.cjs atelier/github-proof-v7114-portable-recovery-evidence.test.cjs atelier/github-proof-v7115-portable-archive-transfer.test.cjs atelier/github-proof-v7116-transfer-custody-ledger.test.cjs atelier/github-proof-v7117-atomic-transfer-custody.test.cjs atelier/github-proof-v7118-signed-checkpoint-handoff.test.cjs atelier/github-proof-v7119-checkpoint-succession-ledger.test.cjs atelier/github-proof-v7120-atomic-checkpoint-succession.test.cjs atelier/github-proof-v7121-portable-checkpoint-history.test.cjs atelier/github-proof-v7122-independent-archive-receipts.test.cjs atelier/github-proof-v7123-independent-archive-receipt-ledger.test.cjs atelier/github-proof-v7124-atomic-archive-receipt-history.test.cjs atelier/github-proof-v7125-independent-recovery-witness.test.cjs atelier/github-proof-v7126-recovery-witness-history.test.cjs atelier/github-proof-v7127-atomic-recovery-witness-history.test.cjs atelier/github-proof-v7128-portable-recovery-history.test.cjs atelier/github-proof-v7129-independent-portable-recovery-receipts.test.cjs atelier/github-proof-v7130-recovery-custody-receipt-history.test.cjs atelier/github-proof-v7131-atomic-recovery-custody-history.test.cjs atelier/github-proof-v7132-portable-recovery-custody-history.test.cjs atelier/github-proof-v7133-independent-portable-custody-archive-receipts.test.cjs atelier/github-proof-v7134-custody-archive-receipt-history.test.cjs atelier/github-proof-v7135-atomic-custody-archive-receipt-history.test.cjs atelier/github-proof-v7136-portable-custody-archive-history.test.cjs
       - name: Enforce GO-13 HOLD/DENY-only contract
         run: |
+          node -e "const fs=require('fs');const s=fs.readFileSync('atelier/github-proof-v7136-portable-custody-archive-history.cjs','utf8');if(!s.includes(\"authorization:'DENY'\")||!s.includes('release_approved:false'))process.exit(1);"
+          node -e "const fs=require('fs');const s=fs.readFileSync('atelier/github-proof-v7137-exact-portable-archive-ingress.cjs','utf8');if(!s.includes(\"authorization:'DENY'\")||!s.includes('release_approved:false'))process.exit(1);"
+          node -e "const fs=require('fs');const s=fs.readFileSync('atelier/github-proof-v7138-independent-transport-attestation.cjs','utf8');if(!s.includes(\"authorization:'DENY'\")||!s.includes('release_approved:false'))process.exit(1);"
+          node -e "const fs=require('fs');const s=fs.readFileSync('atelier/github-proof-v7139-transport-attestation-ledger.cjs','utf8');if(!s.includes(\"authorization:'DENY'\")||!s.includes('release_approved:false'))process.exit(1);"
+          node -e "const fs=require('fs');const s=fs.readFileSync('atelier/github-proof-v7140-atomic-transport-ledger.cjs','utf8');if(!s.includes(\"authorization:'DENY'\")||!s.includes('release_approved:false'))process.exit(1);"
+          node -e "const fs=require('fs');const s=fs.readFileSync('atelier/github-proof-v7141-independent-crash-attestation.cjs','utf8');if(!s.includes(\"authorization:'DENY'\")||!s.includes('release_approved:false'))process.exit(1);"
+          node -e "const fs=require('fs');const s=fs.readFileSync('atelier/github-proof-v7142-historical-crash-recovery-ledger.cjs','utf8');if(!s.includes(\"authorization:'DENY'\")||!s.includes('release_approved:false'))process.exit(1);"
+          node -e "const fs=require('fs');const s=fs.readFileSync('atelier/github-proof-v7143-atomic-recovery-ledger.cjs','utf8');if(!s.includes(\"authorization:'DENY'\")||!s.includes('release_approved:false'))process.exit(1);"
+          node -e "const fs=require('fs');const s=fs.readFileSync('atelier/github-proof-v7144-portable-historical-recovery-archive.cjs','utf8');if(!s.includes(\"authorization:'DENY'\")||!s.includes('release_approved:false'))process.exit(1);"
+          node -e "const fs=require('fs');const s=fs.readFileSync('atelier/github-proof-v7145-dual-signed-recovery-archive.cjs','utf8');if(!s.includes(\"authorization:'DENY'\")||!s.includes('release_approved:false'))process.exit(1);"
+          node -e "const fs=require('fs');const s=fs.readFileSync('atelier/github-proof-v7146-recovery-custody-succession.cjs','utf8');if(!s.includes(\"authorization:'DENY'\")||!s.includes('release_approved:false'))process.exit(1);"
+          node -e "const fs=require('fs');const s=fs.readFileSync('atelier/github-proof-v7147-custody-witness-revocation.cjs','utf8');if(!s.includes(\"authorization:'DENY'\")||!s.includes('release_approved:false'))process.exit(1);"
+          node -e "const fs=require('fs');const s=fs.readFileSync('atelier/github-proof-v7148-atomic-custody-revocation.cjs','utf8');if(!s.includes(\"authorization:'DENY'\")||!s.includes('release_approved:false'))process.exit(1);"
+          node -e "const fs=require('fs');const s=fs.readFileSync('atelier/github-proof-v7149-portable-revocation-archive.cjs','utf8');if(!s.includes(\"authorization:'DENY'\")||!s.includes('release_approved:false'))process.exit(1);"
+          node -e "const fs=require('fs');const s=fs.readFileSync('atelier/github-proof-v7150-governance-archive-checkpoint.cjs','utf8');if(!s.includes(\"authorization:'DENY'\")||!s.includes('release_approved:false'))process.exit(1);"
+          node -e "const fs=require('fs');const s=fs.readFileSync('atelier/github-proof-v7151-historical-governance-checkpoint-ledger.cjs','utf8');if(!s.includes(\"authorization:'DENY'\")||!s.includes('release_approved:false'))process.exit(1);"
           node -e "const fs=require('fs');const s=fs.readFileSync('atelier/github-proof-v7152-atomic-governance-checkpoint-storage.cjs','utf8');if(!s.includes(\"authorization:'DENY'\")||!s.includes('release_approved:false'))process.exit(1);"
