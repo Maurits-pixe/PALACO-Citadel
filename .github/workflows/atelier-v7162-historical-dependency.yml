@@ -1,0 +1,26 @@
+name: Atelier v7.162 historical dependency graph DRAFT
+on:
+  pull_request:
+    paths:
+      - 'atelier/github-historical-dependency-v7162*'
+      - '.github/workflows/atelier-v7162-historical-dependency.yml'
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  dependency-graph:
+    runs-on: ubuntu-latest
+    timeout-minutes: 4
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+      - name: Validate diagnostic dependency graph contracts
+        run: node --test atelier/github-historical-dependency-v7162.test.cjs
+      - name: Trace historical verifier dependencies (90s hard limit)
+        run: |
+          echo 'Diagnostic only, not a deep-test PASS. GO-13 HOLD/DENY.'
+          timeout --signal=TERM --kill-after=5s 90s node --require ./atelier/github-historical-dependency-v7162.cjs --require ./atelier/github-fixture-init-trace.cjs --test-name-pattern='^PALACO_DIAGNOSTIC_NO_MATCH$' atelier/github-checkpoint-attestation-witness-continuity.test.cjs
