@@ -1732,3 +1732,96 @@ test('v7.147 rejects injected clearance authority',()=>{
  const v=fixture147(),e=v.add(v.entries[1].custody.witnesses[0].spki_sha256,3);
  e.payload.lock_clearance_approved=true;e.signatures=v.sign(e.payload);assert.throws(()=>verify147(v),/Revocation payload differs/);
 });
+
+
+const {FILE:FILE148,LOCK:LOCK148,snapshotText:raw148,recover:recover148,commit:commit148}=
+ require('./github-proof-v7148-atomic-custody-revocation.cjs');
+function storage148(fn){
+ const v=fixture147(),directory=fs.mkdtempSync(path.join(os.tmpdir(),'palaco-7148-'));
+ const context={bytes:v.bytes,trust:v.trust,entries:v.entries,pins:v.pins,
+  external_custody_anchors:v.external_custody_anchors,external_observations:v.external_observations,
+  governance_witnesses:v.governance_witnesses,external_governance_pins:v.external_governance_pins};
+ const snapshot=revocations=>raw148({archive_sha256:v.trust.expected_archive_sha256,
+  governance_pins:v.external_governance_pins,revocations});
+ const previous_revocation_pins={...v.revocation_pins},previous_snapshot_sha256=sha(snapshot([]));
+ const initial={directory,context,revocations:[],revocation_pins:previous_revocation_pins,
+  expected_snapshot_sha256:previous_snapshot_sha256};
+ const target=v.entries[1].custody.witnesses[0].spki_sha256;v.add(target,3);
+ const next={directory,context,revocations:v.revocations,revocation_pins:{...v.revocation_pins},
+  previous_revocation_pins,previous_snapshot_sha256,expected_snapshot_sha256:sha(snapshot(v.revocations))};
+ try{return fn({directory,initial,next,target,v,snapshot,file:path.join(directory,FILE148),lock:path.join(directory,LOCK148)});}
+ finally{fs.rmSync(directory,{recursive:true,force:true});}
+}
+test('v7.148 atomically initializes and appends permanent revocation, then independently recovers',()=>storage148(t=>{
+ commit148(t.initial);const r=commit148(t.next),s=recover148(t.next);
+ assert.equal(r.revocation_count,1);assert.equal(r.next_handoff_blocked,true);
+ assert.deepEqual(s.verified.blocked_outgoing_keys,[t.target]);assert.equal(s.lock_present,false);
+ assert.equal(r.authorization,'DENY');assert.equal(r.release_approved,false);assert.equal(r.lock_clearance_approved,false);
+}));
+test('v7.148 refuses unpinned snapshot before acquiring lock',()=>storage148(t=>{
+ delete t.initial.expected_snapshot_sha256;assert.throws(()=>commit148(t.initial),/Independent exact revocation snapshot SHA/);
+ assert.equal(fs.existsSync(t.file),false);assert.equal(fs.existsSync(t.lock),false);
+}));
+test('v7.148 refuses wrong new snapshot pin',()=>storage148(t=>{
+ t.initial.expected_snapshot_sha256='0'.repeat(64);assert.throws(()=>commit148(t.initial),/differs from independent SHA/);
+}));
+test('v7.148 refuses nonempty initialization without predecessor',()=>storage148(t=>{
+ delete t.next.previous_revocation_pins;delete t.next.previous_snapshot_sha256;
+ assert.throws(()=>commit148(t.next),/independently pinned empty revocation genesis/);
+ assert.equal(fs.existsSync(t.file),false);assert.ok(fs.existsSync(t.lock));
+}));
+test('v7.148 refuses missing predecessor instead of recreating history',()=>storage148(t=>{
+ assert.throws(()=>commit148(t.next),/Missing committed revocation predecessor/);assert.ok(fs.existsSync(t.lock));
+}));
+test('v7.148 preserves existing crash lock',()=>storage148(t=>{
+ fs.writeFileSync(t.lock,'crash');assert.throws(()=>commit148(t.initial),{code:'EEXIST'});
+ assert.equal(fs.readFileSync(t.lock,'utf8'),'crash');
+}));
+test('v7.148 never promotes temporary revocation snapshot',()=>storage148(t=>{
+ const orphan=path.join(t.directory,'.revocations-orphan.tmp');fs.writeFileSync(orphan,t.snapshot([]));
+ assert.throws(()=>recover148(t.initial),/Missing committed revocation snapshot/);
+ assert.ok(fs.existsSync(orphan));assert.equal(fs.existsSync(t.file),false);
+}));
+test('v7.148 recovers read-only without removing existing lock',()=>storage148(t=>{
+ commit148(t.initial);fs.writeFileSync(t.lock,'crash');const r=recover148(t.initial);
+ assert.equal(r.lock_present,true);assert.equal(r.lock_clearance_approved,false);assert.equal(fs.readFileSync(t.lock,'utf8'),'crash');
+}));
+test('v7.148 refuses old pinned snapshot after append',()=>storage148(t=>{
+ commit148(t.initial);commit148(t.next);assert.throws(()=>recover148(t.initial),/differs from independent SHA/);
+}));
+test('v7.148 refuses missing prior snapshot anchor and retains quarantine',()=>storage148(t=>{
+ commit148(t.initial);delete t.next.previous_snapshot_sha256;
+ assert.throws(()=>commit148(t.next),/Independent predecessor revocation anchors/);
+ assert.ok(fs.existsSync(t.lock));assert.equal(sha(fs.readFileSync(t.file)),t.initial.expected_snapshot_sha256);
+}));
+test('v7.148 refuses no-op append',()=>storage148(t=>{
+ commit148(t.initial);assert.throws(()=>commit148({...t.initial,previous_revocation_pins:t.initial.revocation_pins,
+  previous_snapshot_sha256:t.initial.expected_snapshot_sha256}),/Exactly one revocation append/);
+ assert.ok(fs.existsSync(t.lock));
+}));
+test('v7.148 refuses modified snapshot even if syntactically valid',()=>storage148(t=>{
+ commit148(t.initial);fs.appendFileSync(t.file,' ');assert.throws(()=>recover148(t.initial),/differs from independent SHA/);
+}));
+test('v7.148 refuses repinned non-exact JSON',()=>storage148(t=>{
+ commit148(t.initial);fs.appendFileSync(t.file,' ');
+ assert.throws(()=>recover148({...t.initial,expected_snapshot_sha256:sha(fs.readFileSync(t.file))}),/Non-exact revocation snapshot encoding/);
+}));
+test('v7.148 refuses symbolic snapshot link',()=>storage148(t=>{
+ const target=path.join(t.directory,'target');fs.writeFileSync(target,t.snapshot([]));fs.symlinkSync(target,t.file);
+ assert.throws(()=>recover148(t.initial),/Invalid revocation storage file/);
+}));
+test('v7.148 refuses hardlinked snapshot',()=>storage148(t=>{
+ commit148(t.initial);fs.linkSync(t.file,path.join(t.directory,'alias'));assert.throws(()=>recover148(t.initial),/Invalid revocation storage file/);
+}));
+test('v7.148 accepts independently advanced rollback floor',()=>storage148(t=>{
+ commit148(t.initial);t.next.revocation_pins.floor_sequence=1;t.next.revocation_pins.floor_sha256=t.next.revocation_pins.head_sha256;
+ commit148(t.next);assert.equal(recover148(t.next).verified.revocation_floor_sequence,1);
+}));
+test('v7.148 refuses archive identity substitution during recovery',()=>storage148(t=>{
+ commit148(t.initial);const context={...t.initial.context,trust:{...t.initial.context.trust,expected_archive_sha256:'0'.repeat(64)}};
+ assert.throws(()=>recover148({...t.initial,context}),/archive identity mismatch/);
+}));
+test('v7.148 refuses governance identity substitution during recovery',()=>storage148(t=>{
+ commit148(t.initial);const context={...t.initial.context,external_governance_pins:['0'.repeat(64),'1'.repeat(64)]};
+ assert.throws(()=>recover148({...t.initial,context}),/governance identity mismatch/);
+}));
