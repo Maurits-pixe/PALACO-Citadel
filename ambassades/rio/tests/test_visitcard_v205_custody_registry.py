@@ -17,6 +17,9 @@ class CustodyRegistryTests(unittest.TestCase):
         self.db=self.f.db
         self.identity=self.f.s.identity
         self.marker=self.f.s.marker
+        # Standalone registry tests start with an empty disposable index.
+        self.db.execute("DROP TABLE main.rio_v204_external_custody")
+        self.db.commit()
         registry.initialize(self.db,identity=self.identity)
         self.history=[]
         self.configs=[self.config(g) for g in range(3)]
