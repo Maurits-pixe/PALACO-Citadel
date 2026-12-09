@@ -1,0 +1,5 @@
+# v7.158 — Historical workload benchmark (DRAFT HOLD DENY)
+
+v7.157 job 148196863730: 11/11 new tests PASS. Historical corpus: 128/128 matching positive outcomes, 0 negative; 141473 raw corpus bytes, 128 native reference calls, 12 experimental native calls and 116 hits (90.625% fewer primitive invocations). Runtime trace still exit 124. This is not a measured wall-clock speedup.
+
+Benchmark uses the same captured in-memory corpus after differential comparison. Prepares identical KeyObjects for both arms outside timing, performs separate warmups, five alternating-order paired rounds, fresh experimental scope per round, records raw elapsed ns, medians, operation counts and estimated tuple bytes. Timing includes loop, experimental copying/export/cache overhead, not key construction or full proof-chain costs. No memory RSS claim, no actual production speedup or approval. Positive-only first-eligible corpus is not representative; synthetic negative tests retained. Nine new tests pending. Original native result remains authoritative and original 90s diagnostic limit stays. No production verifier modifications. GO-13 DRAFT / HOLD / DENY.
