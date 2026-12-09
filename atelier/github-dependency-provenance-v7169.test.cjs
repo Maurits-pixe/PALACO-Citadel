@@ -4,7 +4,14 @@ const {BASELINE,sha,digest,buildManifest,installGuard,validateClosure,envelopeFo
 const manifest=()=>buildManifest(process.env.PALACO_PROVENANCE_BASELINE);
 const required=['github-execution-worker-v7168.cjs','github-context-worker-v7167.cjs','github-receipt-witness-history-checkpoint-publication-receipts.cjs'];
 function closure(m){const loaded=m.rows.filter(r=>required.includes(r.name));return {baseline:BASELINE,manifest_sha256:m.manifest_sha256,loaded,loaded_sha256:digest('loaded',loaded)};}
-test('v7.169 pinned baseline manifest contains all 312 CommonJS sources',()=>{const m=manifest();assert.equal(m.rows.length,312);assert.deepEqual(m,manifest());});
+test('v7.169 pinned baseline manifest contains all 189 allowed sources and excludes 123 test files',()=>{
+ const {execFileSync}=require('node:child_process');
+ const files=execFileSync('git',['-C',process.env.PALACO_PROVENANCE_BASELINE,'ls-tree','--name-only','-z',BASELINE+':atelier'],{encoding:'utf8'}).split('\0').filter(n=>n.endsWith('.cjs'));
+ const allowed=files.filter(n=>/^[A-Za-z0-9_-]+\.cjs$/.test(n)).sort();
+ const excluded=files.filter(n=>!allowed.includes(n));
+ const m=manifest();assert.equal(files.length,312);assert.equal(excluded.length,123);assert.ok(excluded.every(n=>n.endsWith('.test.cjs')));
+ assert.equal(allowed.length,189);assert.deepEqual(m.rows.map(r=>r.name),allowed);assert.deepEqual(m,manifest());
+});
 test('v7.169 validates required loaded rows against pinned baseline and parent bytes',()=>{const m=manifest();assert.equal(validateClosure(closure(m),m),3);});
 test('v7.169 rejects missing required module or unknown manifest',()=>{const m=manifest(),c=closure(m);c.loaded.pop();c.loaded_sha256=digest('loaded',c.loaded);assert.throws(()=>validateClosure(c,m),/Missing required/);assert.throws(()=>validateClosure({...closure(m),manifest_sha256:'a'.repeat(64)},m));});
 test('v7.169 rejects duplicate or reordered source measurements',()=>{const m=manifest(),c=closure(m);c.loaded.reverse();assert.throws(()=>validateClosure(c,m),/Unordered/);});
