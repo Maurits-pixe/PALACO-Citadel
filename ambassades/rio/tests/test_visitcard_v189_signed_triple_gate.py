@@ -5,6 +5,7 @@ from unittest.mock import patch
 import test_visitcard_v152_source_admission as fixture
 import visitcard_v151_source_admission as admission
 import visitcard_v182_recovery_quarantine as quarantine
+import visitcard_v204_external_custody_registry as registry
 from visitcard_v74_trusted_time import _digest
 
 class SignedTripleGateTests(unittest.TestCase):
@@ -43,17 +44,24 @@ class SignedTripleGateTests(unittest.TestCase):
             (False,"SIGNED_QUARANTINE_CHECKPOINT_INVALID"))
         self.unchanged()
 
+    def register_alternative_test_genesis(self):
+        # A separate synthetic trust universe, not a production history rewrite.
+        self.db.execute("DROP TABLE main.rio_v204_external_custody")
+        self.db.commit()
+        registry.initialize(self.db,identity=self.identity)
+        self.f.sign_quarantine()
+
     def test_authentic_state_witness_reuse(self):
         self.f.quarantine_private=self.f.state_private
         self.f.quarantine_keys=self.f.state_keys
-        self.f.sign_quarantine()
+        self.register_alternative_test_genesis()
         self.assertEqual(self.f.verify(),(False,"QUARANTINE_CHECKPOINT_WITNESS_REUSE"))
         self.unchanged()
 
     def test_authentic_source_key_reuse_under_different_names(self):
         self.f.quarantine_private["qcp-a"]=self.f.private["source-a"]
         self.f.quarantine_keys["qcp-a"]=self.f.keys["source-a"]
-        self.f.sign_quarantine()
+        self.register_alternative_test_genesis()
         self.assertEqual(self.f.verify(),(False,"QUARANTINE_CHECKPOINT_WITNESS_REUSE"))
         self.unchanged()
 
