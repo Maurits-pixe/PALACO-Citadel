@@ -1535,3 +1535,103 @@ test('v7.145 rejects injected lock clearance authority',()=>{
 test('v7.145 rejects missing external recovery anchor',()=>{
  const v=fixture145();delete v.trust.external_recovery_anchors['crash-recovery-000001'];assert.throws(()=>verify145(v),/Missing independent recovery anchor/);
 });
+
+
+const {DOMAIN:DOMAIN146,GENESIS_SHA256:GENESIS146,positionFor:position146,entryDigest:digest146,verifyCustodySuccession:verify146}=
+ require('./github-proof-v7146-recovery-custody-succession.cjs');
+function fixture146({reuseKeys=false,sameCustodian=false}={}){
+ const v=fixture144(),verified=verify144(v),entries=[],anchors={};
+ let previous=null,previousGroup=null,head=GENESIS146;
+ const groups=[];
+ function sign146(group,position,role){
+  const data=Buffer.concat([Buffer.from(DOMAIN146+role+'\0'),Buffer.from(canonical(position))]);
+  return group.keys.map((k,i)=>({witness_id:group.witnesses[i].id,spki_sha256:group.witnesses[i].spki_sha256,
+   signature:crypto.sign(null,data,k.privateKey).toString('base64url')}));
+ }
+ for(let i=1;i<=2;i++){
+  const keys=i===2&&reuseKeys?previousGroup.keys:[crypto.generateKeyPairSync('ed25519'),crypto.generateKeyPairSync('ed25519')];
+  const witnesses=keys.map((k,j)=>({id:'succession-'+i+'-'+(j+1),
+   public_key_pem:k.publicKey.export({format:'pem',type:'spki'}).toString(),
+   spki_sha256:fingerprint(k.publicKey)}));
+  const group={keys,witnesses};groups.push(group);
+  const witness_pins=witnesses.map(w=>w.spki_sha256);
+  const custody_id='recovery-custody-00000'+i,custodian_id='archive-custodian-00000'+(sameCustodian?1:i);
+  const payload=payload145({custody_id,custodian_id,verified,witness_pins});
+  const data=Buffer.concat([Buffer.from(DOMAIN145),Buffer.from(canonical(payload))]);
+  const attestations=keys.map((k,j)=>({witness_id:witnesses[j].id,spki_sha256:witnesses[j].spki_sha256,
+   signature:crypto.sign(null,data,k.privateKey).toString('base64url')}));
+  const custody_sha256=sha(canonical({payload,attestations}));
+  anchors[custody_id]={custodian_id,witness_pins,custody_sha256};
+  const current={...payload,custody_sha256};
+  const position=position146({sequence:i,previous_sha256:head,current,previous});
+  const entry={position,custody:{payload,witnesses,attestations},
+   incoming_signatures:sign146(group,position,'INCOMING'),
+   outgoing_signatures:previousGroup?sign146(previousGroup,position,'OUTGOING'):[]};
+  entries.push(entry);head=digest146(entry);previous=current;previousGroup=group;
+ }
+ return {...v,entries,pins:{genesis_sha256:GENESIS146,head_sha256:head,floor_sequence:1,floor_sha256:digest146(entries[0])},
+  external_custody_anchors:anchors,external_observations:[],groups,sign146};
+}
+test('v7.146 verifies two historical custodians and four role-separated handoff signatures',()=>{
+ const v=fixture146(),r=verify146(v);assert.equal(r.custody_count,2);
+ assert.equal(r.custodians[0].outgoing_witnesses_verified,0);
+ assert.equal(r.custodians[1].outgoing_witnesses_verified,2);assert.equal(r.custodians[1].incoming_witnesses_verified,2);
+ assert.deepEqual(r.historically_locked_storage_ids,['transport-storage-000001']);
+ assert.equal(r.physical_delivery_verified,false);assert.equal(r.lock_clearance_approved,false);
+ assert.equal(r.authorization,'DENY');assert.equal(r.release_approved,false);
+});
+test('v7.146 rejects changed signed position',()=>{
+ const v=fixture146();v.entries[1].position.sequence=3;assert.throws(()=>verify146(v),/Succession position differs/);
+});
+test('v7.146 rejects changed signed predecessor',()=>{
+ const v=fixture146();v.entries[1].position.previous_sha256=GENESIS146;assert.throws(()=>verify146(v),/Succession position differs/);
+});
+test('v7.146 rejects missing outgoing consent',()=>{
+ const v=fixture146();v.entries[1].outgoing_signatures=[];assert.throws(()=>verify146(v),/Exactly two OUTGOING/);
+});
+test('v7.146 rejects missing incoming consent',()=>{
+ const v=fixture146();v.entries[1].incoming_signatures.pop();assert.throws(()=>verify146(v),/Exactly two INCOMING/);
+});
+test('v7.146 rejects forged outgoing consent',()=>{
+ const v=fixture146(),s=v.entries[1].outgoing_signatures;s[0].signature=s[1].signature;
+ assert.throws(()=>verify146(v),/Invalid OUTGOING succession signature/);
+});
+test('v7.146 rejects role substitution even with same outgoing keys',()=>{
+ const v=fixture146(),e=v.entries[1];e.outgoing_signatures=v.sign146(v.groups[0],e.position,'INCOMING');
+ assert.throws(()=>verify146(v),/Invalid OUTGOING succession signature/);
+});
+test('v7.146 rejects genesis outgoing signatures',()=>{
+ const v=fixture146();v.entries[0].outgoing_signatures=v.entries[0].incoming_signatures;
+ assert.throws(()=>verify146(v),/Genesis cannot have outgoing signatures/);
+});
+test('v7.146 rejects reuse of historical custody witness keys despite valid signatures',()=>{
+ const v=fixture146({reuseKeys:true});assert.throws(()=>verify146(v),/Historical custody witness key reuse/);
+});
+test('v7.146 rejects same custodian as successor despite valid signatures',()=>{
+ const v=fixture146({sameCustodian:true});assert.throws(()=>verify146(v),/distinct incoming custodian/);
+});
+test('v7.146 rejects replay of custody record',()=>{
+ const v=fixture146();v.entries[1].custody=structuredClone(v.entries[0].custody);
+ assert.throws(()=>verify146(v),/Invalid or replayed historical custody ID/);
+});
+test('v7.146 rejects missing external custody anchor',()=>{
+ const v=fixture146();delete v.external_custody_anchors['recovery-custody-000002'];
+ assert.throws(()=>verify146(v),/Missing independent custody anchor/);
+});
+test('v7.146 rejects conflicting independent custody observations',()=>{
+ const v=fixture146();v.external_observations=['0','1'].map(x=>({custody_id:'recovery-custody-000001',custody_sha256:x.repeat(64)}));
+ assert.throws(()=>verify146(v),/Historical custody split view/);
+});
+test('v7.146 rejects rollback below independent floor',()=>{
+ const v=fixture146();v.pins.floor_sequence=2;v.pins.floor_sha256=v.pins.head_sha256;
+ v.entries.pop();v.pins.head_sha256=digest146(v.entries[0]);assert.throws(()=>verify146(v),/below independent rollback floor/);
+});
+test('v7.146 rejects substituted independent head',()=>{
+ const v=fixture146();v.pins.head_sha256='0'.repeat(64);assert.throws(()=>verify146(v),/latest custody succession head mismatch/);
+});
+test('v7.146 rejects injected clearance authority',()=>{
+ const v=fixture146();v.entries[1].position.lock_clearance_approved=true;assert.throws(()=>verify146(v),/Succession position differs/);
+});
+test('v7.146 rejects a changed archive before succession verification',()=>{
+ const v=fixture146();v.bytes[0]^=1;assert.throws(()=>verify146(v),/archive differs from independent SHA/);
+});
