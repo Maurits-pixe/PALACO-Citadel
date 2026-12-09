@@ -4,6 +4,7 @@ on:
     paths:
       - 'atelier/github-fixture-init-trace.cjs'
       - 'atelier/github-proof-runtime-profile-v7155*'
+      - 'atelier/github-ed25519-primitive-experiment-v7156*'
       - '.github/workflows/atelier-fixture-trace.yml'
   workflow_dispatch:
 permissions:
@@ -22,6 +23,8 @@ jobs:
           node-version: '22'
       - name: Verify diagnostic profiler transparency
         run: node --test atelier/github-proof-runtime-profile-v7155.test.cjs
+      - name: Verify experimental primitive equivalence and bounded repeated work
+        run: node --test atelier/github-ed25519-primitive-experiment-v7156.test.cjs
       - name: Trace initialization without running test bodies (90s hard limit)
         shell: bash
         run: |
