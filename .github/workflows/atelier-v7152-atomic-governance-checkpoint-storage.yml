@@ -67,6 +67,7 @@ on:
       - 'atelier/github-proof-v7150-governance-archive-checkpoint*'
       - 'atelier/github-proof-v7151-historical-governance-checkpoint-ledger*'
       - 'atelier/github-proof-v7152-atomic-governance-checkpoint-storage*'
+      - 'atelier/github-ci-coverage-v7154*'
   workflow_dispatch:
 permissions:
   contents: read
@@ -85,6 +86,16 @@ jobs:
       - uses: actions/setup-node@v4
         with:
           node-version: '22'
+      - name: Checkout pinned historical CI reference
+        uses: actions/checkout@v4
+        with:
+          ref: 284ea6d1242f42550e71a4a327156185d4705ca0
+          path: .palaco-ci-baseline
+          persist-credentials: false
+      - name: Verify preserved historical CI coverage and negative controls
+        run: |
+          PALACO_CI_BASELINE=.palaco-ci-baseline node --test atelier/github-ci-coverage-v7154.test.cjs
+          node atelier/github-ci-coverage-v7154.cjs .palaco-ci-baseline
       - name: Validate full v7.105 through v7.152 cryptographic receipt and crash recovery suite
         run: |
           node --test atelier/github-proof-v7105-independent-review-quorum.test.cjs atelier/github-proof-v7106-reviewer-history-continuity.test.cjs atelier/github-proof-v7107-history-bound-quorum.test.cjs atelier/github-proof-v7108-signed-review-receipt.test.cjs atelier/github-proof-v7109-review-receipt-ledger.test.cjs atelier/github-proof-v7110-atomic-ledger-store.test.cjs atelier/github-proof-v7111-independent-recovery.test.cjs atelier/github-proof-v7112-recovery-decision-ledger.test.cjs atelier/github-proof-v7113-atomic-recovery-history.test.cjs atelier/github-proof-v7114-portable-recovery-evidence.test.cjs atelier/github-proof-v7115-portable-archive-transfer.test.cjs atelier/github-proof-v7116-transfer-custody-ledger.test.cjs atelier/github-proof-v7117-atomic-transfer-custody.test.cjs atelier/github-proof-v7118-signed-checkpoint-handoff.test.cjs atelier/github-proof-v7119-checkpoint-succession-ledger.test.cjs atelier/github-proof-v7120-atomic-checkpoint-succession.test.cjs atelier/github-proof-v7121-portable-checkpoint-history.test.cjs atelier/github-proof-v7122-independent-archive-receipts.test.cjs atelier/github-proof-v7123-independent-archive-receipt-ledger.test.cjs atelier/github-proof-v7124-atomic-archive-receipt-history.test.cjs atelier/github-proof-v7125-independent-recovery-witness.test.cjs atelier/github-proof-v7126-recovery-witness-history.test.cjs atelier/github-proof-v7127-atomic-recovery-witness-history.test.cjs atelier/github-proof-v7128-portable-recovery-history.test.cjs atelier/github-proof-v7129-independent-portable-recovery-receipts.test.cjs atelier/github-proof-v7130-recovery-custody-receipt-history.test.cjs atelier/github-proof-v7131-atomic-recovery-custody-history.test.cjs atelier/github-proof-v7132-portable-recovery-custody-history.test.cjs atelier/github-proof-v7133-independent-portable-custody-archive-receipts.test.cjs atelier/github-proof-v7134-custody-archive-receipt-history.test.cjs atelier/github-proof-v7135-atomic-custody-archive-receipt-history.test.cjs atelier/github-proof-v7136-portable-custody-archive-history.test.cjs
