@@ -1,0 +1,24 @@
+name: Atelier v7.166 mutation replay assurance DRAFT
+on:
+  pull_request:
+    paths:
+      - 'atelier/github-mutation-replay*v7166*'
+      - '.github/workflows/atelier-v7166-mutation-replay.yml'
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  mutation-replay:
+    runs-on: ubuntu-latest
+    timeout-minutes: 4
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+      - name: Validate mutation replay and original snapshot contracts
+        run: node --test atelier/github-mutation-replay-v7166.test.cjs atelier/github-immutable-context-v7165.test.cjs
+      - name: Observe historical rejection and restoration (90s hard limit)
+        run: timeout --signal=TERM --kill-after=5s 90s node --require ./atelier/github-mutation-replay-preload-v7166.cjs --test-name-pattern='^PALACO_DIAGNOSTIC_NO_MATCH$' atelier/github-checkpoint-attestation-witness-continuity.test.cjs
