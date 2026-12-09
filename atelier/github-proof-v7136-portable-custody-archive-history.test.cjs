@@ -2107,3 +2107,103 @@ test('v7.151 rejects loss of prior custody prefix anchor',()=>{
 test('v7.151 rejects injected clearance authority in historical checkpoint',()=>{
  const v=fixture151();v.entries[0].payload.lock_clearance_approved=true;assert.throws(()=>verify151(v),/Checkpoint payload differs/);
 });
+
+
+const {FILE:FILE152,LOCK:LOCK152,snapshotText:raw152,recover:recover152,commit:commit152}=
+ require('./github-proof-v7152-atomic-governance-checkpoint-storage.cjs');
+function storage152(fn){
+ const v=fixture151(),directory=fs.mkdtempSync(path.join(os.tmpdir(),'palaco-7152-'));
+ const context={external_checkpoint_anchors:v.external_checkpoint_anchors,
+  external_governance_pins:v.external_governance_pins,external_observations:v.external_observations};
+ const previous_pins={...v.pins,head_sha256:v.pins.floor_sha256};
+ const previous_snapshot_sha256=sha(raw152(v.entries.slice(0,1)));
+ const initial={directory,entries:v.entries.slice(0,1),pins:previous_pins,
+  context:{...context,external_observations:context.external_observations.filter(o=>o.sequence===1)},
+  expected_snapshot_sha256:previous_snapshot_sha256};
+ const next={directory,entries:v.entries,pins:v.pins,context,previous_pins,
+  previous_snapshot_sha256,expected_snapshot_sha256:sha(raw152(v.entries))};
+ try{return fn({directory,initial,next,file:path.join(directory,FILE152),lock:path.join(directory,LOCK152)});}
+ finally{fs.rmSync(directory,{recursive:true,force:true});}
+}
+test('v7.152 atomically appends historical checkpoint and recovers original revocation block',()=>storage152(t=>{
+ commit152(t.initial);const r=commit152(t.next),s=recover152(t.next);
+ assert.equal(r.checkpoint_count,2);assert.equal(r.next_handoff_blocked,true);assert.equal(s.verified.checkpoint_count,2);
+ assert.equal(s.lock_present,false);assert.equal(r.authorization,'DENY');assert.equal(r.release_approved,false);
+ assert.equal(r.lock_clearance_approved,false);
+}));
+test('v7.152 accepts independent newer observation during append without skipping latest verification',()=>storage152(t=>{
+ commit152(t.initial);const e=t.next.entries[1],a=t.next.context.external_checkpoint_anchors[e.payload.checkpoint_id];
+ t.next.context.external_observations.push({checkpoint_id:e.payload.checkpoint_id,sequence:2,checkpoint_sha256:a.checkpoint_sha256});
+ assert.equal(commit152(t.next).checkpoint_count,2);
+ assert.throws(()=>recover152({...t.initial,context:t.next.context}),/differs from independent SHA/);
+}));
+test('v7.152 refuses future independent observation before acquiring lock',()=>storage152(t=>{
+ t.next.context.external_observations.push({checkpoint_id:'governance-checkpoint-000003',sequence:3,checkpoint_sha256:'1'.repeat(64)});
+ assert.throws(()=>commit152(t.next),/Independent observation ahead of checkpoint history/);
+ assert.equal(fs.existsSync(t.lock),false);
+}));
+test('v7.152 refuses missing independent snapshot SHA',()=>storage152(t=>{
+ delete t.initial.expected_snapshot_sha256;assert.throws(()=>commit152(t.initial),/Independent exact checkpoint snapshot SHA/);
+ assert.equal(fs.existsSync(t.file),false);assert.equal(fs.existsSync(t.lock),false);
+}));
+test('v7.152 refuses wrong new snapshot SHA',()=>storage152(t=>{
+ t.initial.expected_snapshot_sha256='0'.repeat(64);assert.throws(()=>commit152(t.initial),/differs from independent SHA/);
+}));
+test('v7.152 preserves existing crash lock',()=>storage152(t=>{
+ fs.writeFileSync(t.lock,'crash');assert.throws(()=>commit152(t.initial),{code:'EEXIST'});
+ assert.equal(fs.readFileSync(t.lock,'utf8'),'crash');
+}));
+test('v7.152 never promotes orphan temporary checkpoint snapshot',()=>storage152(t=>{
+ const orphan=path.join(t.directory,'.checkpoints-orphan.tmp');fs.writeFileSync(orphan,raw152(t.initial.entries));
+ assert.throws(()=>recover152(t.initial),/Missing committed checkpoint snapshot/);
+ assert.equal(fs.existsSync(t.file),false);assert.ok(fs.existsSync(orphan));
+}));
+test('v7.152 read-only recovery preserves unresolved crash lock',()=>storage152(t=>{
+ commit152(t.initial);fs.writeFileSync(t.lock,'crash');const r=recover152(t.initial);
+ assert.equal(r.lock_present,true);assert.equal(r.lock_clearance_approved,false);assert.equal(fs.readFileSync(t.lock,'utf8'),'crash');
+}));
+test('v7.152 rejects old snapshot anchor after append',()=>storage152(t=>{
+ commit152(t.initial);commit152(t.next);assert.throws(()=>recover152(t.initial),/differs from independent SHA/);
+}));
+test('v7.152 refuses missing independent predecessor and retains lock',()=>storage152(t=>{
+ commit152(t.initial);delete t.next.previous_snapshot_sha256;
+ assert.throws(()=>commit152(t.next),/Independent predecessor checkpoint anchors/);
+ assert.ok(fs.existsSync(t.lock));assert.equal(sha(fs.readFileSync(t.file)),t.initial.expected_snapshot_sha256);
+}));
+test('v7.152 refuses missing predecessor instead of recreating history',()=>storage152(t=>{
+ assert.throws(()=>commit152(t.next),/Missing committed checkpoint predecessor/);
+ assert.ok(fs.existsSync(t.lock));assert.equal(fs.existsSync(t.file),false);
+}));
+test('v7.152 refuses multi-entry initialization',()=>storage152(t=>{
+ delete t.next.previous_pins;delete t.next.previous_snapshot_sha256;
+ assert.throws(()=>commit152(t.next),/Initial checkpoint snapshot must contain exactly one entry/);
+ assert.ok(fs.existsSync(t.lock));
+}));
+test('v7.152 refuses no-op append',()=>storage152(t=>{
+ commit152(t.initial);assert.throws(()=>commit152({...t.initial,previous_pins:t.initial.pins,
+  previous_snapshot_sha256:t.initial.expected_snapshot_sha256}),/Exactly one checkpoint append/);
+ assert.ok(fs.existsSync(t.lock));
+}));
+test('v7.152 rejects altered committed snapshot bytes',()=>storage152(t=>{
+ commit152(t.initial);fs.appendFileSync(t.file,' ');assert.throws(()=>recover152(t.initial),/differs from independent SHA/);
+}));
+test('v7.152 rejects repinned non-exact JSON',()=>storage152(t=>{
+ commit152(t.initial);fs.appendFileSync(t.file,' ');
+ assert.throws(()=>recover152({...t.initial,expected_snapshot_sha256:sha(fs.readFileSync(t.file))}),/Non-exact checkpoint snapshot encoding/);
+}));
+test('v7.152 rejects symbolic snapshot link',()=>storage152(t=>{
+ const target=path.join(t.directory,'target');fs.writeFileSync(target,raw152(t.initial.entries));fs.symlinkSync(target,t.file);
+ assert.throws(()=>recover152(t.initial),/Invalid checkpoint storage file/);
+}));
+test('v7.152 rejects hardlinked snapshot',()=>storage152(t=>{
+ commit152(t.initial);fs.linkSync(t.file,path.join(t.directory,'alias'));assert.throws(()=>recover152(t.initial),/Invalid checkpoint storage file/);
+}));
+test('v7.152 accepts independently advanced rollback floor',()=>storage152(t=>{
+ commit152(t.initial);t.next.pins={...t.next.pins,floor_sequence:2,floor_sha256:t.next.pins.head_sha256};
+ commit152(t.next);assert.equal(recover152(t.next).verified.floor_sequence,2);
+}));
+test('v7.152 refuses missing original checkpoint anchor before writing',()=>storage152(t=>{
+ delete t.initial.context.external_checkpoint_anchors[t.initial.entries[0].payload.checkpoint_id];
+ assert.throws(()=>commit152(t.initial),/Missing independent checkpoint anchor/);
+ assert.equal(fs.existsSync(t.lock),false);
+}));
