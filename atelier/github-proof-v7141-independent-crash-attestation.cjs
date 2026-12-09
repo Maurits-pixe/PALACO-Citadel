@@ -76,10 +76,11 @@ function originalPins(entries){
  }
  return ids;
 }
-function verifyRecoveryAttestation({directory,pins,trust,expected_snapshot_sha256,
+// Internal proof primitive: checks signatures against an already verified observation.
+// Does not inspect storage or authenticate the observation's source on its own.
+function verifySignedRecoveryObservation({observation,
  external_storage_id,external_recovery_id,external_witness_pins,external_recovery_sha256,
  payload,witnesses,attestations,spent_ids,external_observations}){
- const observation=observeRecovery({directory,pins,trust,expected_snapshot_sha256});
  const keys=twoPins(external_witness_pins);
  assert.deepEqual(payload,payloadFor({recovery_id:external_recovery_id,storage_id:external_storage_id,
   observation,witness_pins:keys}),'Recovery payload differs from verified observation');
@@ -120,7 +121,15 @@ function verifyRecoveryAttestation({directory,pins,trust,expected_snapshot_sha25
   seen.set(o.recovery_id,o.recovery_sha256);
  }
  assert.ok(!seen.has(payload.recovery_id)||seen.get(payload.recovery_id)===digest,'Conflicting external recovery observation');
- return Object.freeze({...payload,witness_pins:Object.freeze([...keys]),schema:'palaco.citadel.atelier.verified-crash-recovery-attestation/1',
+ return Object.freeze({...payload,witness_pins:Object.freeze([...keys]),schema:'palaco.citadel.atelier.verified-signed-recovery-observation/1',
   recovery_sha256:digest,independent_witnesses_verified:2,review_only_verified:true});
 }
-module.exports={DOMAIN,MAX_LOCK_BYTES,observeRecovery,payloadFor,verifyRecoveryAttestation};
+function verifyRecoveryAttestation({directory,pins,trust,expected_snapshot_sha256,
+ external_storage_id,external_recovery_id,external_witness_pins,external_recovery_sha256,
+ payload,witnesses,attestations,spent_ids,external_observations}){
+ const observation=observeRecovery({directory,pins,trust,expected_snapshot_sha256});
+ const verified=verifySignedRecoveryObservation({observation,external_storage_id,external_recovery_id,
+  external_witness_pins,external_recovery_sha256,payload,witnesses,attestations,spent_ids,external_observations});
+ return Object.freeze({...verified,schema:'palaco.citadel.atelier.verified-crash-recovery-attestation/1'});
+}
+module.exports={DOMAIN,MAX_LOCK_BYTES,observeRecovery,payloadFor,verifyRecoveryAttestation,verifySignedRecoveryObservation};

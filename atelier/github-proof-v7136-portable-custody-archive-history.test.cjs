@@ -1205,3 +1205,98 @@ test('v7.141 rejects recovery split view',()=>fixture141(v=>{
 test('v7.141 rejects any injected lock clearance authority',()=>fixture141(v=>{
  v.proof.payload.lock_clearance_approved=true;assert.throws(()=>verify141(v.proof),/payload differs/);
 }));
+
+
+const {GENESIS_SHA256:GENESIS142,entryDigest:digest142,verifyHistoricalRecoveryLedger:verify142}=
+ require('./github-proof-v7142-historical-crash-recovery-ledger.cjs');
+function archived142(locked,id){
+ return fixture141(v=>{
+  const keys=[crypto.generateKeyPairSync('ed25519'),crypto.generateKeyPairSync('ed25519')];
+  const witnesses=keys.map((k,i)=>({id:'archived-recovery-'+(i+1),
+   public_key_pem:k.publicKey.export({format:'pem',type:'spki'}).toString(),
+   spki_sha256:fingerprint(k.publicKey)}));
+  const witness_pins=witnesses.map(w=>w.spki_sha256);
+  const storage_id=v.proof.external_storage_id;
+  const payload=payload141({recovery_id:id,storage_id,observation:observe141(v.initial),witness_pins});
+  const data=Buffer.concat([Buffer.from(DOMAIN141),Buffer.from(canonical(payload))]);
+  const attestations=keys.map((k,i)=>({witness_id:witnesses[i].id,spki_sha256:witnesses[i].spki_sha256,
+   signature:crypto.sign(null,data,k.privateKey).toString('base64url')}));
+  return {directory:v.directory,evidence:{snapshot_bytes:fs.readFileSync(v.file,'utf8'),
+   lock_bytes_base64:locked?fs.readFileSync(v.lock).toString('base64'):null,payload,witnesses,attestations},
+   anchor:{storage_id,snapshot_sha256:v.initial.expected_snapshot_sha256,pins:v.initial.pins,
+   trust:v.initial.trust,witness_pins,recovery_sha256:sha(canonical({payload,attestations}))}};
+ },locked);
+}
+function fixture142(){
+ const a=archived142(true,'crash-recovery-000001'),b=archived142(false,'crash-recovery-000002');
+ const entries=[{sequence:1,previous_sha256:GENESIS142,evidence:a.evidence}];
+ entries.push({sequence:2,previous_sha256:digest142(entries[0]),evidence:b.evidence});
+ return {entries,pins:{genesis_sha256:GENESIS142,head_sha256:digest142(entries[1]),
+  floor_sequence:1,floor_sha256:digest142(entries[0])},
+  external_recovery_anchors:Object.fromEntries([a,b].map(x=>[x.evidence.payload.recovery_id,x.anchor])),
+  external_observations:[],directories:[a.directory,b.directory]};
+}
+test('v7.142 verifies historical signed lock and no-lock observations after source storage removal',()=>{
+ const v=fixture142();assert.ok(v.directories.every(d=>!fs.existsSync(d)));
+ const r=verify142(v);assert.equal(r.recovery_count,2);assert.equal(r.recoveries[0].lock_present,true);
+ assert.equal(r.recoveries[1].lock_present,false);assert.equal(r.recoveries[0].lock_sha256,sha('unresolved crash'));
+ assert.deepEqual(r.historically_locked_storage_ids,['transport-storage-000001']);
+ assert.equal(r.current_lock_state_verified,false);assert.equal(r.lock_clearance_approved,false);
+ assert.equal(r.authorization,'DENY');assert.equal(r.release_approved,false);assert.ok(Object.isFrozen(r.recoveries));
+});
+test('v7.142 rejects missing independent recovery anchor',()=>{
+ const v=fixture142();delete v.external_recovery_anchors['crash-recovery-000002'];assert.throws(()=>verify142(v),/Missing independent recovery anchor/);
+});
+test('v7.142 rejects changed original snapshot bytes',()=>{
+ const v=fixture142();v.entries[0].evidence.snapshot_bytes+=' ';assert.throws(()=>verify142(v),/differs from independent SHA/);
+});
+test('v7.142 rejects repinned non-exact snapshot encoding',()=>{
+ const v=fixture142();const e=v.entries[0].evidence;e.snapshot_bytes+=' ';
+ v.external_recovery_anchors['crash-recovery-000001'].snapshot_sha256=sha(e.snapshot_bytes);
+ assert.throws(()=>verify142(v),/Non-exact archived transport snapshot encoding/);
+});
+test('v7.142 rejects erased historical lock observation',()=>{
+ const v=fixture142();v.entries[0].evidence.lock_bytes_base64=null;assert.throws(()=>verify142(v),/payload differs/);
+});
+test('v7.142 rejects substituted historical lock bytes',()=>{
+ const v=fixture142();v.entries[0].evidence.lock_bytes_base64=Buffer.from('different lock').toString('base64');
+ assert.throws(()=>verify142(v),/payload differs/);
+});
+test('v7.142 rejects noncanonical historical lock encoding',()=>{
+ const v=fixture142();v.entries[0].evidence.lock_bytes_base64+=' ';assert.throws(()=>verify142(v),/Noncanonical archived lock encoding/);
+});
+test('v7.142 rejects original transport head substitution',()=>{
+ const v=fixture142();v.external_recovery_anchors['crash-recovery-000001'].pins.head_sha256='0'.repeat(64);
+ assert.throws(()=>verify142(v),/latest transport ledger head mismatch/);
+});
+test('v7.142 rejects original witness roster substitution',()=>{
+ const v=fixture142();v.external_recovery_anchors['crash-recovery-000001'].witness_pins=['0'.repeat(64),'1'.repeat(64)];
+ assert.throws(()=>verify142(v),/payload differs/);
+});
+test('v7.142 rejects forged historical recovery signature',()=>{
+ const v=fixture142(),e=v.entries[0].evidence;e.attestations[0].signature=e.attestations[1].signature;
+ assert.throws(()=>verify142(v),/Invalid recovery signature/);
+});
+test('v7.142 rejects replayed original recovery ID',()=>{
+ const v=fixture142();v.entries[1].evidence=structuredClone(v.entries[0].evidence);assert.throws(()=>verify142(v),/Historical recovery ID replay/);
+});
+test('v7.142 rejects reordered recovery history',()=>{
+ const v=fixture142();v.entries.reverse();assert.throws(()=>verify142(v),/gap or reordering/);
+});
+test('v7.142 rejects a broken predecessor',()=>{
+ const v=fixture142();v.entries[1].previous_sha256=GENESIS142;assert.throws(()=>verify142(v),/predecessor mismatch/);
+});
+test('v7.142 rejects rollback below independent floor',()=>{
+ const v=fixture142();v.pins.floor_sequence=2;v.pins.floor_sha256=v.pins.head_sha256;
+ v.entries.pop();v.pins.head_sha256=digest142(v.entries[0]);assert.throws(()=>verify142(v),/below independent rollback floor/);
+});
+test('v7.142 rejects substituted external history head',()=>{
+ const v=fixture142();v.pins.head_sha256='0'.repeat(64);assert.throws(()=>verify142(v),/latest recovery ledger head mismatch/);
+});
+test('v7.142 rejects historical external split view',()=>{
+ const v=fixture142();v.external_observations=['0','1'].map(x=>({recovery_id:'crash-recovery-000001',recovery_sha256:x.repeat(64)}));
+ assert.throws(()=>verify142(v),/Historical recovery split view/);
+});
+test('v7.142 rejects injected historical lock clearance',()=>{
+ const v=fixture142();v.entries[0].evidence.payload.lock_clearance_approved=true;assert.throws(()=>verify142(v),/payload differs/);
+});
