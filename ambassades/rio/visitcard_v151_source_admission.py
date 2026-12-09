@@ -1,7 +1,8 @@
 """Draft v15.1: bind supplied runtime evidence to signed source and Git objects."""
 import sqlite3
 import visitcard_v204_external_custody_registry as custody_registry
-from visitcard_v209_custody_checkpoint import verify_in_transaction as verify_custody_checkpoint
+from visitcard_v215_rotated_custody_checkpoint import verify_in_transaction as verify_custody_checkpoint
+from visitcard_v213_checkpoint_succession import decoded as decode_checkpoint_roster
 from visitcard_v200_external_custody import verify_in_transaction as verify_external_custody
 from visitcard_v196_succession_publication import verify_in_transaction as verify_succession_publication
 from visitcard_v192_rotated_quarantine_checkpoint import verify_in_transaction as verify_quarantine_checkpoint
@@ -95,7 +96,7 @@ def _quarantine_ok(db,identity,pin,marker_pin,config,publication_config,custody_
     if item!=history[-1]:
         return False,"CUSTODY_REGISTRY_CURRENT_ENTRY_DIVERGENCE"
     if type(checkpoint_config) is not dict or set(checkpoint_config)!={"checkpoints","expected_checkpoint_sha256",
-        "previous_checkpoint_sha256","minimum_count","witness_keys","expected_roster_sha256"}:
+        "trusted_checkpoint_sha256","minimum_count","succession_config"}:
         return False,"CUSTODY_CHECKPOINT_REQUIRED"
     groups=[config["succession_config"]["initial_keys"]]+[
         decode_quarantine_roster(event["incoming"]["payload"]["new_roster"])
@@ -105,7 +106,7 @@ def _quarantine_ok(db,identity,pin,marker_pin,config,publication_config,custody_
         reserved_names={name for group in groups for name in group},
         reserved_public_keys={key for group in groups for key in group.values()},
         **registry_config,**checkpoint_config)
-    if result!=(True,"VERIFIED_SIGNED_CUSTODY_CHECKPOINT_CHAIN_HOLD"):
+    if result!=(True,"VERIFIED_ROTATED_CUSTODY_CHECKPOINT_CHAIN_HOLD"):
         return result
     return True,"VERIFIED_EMPTY_RECOVERY_QUARANTINE_HOLD"
 
@@ -351,9 +352,13 @@ def verify_source_admitted_publication(*,db,replay_parameters,previous_ledger,
             publication_keys=succession_publication_config["publication_keys"]
             if set(publication_keys)&reserved_names or {k.hex() for k in publication_keys.values()}&reserved_keys:
                 return False,"SUCCESSION_PUBLICATION_WITNESS_REUSE"
-            checkpoint_keys=custody_checkpoint_config["witness_keys"]
-            if set(checkpoint_keys)&reserved_names or {k.hex() for k in checkpoint_keys.values()}&reserved_keys:
-                return False,"CUSTODY_CHECKPOINT_WITNESS_REUSE"
+            checkpoint_succession=custody_checkpoint_config["succession_config"]
+            checkpoint_rosters=[checkpoint_succession["initial_keys"]]+[
+                decode_checkpoint_roster(event["incoming"]["payload"]["new_roster"])
+                for event in checkpoint_succession["history"]]
+            for checkpoint_keys in checkpoint_rosters:
+                if set(checkpoint_keys)&reserved_names or {k.hex() for k in checkpoint_keys.values()}&reserved_keys:
+                    return False,"CUSTODY_CHECKPOINT_SUCCESSION_WITNESS_REUSE"
             for observer_keys in (external_custody_config["keys_a"],external_custody_config["keys_b"]):
                 if set(observer_keys)&reserved_names or {k.hex() for k in observer_keys.values()}&reserved_keys:
                     return False,"EXTERNAL_CUSTODY_WITNESS_REUSE"
