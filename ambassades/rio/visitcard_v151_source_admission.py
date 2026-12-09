@@ -1,5 +1,6 @@
 """Draft v15.1: bind supplied runtime evidence to signed source and Git objects."""
 import sqlite3
+from visitcard_v220_checkpoint_publication import verify_in_transaction as verify_checkpoint_publication
 import visitcard_v204_external_custody_registry as custody_registry
 from visitcard_v215_rotated_custody_checkpoint import verify_in_transaction as verify_custody_checkpoint
 from visitcard_v213_checkpoint_succession import decoded as decode_checkpoint_roster
@@ -50,7 +51,7 @@ def _runtime_ok(identity,marker,config):
         return False,"RUNTIME_ADMISSION_BUDGET_EXCEEDED"
     return verify_runtime(identity=identity,marker_pin=marker["pin"],**config)
 
-def _quarantine_ok(db,identity,pin,marker_pin,config,publication_config,custody_config,registry_config,checkpoint_config):
+def _quarantine_ok(db,identity,pin,marker_pin,config,publication_config,custody_config,registry_config,checkpoint_config,checkpoint_publication_config):
     if not db.in_transaction or not _hex(pin):
         return False,"RECOVERY_QUARANTINE_ANCHOR_REQUIRED"
     history=read_recovery_quarantine(db,identity)
@@ -108,12 +109,23 @@ def _quarantine_ok(db,identity,pin,marker_pin,config,publication_config,custody_
         **registry_config,**checkpoint_config)
     if result!=(True,"VERIFIED_ROTATED_CUSTODY_CHECKPOINT_CHAIN_HOLD"):
         return result
+    if type(checkpoint_publication_config) is not dict or set(checkpoint_publication_config)!={
+        "receipts","expected_receipts_sha256","trusted_receipt_sha256","minimum_count",
+        "publication_keys","expected_publication_roster_sha256"}:
+        return False,"CHECKPOINT_PUBLICATION_REQUIRED"
+    result=verify_checkpoint_publication(db=db,identity=identity,marker_pin=marker_pin,
+        checkpoint_config=dict(registry_config,**checkpoint_config),
+        reserved_names={name for group in groups for name in group},
+        reserved_public_keys={key for group in groups for key in group.values()},
+        **checkpoint_publication_config)
+    if result!=(True,"VERIFIED_CHECKPOINT_PUBLICATION_INFORMATIONAL_HOLD"):
+        return result
     return True,"VERIFIED_EMPTY_RECOVERY_QUARANTINE_HOLD"
 
 def verify_source_admitted_publication(*,db,replay_parameters,previous_ledger,
         pinned_previous_sha256,pinned_ledger_sha256,custody_keys,custody_signatures,
         registry_identity,generation,challenge,receipt,expected_subject_sha256,
-        receipt_keys,highwater,publication_admission,admission_marker,runtime_attestation,source_evidence,evidence_checkpoint=None,activation_config=None,external_state_config=None,transition_config=None,quarantine_history_sha256=None,quarantine_checkpoint_config=None,succession_publication_config=None,external_custody_config=None,custody_registry_config=None,custody_checkpoint_config=None):
+        receipt_keys,highwater,publication_admission,admission_marker,runtime_attestation,source_evidence,evidence_checkpoint=None,activation_config=None,external_state_config=None,transition_config=None,quarantine_history_sha256=None,quarantine_checkpoint_config=None,succession_publication_config=None,external_custody_config=None,custody_registry_config=None,custody_checkpoint_config=None,checkpoint_publication_config=None):
     try:
         if type(db) is not sqlite3.Connection or db.in_transaction:
             return False,"INVALID_CONSUMPTION_RUNTIME"
@@ -123,7 +135,7 @@ def verify_source_admitted_publication(*,db,replay_parameters,previous_ledger,
                 return False,"EXTERNAL_ACTIVATION_STATE_REQUIRED"
             if not _hex(quarantine_history_sha256):
                 return False,"RECOVERY_QUARANTINE_ANCHOR_REQUIRED"
-            quarantine_result=_quarantine_ok(db,registry_identity,quarantine_history_sha256,admission_marker['pin'],quarantine_checkpoint_config,succession_publication_config,external_custody_config,custody_registry_config,custody_checkpoint_config)
+            quarantine_result=_quarantine_ok(db,registry_identity,quarantine_history_sha256,admission_marker['pin'],quarantine_checkpoint_config,succession_publication_config,external_custody_config,custody_registry_config,custody_checkpoint_config,checkpoint_publication_config)
             if not quarantine_result[0]:
                 return quarantine_result
             checkpoint_original=evidence_checkpoint
@@ -150,6 +162,7 @@ def verify_source_admitted_publication(*,db,replay_parameters,previous_ledger,
             transaction_original["marker"]["external_custody_config"]=external_custody_config
             transaction_original["marker"]["custody_registry_config"]=custody_registry_config
             transaction_original["marker"]["custody_checkpoint_config"]=custody_checkpoint_config
+            transaction_original["marker"]["checkpoint_publication_config"]=checkpoint_publication_config
             replay_original=replay_input(**replay_original_args)
             global_pin=global_identity(original,transaction_original,replay_original)
             frozen,initial_evidence=capture(**original)
@@ -170,6 +183,7 @@ def verify_source_admitted_publication(*,db,replay_parameters,previous_ledger,
             external_custody_config=transaction_working["marker"]["external_custody_config"]
             custody_registry_config=transaction_working["marker"]["custody_registry_config"]
             custody_checkpoint_config=transaction_working["marker"]["custody_checkpoint_config"]
+            checkpoint_publication_config=transaction_working["marker"]["checkpoint_publication_config"]
             activation_config=transaction_working["marker"].get("activation_config")
             evidence_checkpoint=transaction_working["marker"].get("evidence_checkpoint")
             replay_frozen,replay_pin=capture(**replay_original)
@@ -211,6 +225,7 @@ def verify_source_admitted_publication(*,db,replay_parameters,previous_ledger,
             transaction_current["marker"]["external_custody_config"]=external_custody_config
             transaction_current["marker"]["custody_registry_config"]=custody_registry_config
             transaction_current["marker"]["custody_checkpoint_config"]=custody_checkpoint_config
+            transaction_current["marker"]["checkpoint_publication_config"]=checkpoint_publication_config
             if (evidence_identity(**transaction_original)!=transaction_pin
                 or evidence_identity(**transaction_current)!=transaction_pin):
                 return False,"TRANSACTION_EVIDENCE_IDENTITY_DIVERGENCE"
@@ -359,6 +374,9 @@ def verify_source_admitted_publication(*,db,replay_parameters,previous_ledger,
             for checkpoint_keys in checkpoint_rosters:
                 if set(checkpoint_keys)&reserved_names or {k.hex() for k in checkpoint_keys.values()}&reserved_keys:
                     return False,"CUSTODY_CHECKPOINT_SUCCESSION_WITNESS_REUSE"
+            checkpoint_publication_keys=checkpoint_publication_config["publication_keys"]
+            if set(checkpoint_publication_keys)&reserved_names or {k.hex() for k in checkpoint_publication_keys.values()}&reserved_keys:
+                return False,"CHECKPOINT_PUBLICATION_WITNESS_REUSE"
             for observer_keys in (external_custody_config["keys_a"],external_custody_config["keys_b"]):
                 if set(observer_keys)&reserved_names or {k.hex() for k in observer_keys.values()}&reserved_keys:
                     return False,"EXTERNAL_CUSTODY_WITNESS_REUSE"
@@ -408,6 +426,7 @@ def verify_source_admitted_publication(*,db,replay_parameters,previous_ledger,
             transaction_current["marker"]["external_custody_config"]=external_custody_config
             transaction_current["marker"]["custody_registry_config"]=custody_registry_config
             transaction_current["marker"]["custody_checkpoint_config"]=custody_checkpoint_config
+            transaction_current["marker"]["checkpoint_publication_config"]=checkpoint_publication_config
             if (evidence_identity(**transaction_original)!=transaction_pin
                 or evidence_identity(**transaction_current)!=transaction_pin):
                 return False,"TRANSACTION_EVIDENCE_IDENTITY_DIVERGENCE"
@@ -447,7 +466,7 @@ def verify_source_admitted_publication(*,db,replay_parameters,previous_ledger,
                 if transition_result!=(True,"VERIFIED_MONOTONIC_STATE_TRANSITION_HOLD"):
                     return transition_result
 
-            quarantine_result=_quarantine_ok(db,registry_identity,quarantine_history_sha256,admission_marker['pin'],quarantine_checkpoint_config,succession_publication_config,external_custody_config,custody_registry_config,custody_checkpoint_config)
+            quarantine_result=_quarantine_ok(db,registry_identity,quarantine_history_sha256,admission_marker['pin'],quarantine_checkpoint_config,succession_publication_config,external_custody_config,custody_registry_config,custody_checkpoint_config,checkpoint_publication_config)
             if not quarantine_result[0]:
                 return quarantine_result
             next_history=history+[{"sequence":len(history)+1,"challenge":challenge,
@@ -494,6 +513,7 @@ def verify_source_admitted_publication(*,db,replay_parameters,previous_ledger,
             transaction_current["marker"]["external_custody_config"]=external_custody_config
             transaction_current["marker"]["custody_registry_config"]=custody_registry_config
             transaction_current["marker"]["custody_checkpoint_config"]=custody_checkpoint_config
+            transaction_current["marker"]["checkpoint_publication_config"]=checkpoint_publication_config
             if (evidence_identity(**transaction_original)!=transaction_pin
                 or evidence_identity(**transaction_current)!=transaction_pin):
                 return False,"TRANSACTION_EVIDENCE_IDENTITY_DIVERGENCE"
@@ -514,7 +534,7 @@ def verify_source_admitted_publication(*,db,replay_parameters,previous_ledger,
                 if changed!=(True,"VERIFIED_SOURCE_RUNTIME_BINDING_HOLD"):
                     return changed
                 return False,"CONSTITUTIONAL_EVIDENCE_IDENTITY_DIVERGENCE"
-            quarantine_result=_quarantine_ok(db,registry_identity,quarantine_history_sha256,admission_marker['pin'],quarantine_checkpoint_config,succession_publication_config,external_custody_config,custody_registry_config,custody_checkpoint_config)
+            quarantine_result=_quarantine_ok(db,registry_identity,quarantine_history_sha256,admission_marker['pin'],quarantine_checkpoint_config,succession_publication_config,external_custody_config,custody_registry_config,custody_checkpoint_config,checkpoint_publication_config)
             if not quarantine_result[0]:
                 return quarantine_result
             db.commit()
