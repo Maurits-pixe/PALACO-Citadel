@@ -16,6 +16,8 @@ import visitcard_v215_rotated_custody_checkpoint as custody_checkpoint
 import visitcard_v220_checkpoint_publication as checkpoint_publication
 import visitcard_v224_publication_custody as publication_custody
 import visitcard_v228_publication_custody_registry as publication_registry
+import visitcard_v235_publication_registry_succession as publication_registry_succession
+import visitcard_v237_rotated_publication_registry_checkpoint as publication_registry_checkpoint
 import visitcard_v213_checkpoint_succession as checkpoint_succession
 from visitcard_v173_state_transition import roster as quarantine_roster
 import visitcard_v171_external_activation_state as state
@@ -37,6 +39,7 @@ class SourceAdmissionTests(unittest.TestCase):
         self.publication_keys={n:k.public_key().public_bytes_raw() for n,k in self.publication_private.items()}
         self.observer_private_a={n:Ed25519PrivateKey.generate() for n in ("qobs-a1","qobs-a2")}
         self.observer_private_b={n:Ed25519PrivateKey.generate() for n in ("qobs-b1","qobs-b2")}
+        self.publication_registry_checkpoint_private={n:Ed25519PrivateKey.generate() for n in ("publication-registry-cp-a","publication-registry-cp-b")}
         self.checkpoint_private={n:Ed25519PrivateKey.generate() for n in ('registry-cp-a','registry-cp-b')}
         self.checkpoint_publication_private={n:Ed25519PrivateKey.generate() for n in ("registry-pub-a","registry-pub-b")}
         self.publication_observer_private_a={n:Ed25519PrivateKey.generate() for n in ("registry-obs-a1","registry-obs-a2")}
@@ -121,6 +124,7 @@ class SourceAdmissionTests(unittest.TestCase):
         self.checkpoint_publication_config=self.build_checkpoint_publication(self.custody_checkpoint_config)
         self.publication_custody_config=self.build_publication_custody(self.custody_checkpoint_config,self.checkpoint_publication_config)
         self.publication_registry_config=None
+        self.publication_registry_checkpoint_config=None
         pub_config=dict(checkpoint_config=dict(expected_history_sha256=_digest(after),
             expected_end_sha256=item["entry_sha256"],**self.custody_checkpoint_config),
             **self.checkpoint_publication_config)
@@ -151,7 +155,52 @@ class SourceAdmissionTests(unittest.TestCase):
         # fabricate an index entry for evidence that failed verification.
         if result!=(True,"PUBLICATION_CUSTODY_RECEIPTS_RECORDED_HOLD"):
             return None
+        self.publication_registry_checkpoint_config=self.build_publication_registry_checkpoints(after)
         return dict(expected_history_sha256=_digest(after),expected_end_sha256=item["entry_sha256"])
+
+    def build_publication_registry_checkpoints(self,history):
+        if not hasattr(self,"publication_registry_checkpoint_rotations"):
+            self.publication_registry_checkpoint_rotations={}
+        groups=[self.publication_registry_checkpoint_private]
+        for g in range(1,len(history)):
+            if g not in self.publication_registry_checkpoint_rotations:
+                self.publication_registry_checkpoint_rotations[g]={f"publication-registry-cp-{g}-{n}":Ed25519PrivateKey.generate()
+                    for n in ("a","b")}
+            groups.append(self.publication_registry_checkpoint_rotations[g])
+        def public(private):
+            return {n:k.public_key().public_bytes_raw() for n,k in private.items()}
+        def sign(p,domain,private):
+            return {"payload":p,"signatures":{name:base64.urlsafe_b64encode(
+                k.sign(domain+name.encode()+b"\x00"+_canonical(p))).rstrip(b"=").decode()
+                for name,k in private.items()}}
+        lineage=[]
+        previous=publication_registry_succession.GENESIS
+        identity=self.r.f.identity
+        marker=self.r.f.config["pin"]
+        for g in range(1,len(groups)):
+            p=publication_registry_succession.subject(identity=identity,marker_pin=marker,
+                generation=g,previous_pin=previous,old_keys=public(groups[g-1]),new_keys=public(groups[g]))
+            event=dict(outgoing=sign(p,publication_registry_succession.OUT_DOMAIN,groups[g-1]),
+                incoming=sign(p,publication_registry_succession.IN_DOMAIN,groups[g]))
+            lineage.append(event)
+            previous=_digest(event)
+        chain=[]
+        previous=publication_registry_checkpoint.GENESIS
+        for g,private in enumerate(groups):
+            p=publication_registry_checkpoint.subject(identity=identity,marker_pin=marker,
+                history=history[:g+1],succession_prefix=lineage[:g],
+                previous_checkpoint_pin=previous,witness_keys=public(private))
+            env=sign(p,publication_registry_checkpoint.DOMAIN,private)
+            chain.append(env)
+            previous=_digest(env)
+        return dict(checkpoints=chain,expected_checkpoint_sha256=previous,
+            trusted_checkpoint_sha256=_digest(chain[0]),minimum_count=1,
+            succession_config=dict(initial_keys=public(groups[0]),
+                expected_initial_roster_sha256=quarantine_roster(public(groups[0])),
+                history=lineage,previous_history=[],expected_history_sha256=_digest(lineage),
+                expected_previous_history_sha256=_digest([]),
+                expected_current_roster_sha256=quarantine_roster(public(groups[-1]))))
+
 
     def build_custody_checkpoints(self,history):
         if not hasattr(self,"checkpoint_rotations"):
@@ -277,7 +326,8 @@ class SourceAdmissionTests(unittest.TestCase):
             custody_checkpoint_config=self.custody_checkpoint_config,
             checkpoint_publication_config=self.checkpoint_publication_config,
             publication_custody_config=self.publication_custody_config,
-            publication_registry_config=self.publication_registry_config)
+            publication_registry_config=self.publication_registry_config,
+            publication_registry_checkpoint_config=self.publication_registry_checkpoint_config)
         args.update(changes)
         with patch.object(custody,"verify_rotated_attested_replay",
                 return_value=(True,"TEST_REPLAY"),side_effect=side_effect):
