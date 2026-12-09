@@ -866,3 +866,76 @@ test('v7.137 cannot bypass externally pinned original history head',()=>{
  const v=exact137Fixture();v.trust.pins.head_sha256='0'.repeat(64);
  assert.throws(()=>verifyExact137(v),/Independent latest custody archive receipt ledger head mismatch/);
 });
+
+
+const {DOMAIN:DOMAIN138,payloadFor:payload138,verifyTransportAttestation:verify138}=
+ require('./github-proof-v7138-independent-transport-attestation.cjs');
+function fixture138(){
+ const v=exact137Fixture(),keys=[crypto.generateKeyPairSync('ed25519'),crypto.generateKeyPairSync('ed25519')];
+ const witnesses=keys.map((k,i)=>({id:'transport-witness-'+(i+1),
+  public_key_pem:k.publicKey.export({format:'pem',type:'spki'}).toString(),
+  spki_sha256:fingerprint(k.publicKey)}));
+ const external_witness_pins=witnesses.map(w=>w.spki_sha256);
+ const external_attestation_id='offline-transport-00000001';
+ const payload=payload138({attestation_id:external_attestation_id,verified:verifyExact137(v),
+  witness_pins:external_witness_pins});
+ const data=Buffer.concat([Buffer.from(DOMAIN138),Buffer.from(canonical(payload))]);
+ const attestations=keys.map((k,i)=>({witness_id:witnesses[i].id,spki_sha256:witnesses[i].spki_sha256,
+  signature:crypto.sign(null,data,k.privateKey).toString('base64url')}));
+ return {...v,witnesses,external_witness_pins,external_attestation_id,payload,attestations,
+  external_attestation_sha256:sha(canonical({payload,attestations})),spent_ids:[],external_observations:[]};
+}
+test('v7.138 accepts exact offline bytes and two independently pinned transport signatures',()=>{
+ const v=fixture138(),r=verify138(v);
+ assert.equal(r.attestation_sha256,v.external_attestation_sha256);
+ assert.equal(r.archive_sha256,sha(v.bytes));assert.equal(r.independent_witnesses_verified,2);
+ assert.equal(r.authorization,'DENY');assert.equal(r.release_approved,false);assert.ok(Object.isFrozen(r));
+});
+test('v7.138 refuses modified archive transport',()=>{
+ const v=fixture138();v.bytes[0]^=1;assert.throws(()=>verify138(v),/transport SHA mismatch/);
+});
+test('v7.138 refuses signed payload with altered length',()=>{
+ const v=fixture138();v.payload.transport_byte_count++;assert.throws(()=>verify138(v),/payload differs/);
+});
+test('v7.138 refuses alternate independent attestation ID',()=>{
+ const v=fixture138();v.external_attestation_id='offline-transport-00000002';
+ assert.throws(()=>verify138(v),/payload differs/);
+});
+test('v7.138 refuses replayed attestation ID',()=>{
+ const v=fixture138();v.spent_ids.push(v.external_attestation_id);assert.throws(()=>verify138(v),/attestation replay/);
+});
+test('v7.138 refuses duplicate independent witness key',()=>{
+ const v=fixture138();v.external_witness_pins[1]=v.external_witness_pins[0];
+ assert.throws(()=>verify138(v),/Two distinct/);
+});
+test('v7.138 refuses original archival witness as transport witness',()=>{
+ const v=fixture138(),outer=JSON.parse(v.bytes.toString());
+ const historic=JSON.parse(outer.snapshot_bytes).entries[0].evidence.independent_archive_witnesses[0];
+ v.witnesses[0]={id:historic.id,public_key_pem:historic.public_key_pem,spki_sha256:historic.spki_sha256};
+ v.external_witness_pins[0]=historic.spki_sha256;
+ v.payload.witness_pins=[...v.external_witness_pins].sort();
+ assert.throws(()=>verify138(v),/overlaps original historical signer/);
+});
+test('v7.138 refuses repeated signer even with two signature records',()=>{
+ const v=fixture138();v.attestations[1]={...v.attestations[0]};
+ assert.throws(()=>verify138(v),/repeated transport signer/);
+});
+test('v7.138 refuses forged signature',()=>{
+ const v=fixture138();v.attestations[0].signature=v.attestations[1].signature;
+ assert.throws(()=>verify138(v),/Invalid transport signature/);
+});
+test('v7.138 refuses substituted external attestation digest',()=>{
+ const v=fixture138();v.external_attestation_sha256='0'.repeat(64);
+ assert.throws(()=>verify138(v),/attestation SHA mismatch/);
+});
+test('v7.138 refuses conflicting external publication',()=>{
+ const v=fixture138();v.external_observations=[{attestation_id:v.external_attestation_id,attestation_sha256:'0'.repeat(64)}];
+ assert.throws(()=>verify138(v),/Conflicting external transport observation/);
+});
+test('v7.138 refuses external split view',()=>{
+ const v=fixture138();v.external_observations=['0','1'].map(x=>({attestation_id:v.external_attestation_id,attestation_sha256:x.repeat(64)}));
+ assert.throws(()=>verify138(v),/External transport split view/);
+});
+test('v7.138 refuses injected release authority',()=>{
+ const v=fixture138();v.payload.release_approved=true;assert.throws(()=>verify138(v),/payload differs/);
+});
