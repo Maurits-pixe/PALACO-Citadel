@@ -3,6 +3,7 @@ on:
   pull_request:
     paths:
       - 'atelier/github-fixture-init-trace.cjs'
+      - 'atelier/github-proof-runtime-profile-v7155*'
       - '.github/workflows/atelier-fixture-trace.yml'
   workflow_dispatch:
 permissions:
@@ -19,8 +20,10 @@ jobs:
       - uses: actions/setup-node@v4
         with:
           node-version: '22'
+      - name: Verify diagnostic profiler transparency
+        run: node --test atelier/github-proof-runtime-profile-v7155.test.cjs
       - name: Trace initialization without running test bodies (90s hard limit)
         shell: bash
         run: |
           echo 'Diagnostic only, not a deep-test PASS. GO-13 HOLD/DENY.'
-          timeout --signal=TERM --kill-after=5s 90s node --require ./atelier/github-fixture-init-trace.cjs --test-name-pattern='^PALACO_DIAGNOSTIC_NO_MATCH$' atelier/github-checkpoint-attestation-witness-continuity.test.cjs
+          timeout --signal=TERM --kill-after=5s 90s node --require ./atelier/github-proof-runtime-profile-v7155.cjs --require ./atelier/github-fixture-init-trace.cjs --test-name-pattern='^PALACO_DIAGNOSTIC_NO_MATCH$' atelier/github-checkpoint-attestation-witness-continuity.test.cjs
