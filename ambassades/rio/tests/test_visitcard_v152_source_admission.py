@@ -13,6 +13,7 @@ import visitcard_v196_succession_publication as qpub
 import visitcard_v200_external_custody as external_custody
 import visitcard_v204_external_custody_registry as custody_registry
 import visitcard_v215_rotated_custody_checkpoint as custody_checkpoint
+import visitcard_v220_checkpoint_publication as checkpoint_publication
 import visitcard_v213_checkpoint_succession as checkpoint_succession
 from visitcard_v173_state_transition import roster as quarantine_roster
 import visitcard_v171_external_activation_state as state
@@ -35,6 +36,7 @@ class SourceAdmissionTests(unittest.TestCase):
         self.observer_private_a={n:Ed25519PrivateKey.generate() for n in ("qobs-a1","qobs-a2")}
         self.observer_private_b={n:Ed25519PrivateKey.generate() for n in ("qobs-b1","qobs-b2")}
         self.checkpoint_private={n:Ed25519PrivateKey.generate() for n in ('registry-cp-a','registry-cp-b')}
+        self.checkpoint_publication_private={n:Ed25519PrivateKey.generate() for n in ("registry-pub-a","registry-pub-b")}
         custody_registry.initialize(self.r.f.db,identity=self.r.f.identity)
         self.sign_quarantine()
         self.g=git_fixture.GitObjectProofTests("test_valid_independent_git_objects")
@@ -111,6 +113,7 @@ class SourceAdmissionTests(unittest.TestCase):
             publication_config=pub,**custody)
         self.assertEqual(result,(True,"CUSTODY_RECEIPTS_RECORDED_HOLD"))
         self.custody_checkpoint_config=self.build_custody_checkpoints(after)
+        self.checkpoint_publication_config=self.build_checkpoint_publication(self.custody_checkpoint_config)
         return dict(expected_history_sha256=_digest(after),expected_end_sha256=item["entry_sha256"])
 
     def build_custody_checkpoints(self,history):
@@ -156,6 +159,25 @@ class SourceAdmissionTests(unittest.TestCase):
                 expected_previous_history_sha256=_digest([]),
                 expected_current_roster_sha256=quarantine_roster(public(groups[-1]))))
 
+    def build_checkpoint_publication(self,config):
+        private=self.checkpoint_publication_private
+        keys={n:k.public_key().public_bytes_raw() for n,k in private.items()}
+        receipts=[]
+        previous=checkpoint_publication.GENESIS
+        for g,cp in enumerate(config["checkpoints"]):
+            p=checkpoint_publication.subject(identity=self.r.f.identity,
+                marker_pin=self.r.f.config["pin"],generation=g,checkpoint=cp,
+                previous_receipt_pin=previous,publication_keys=keys)
+            env={"payload":p,"signatures":{n:base64.urlsafe_b64encode(
+                k.sign(checkpoint_publication.DOMAIN+n.encode()+b"\x00"+_canonical(p))).rstrip(b"=").decode()
+                for n,k in private.items()}}
+            receipts.append(env)
+            previous=_digest(env)
+        minimum=config["minimum_count"]
+        return dict(receipts=receipts,expected_receipts_sha256=_digest(receipts),
+            trusted_receipt_sha256=_digest(receipts[minimum-1]),minimum_count=minimum,
+            publication_keys=keys,expected_publication_roster_sha256=quarantine_roster(keys))
+
     def build_external_custody(self,config,publication):
         lineage=config["succession_config"]
         common=dict(identity=self.r.f.identity,marker_pin=self.r.f.config["pin"],
@@ -197,7 +219,8 @@ class SourceAdmissionTests(unittest.TestCase):
             succession_publication_config=self.succession_publication_config,
             external_custody_config=self.external_custody_config,
             custody_registry_config=self.custody_registry_config,
-            custody_checkpoint_config=self.custody_checkpoint_config)
+            custody_checkpoint_config=self.custody_checkpoint_config,
+            checkpoint_publication_config=self.checkpoint_publication_config)
         args.update(changes)
         with patch.object(custody,"verify_rotated_attested_replay",
                 return_value=(True,"TEST_REPLAY"),side_effect=side_effect):
