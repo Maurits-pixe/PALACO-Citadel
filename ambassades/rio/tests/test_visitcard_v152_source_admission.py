@@ -19,6 +19,7 @@ import visitcard_v228_publication_custody_registry as publication_registry
 import visitcard_v235_publication_registry_succession as publication_registry_succession
 import visitcard_v237_rotated_publication_registry_checkpoint as publication_registry_checkpoint
 import visitcard_v241_registry_checkpoint_publication as registry_checkpoint_publication
+import visitcard_v245_registry_publication_custody as registry_publication_custody
 import visitcard_v213_checkpoint_succession as checkpoint_succession
 from visitcard_v173_state_transition import roster as quarantine_roster
 import visitcard_v171_external_activation_state as state
@@ -40,6 +41,8 @@ class SourceAdmissionTests(unittest.TestCase):
         self.publication_keys={n:k.public_key().public_bytes_raw() for n,k in self.publication_private.items()}
         self.observer_private_a={n:Ed25519PrivateKey.generate() for n in ("qobs-a1","qobs-a2")}
         self.observer_private_b={n:Ed25519PrivateKey.generate() for n in ("qobs-b1","qobs-b2")}
+        self.registry_publication_observer_private_a={n:Ed25519PrivateKey.generate() for n in ("registry-publication-obs-a1","registry-publication-obs-a2")}
+        self.registry_publication_observer_private_b={n:Ed25519PrivateKey.generate() for n in ("registry-publication-obs-b1","registry-publication-obs-b2")}
         self.registry_checkpoint_publication_private={n:Ed25519PrivateKey.generate() for n in ("registry-checkpoint-publication-a","registry-checkpoint-publication-b")}
         self.publication_registry_checkpoint_private={n:Ed25519PrivateKey.generate() for n in ("publication-registry-cp-a","publication-registry-cp-b")}
         self.checkpoint_private={n:Ed25519PrivateKey.generate() for n in ('registry-cp-a','registry-cp-b')}
@@ -128,6 +131,7 @@ class SourceAdmissionTests(unittest.TestCase):
         self.publication_registry_config=None
         self.publication_registry_checkpoint_config=None
         self.registry_checkpoint_publication_config=None
+        self.registry_publication_custody_config=None
         pub_config=dict(checkpoint_config=dict(expected_history_sha256=_digest(after),
             expected_end_sha256=item["entry_sha256"],**self.custody_checkpoint_config),
             **self.checkpoint_publication_config)
@@ -160,7 +164,26 @@ class SourceAdmissionTests(unittest.TestCase):
             return None
         self.publication_registry_checkpoint_config=self.build_publication_registry_checkpoints(after)
         self.registry_checkpoint_publication_config=self.build_registry_checkpoint_publication(self.publication_registry_checkpoint_config)
+        self.registry_publication_custody_config=self.build_registry_publication_custody()
         return dict(expected_history_sha256=_digest(after),expected_end_sha256=item["entry_sha256"])
+
+    def build_registry_publication_custody(self):
+        def sign(observer,private,domain):
+            keys={n:k.public_key().public_bytes_raw() for n,k in private.items()}
+            p=registry_publication_custody.subject(identity=self.r.f.identity,
+                marker_pin=self.r.f.config["pin"],
+                receipts=self.registry_checkpoint_publication_config["receipts"],
+                checkpoints=self.publication_registry_checkpoint_config["checkpoints"],
+                observer=observer,observer_keys=keys)
+            env={"payload":p,"signatures":{n:base64.urlsafe_b64encode(
+                k.sign(domain+n.encode()+b"\x00"+_canonical(p))).rstrip(b"=").decode()
+                for n,k in private.items()}}
+            return env,keys
+        a,ka=sign("A",self.registry_publication_observer_private_a,registry_publication_custody.DOMAIN_A)
+        b,kb=sign("B",self.registry_publication_observer_private_b,registry_publication_custody.DOMAIN_B)
+        return dict(observer_a=a,observer_b=b,expected_a_sha256=_digest(a),
+            expected_b_sha256=_digest(b),keys_a=ka,keys_b=kb,
+            expected_roster_a_sha256=quarantine_roster(ka),expected_roster_b_sha256=quarantine_roster(kb))
 
     def build_registry_checkpoint_publication(self,config):
         private=self.registry_checkpoint_publication_private
@@ -350,7 +373,8 @@ class SourceAdmissionTests(unittest.TestCase):
             publication_custody_config=self.publication_custody_config,
             publication_registry_config=self.publication_registry_config,
             publication_registry_checkpoint_config=self.publication_registry_checkpoint_config,
-            registry_checkpoint_publication_config=self.registry_checkpoint_publication_config)
+            registry_checkpoint_publication_config=self.registry_checkpoint_publication_config,
+            registry_publication_custody_config=self.registry_publication_custody_config)
         args.update(changes)
         with patch.object(custody,"verify_rotated_attested_replay",
                 return_value=(True,"TEST_REPLAY"),side_effect=side_effect):
