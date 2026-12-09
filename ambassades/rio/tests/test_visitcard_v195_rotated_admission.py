@@ -1,5 +1,6 @@
 """Real rotated quarantine evidence at the central write boundary."""
 import copy
+import visitcard_v204_external_custody_registry as registry
 import unittest
 from unittest.mock import patch
 import test_visitcard_v152_source_admission as fixture
@@ -63,10 +64,43 @@ class RotatedAdmissionTests(unittest.TestCase):
             expected_publication_roster_sha256=roster(self.f.publication_keys))
 
         self.custody_config=self.f.build_external_custody(self.config,self.pub_config)
+        # Each build is an isolated synthetic history, including deliberate
+        # key-conflict variants. Reset only the disposable fixture database.
+        self.db.execute("DROP TABLE IF EXISTS main.rio_v204_external_custody")
+        self.db.commit()
+        registry.initialize(self.db,identity=s.identity)
+        self.registry_configs=[]
+        for g in range(3):
+            prev=max(0,g-1)
+            prefix=lineage[:g]
+            keys=s.public([s.initial,s.second,s.third][g])
+            cp=dict(history=[],previous_history=[],checkpoint=envelope(g,[s.initial,s.second,s.third][g]),
+                expected_checkpoint_sha256=pins[g],
+                previous_checkpoint=envelope(prev,[s.initial,s.second,s.third][prev]),
+                expected_previous_sha256=pins[prev],previous_generation=prev,
+                succession_config=dict(initial_keys=initial,expected_initial_roster_sha256=roster(initial),
+                    history=prefix,previous_history=prefix[:prev],
+                    expected_history_sha256=_digest(prefix),
+                    expected_previous_history_sha256=_digest(prefix[:prev]),
+                    expected_current_roster_sha256=roster(keys)))
+            pub=dict(self.pub_config,receipts=receipts[:g+1],previous_receipts=receipts[:prev+1],
+                expected_receipts_sha256=_digest(receipts[:g+1]),
+                expected_previous_receipts_sha256=_digest(receipts[:prev+1]))
+            custody=self.f.build_external_custody(cp,pub)
+            self.registry_configs.append((cp,pub,custody))
+        # Deliberately conflicting quarantine/publication observer keys fail
+        # before the registry gate; keep those negative fixtures unregistered.
+        for cp,pub,custody in self.registry_configs:
+            from visitcard_v200_external_custody import inspect
+            if not inspect(db=self.db,identity=s.identity,marker_pin=s.marker,
+                    publication_config=dict(checkpoint_config=cp,**pub),**custody)[0]:
+                self.registry_config=None
+                break
+            self.registry_config=self.f.register_custody(cp,pub,custody)
 
     def verify(self,**changes):
         args=dict(quarantine_checkpoint_config=self.config,succession_publication_config=self.pub_config,
-            external_custody_config=self.custody_config)
+            external_custody_config=self.custody_config,custody_registry_config=self.registry_config)
         args.update(changes)
         return self.f.verify(**args)
 
