@@ -12,7 +12,8 @@ import visitcard_v192_rotated_quarantine_checkpoint as qcp
 import visitcard_v196_succession_publication as qpub
 import visitcard_v200_external_custody as external_custody
 import visitcard_v204_external_custody_registry as custody_registry
-import visitcard_v209_custody_checkpoint as custody_checkpoint
+import visitcard_v215_rotated_custody_checkpoint as custody_checkpoint
+import visitcard_v213_checkpoint_succession as checkpoint_succession
 from visitcard_v173_state_transition import roster as quarantine_roster
 import visitcard_v171_external_activation_state as state
 import visitcard_v151_source_binding as binding
@@ -113,20 +114,47 @@ class SourceAdmissionTests(unittest.TestCase):
         return dict(expected_history_sha256=_digest(after),expected_end_sha256=item["entry_sha256"])
 
     def build_custody_checkpoints(self,history):
-        keys={n:k.public_key().public_bytes_raw() for n,k in self.checkpoint_private.items()}
+        if not hasattr(self,"checkpoint_rotations"):
+            self.checkpoint_rotations={}
+        groups=[self.checkpoint_private]
+        for g in range(1,len(history)):
+            if g not in self.checkpoint_rotations:
+                self.checkpoint_rotations[g]={f"registry-cp-{g}-{n}":Ed25519PrivateKey.generate()
+                    for n in ("a","b")}
+            groups.append(self.checkpoint_rotations[g])
+        def public(private):
+            return {n:k.public_key().public_bytes_raw() for n,k in private.items()}
+        def sign(p,domain,private):
+            return {"payload":p,"signatures":{name:base64.urlsafe_b64encode(
+                k.sign(domain+name.encode()+b"\x00"+_canonical(p))).rstrip(b"=").decode()
+                for name,k in private.items()}}
+        lineage=[]
+        previous=checkpoint_succession.GENESIS
+        identity=self.r.f.identity
+        marker=self.r.f.config["pin"]
+        for g in range(1,len(groups)):
+            p=checkpoint_succession.subject(identity=identity,marker_pin=marker,
+                generation=g,previous_pin=previous,old_keys=public(groups[g-1]),new_keys=public(groups[g]))
+            event=dict(outgoing=sign(p,checkpoint_succession.OUT_DOMAIN,groups[g-1]),
+                incoming=sign(p,checkpoint_succession.IN_DOMAIN,groups[g]))
+            lineage.append(event)
+            previous=_digest(event)
         chain=[]
         previous=custody_checkpoint.GENESIS
-        for n in range(1,len(history)+1):
-            p=custody_checkpoint.subject(identity=self.r.f.identity,marker_pin=self.r.f.config["pin"],
-                history=history[:n],previous_checkpoint_pin=previous,witness_keys=keys)
-            env={"payload":p,"signatures":{name:base64.urlsafe_b64encode(
-                k.sign(custody_checkpoint.DOMAIN+name.encode()+b"\x00"+_canonical(p))).rstrip(b"=").decode()
-                for name,k in self.checkpoint_private.items()}}
+        for g,private in enumerate(groups):
+            p=custody_checkpoint.subject(identity=identity,marker_pin=marker,
+                history=history[:g+1],succession_prefix=lineage[:g],
+                previous_checkpoint_pin=previous,witness_keys=public(private))
+            env=sign(p,custody_checkpoint.DOMAIN,private)
             chain.append(env)
             previous=_digest(env)
         return dict(checkpoints=chain,expected_checkpoint_sha256=previous,
-            previous_checkpoint_sha256=_digest(chain[0]),minimum_count=1,
-            witness_keys=keys,expected_roster_sha256=quarantine_roster(keys))
+            trusted_checkpoint_sha256=_digest(chain[0]),minimum_count=1,
+            succession_config=dict(initial_keys=public(groups[0]),
+                expected_initial_roster_sha256=quarantine_roster(public(groups[0])),
+                history=lineage,previous_history=[],expected_history_sha256=_digest(lineage),
+                expected_previous_history_sha256=_digest([]),
+                expected_current_roster_sha256=quarantine_roster(public(groups[-1]))))
 
     def build_external_custody(self,config,publication):
         lineage=config["succession_config"]
