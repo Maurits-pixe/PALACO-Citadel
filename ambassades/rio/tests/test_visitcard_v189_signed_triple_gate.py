@@ -6,6 +6,7 @@ import test_visitcard_v152_source_admission as fixture
 import visitcard_v151_source_admission as admission
 import visitcard_v182_recovery_quarantine as quarantine
 import visitcard_v204_external_custody_registry as registry
+import visitcard_v228_publication_custody_registry as publication_registry
 from visitcard_v74_trusted_time import _digest
 
 class SignedTripleGateTests(unittest.TestCase):
@@ -49,6 +50,9 @@ class SignedTripleGateTests(unittest.TestCase):
         self.db.execute("DROP TABLE main.rio_v204_external_custody")
         self.db.commit()
         registry.initialize(self.db,identity=self.identity)
+        self.db.execute("DROP TABLE IF EXISTS main.rio_v228_publication_custody")
+        self.db.commit()
+        publication_registry.initialize(self.db,identity=self.identity)
         self.f.sign_quarantine()
 
     def test_authentic_state_witness_reuse(self):
