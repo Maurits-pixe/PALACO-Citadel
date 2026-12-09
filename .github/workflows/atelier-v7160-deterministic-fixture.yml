@@ -1,0 +1,24 @@
+name: Atelier v7.160 deterministic fixture comparison DRAFT
+on:
+  pull_request:
+    paths:
+      - 'atelier/github-deterministic-*-v7160*'
+      - '.github/workflows/atelier-v7160-deterministic-fixture.yml'
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  deterministic-fixture:
+    runs-on: ubuntu-latest
+    timeout-minutes: 7
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+      - name: Validate deterministic fixture and transcript contracts
+        run: node --test atelier/github-deterministic-fixture-v7160.test.cjs
+      - name: Compare original and experimental deterministic test processes (120s each)
+        run: node atelier/github-deterministic-sandbox-v7160.cjs
