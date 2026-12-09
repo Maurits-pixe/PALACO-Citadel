@@ -5,6 +5,7 @@ on:
       - 'atelier/github-fixture-init-trace.cjs'
       - 'atelier/github-proof-runtime-profile-v7155*'
       - 'atelier/github-ed25519-primitive-experiment-v7156*'
+      - 'atelier/github-historical-differential-v7157*'
       - '.github/workflows/atelier-fixture-trace.yml'
   workflow_dispatch:
 permissions:
@@ -25,8 +26,10 @@ jobs:
         run: node --test atelier/github-proof-runtime-profile-v7155.test.cjs
       - name: Verify experimental primitive equivalence and bounded repeated work
         run: node --test atelier/github-ed25519-primitive-experiment-v7156.test.cjs
+      - name: Verify bounded historical differential capture
+        run: node --test atelier/github-historical-differential-v7157.test.cjs
       - name: Trace initialization without running test bodies (90s hard limit)
         shell: bash
         run: |
           echo 'Diagnostic only, not a deep-test PASS. GO-13 HOLD/DENY.'
-          timeout --signal=TERM --kill-after=5s 90s node --require ./atelier/github-proof-runtime-profile-v7155.cjs --require ./atelier/github-fixture-init-trace.cjs --test-name-pattern='^PALACO_DIAGNOSTIC_NO_MATCH$' atelier/github-checkpoint-attestation-witness-continuity.test.cjs
+          timeout --signal=TERM --kill-after=5s 90s node --require ./atelier/github-historical-differential-v7157.cjs --require ./atelier/github-proof-runtime-profile-v7155.cjs --require ./atelier/github-fixture-init-trace.cjs --test-name-pattern='^PALACO_DIAGNOSTIC_NO_MATCH$' atelier/github-checkpoint-attestation-witness-continuity.test.cjs
