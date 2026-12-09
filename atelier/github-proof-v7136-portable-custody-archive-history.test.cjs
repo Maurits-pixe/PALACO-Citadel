@@ -1120,3 +1120,88 @@ test('v7.140 rejects changed external historical floor on append',()=>storage140
  commit140(v.initial);v.next.pins={...v.next.pins,floor_sequence:2,floor_sha256:v.next.pins.head_sha256};
  assert.throws(()=>commit140(v.next),/Historical floor sequence changed/);assert.ok(fs.existsSync(v.lock));
 }));
+
+
+const {DOMAIN:DOMAIN141,observeRecovery:observe141,payloadFor:payload141,verifyRecoveryAttestation:verify141}=
+ require('./github-proof-v7141-independent-crash-attestation.cjs');
+function fixture141(fn,locked=true){
+ return storage140(v=>{
+  commit140(v.initial);
+  if(locked)fs.writeFileSync(v.lock,'unresolved crash');
+  const keys=[crypto.generateKeyPairSync('ed25519'),crypto.generateKeyPairSync('ed25519')];
+  const witnesses=keys.map((k,i)=>({id:'recovery-141-'+(i+1),
+   public_key_pem:k.publicKey.export({format:'pem',type:'spki'}).toString(),
+   spki_sha256:fingerprint(k.publicKey)}));
+  const external_witness_pins=witnesses.map(w=>w.spki_sha256);
+  const external_storage_id='transport-storage-000001',external_recovery_id='crash-recovery-000001';
+  const observation=observe141(v.initial);
+  const payload=payload141({recovery_id:external_recovery_id,storage_id:external_storage_id,
+   observation,witness_pins:external_witness_pins});
+  const data=Buffer.concat([Buffer.from(DOMAIN141),Buffer.from(canonical(payload))]);
+  const attestations=keys.map((k,i)=>({witness_id:witnesses[i].id,spki_sha256:witnesses[i].spki_sha256,
+   signature:crypto.sign(null,data,k.privateKey).toString('base64url')}));
+  return fn({...v,proof:{...v.initial,external_storage_id,external_recovery_id,external_witness_pins,
+   payload,witnesses,attestations,external_recovery_sha256:sha(canonical({payload,attestations})),
+   spent_ids:[],external_observations:[]}});
+ });
+}
+test('v7.141 verifies signed recovery observation and retains original quarantine lock',()=>fixture141(v=>{
+ const r=verify141(v.proof);assert.equal(r.lock_present,true);assert.equal(r.lock_sha256,sha('unresolved crash'));
+ assert.equal(r.independent_witnesses_verified,2);assert.equal(r.lock_clearance_approved,false);
+ assert.equal(r.authorization,'DENY');assert.equal(r.release_approved,false);
+ assert.equal(fs.readFileSync(v.lock,'utf8'),'unresolved crash');
+}));
+test('v7.141 verifies signed lock absence without authorizing release',()=>fixture141(v=>{
+ const r=verify141(v.proof);assert.equal(r.lock_present,false);assert.equal(r.lock_sha256,null);
+ assert.equal(r.lock_clearance_approved,false);
+},false));
+test('v7.141 rejects changed lock contents',()=>fixture141(v=>{
+ fs.writeFileSync(v.lock,'different lock');assert.throws(()=>verify141(v.proof),/payload differs/);
+}));
+test('v7.141 rejects disappearance of attested lock',()=>fixture141(v=>{
+ fs.unlinkSync(v.lock);assert.throws(()=>verify141(v.proof),/payload differs/);
+}));
+test('v7.141 rejects newly appeared lock',()=>fixture141(v=>{
+ fs.writeFileSync(v.lock,'new lock');assert.throws(()=>verify141(v.proof),/payload differs/);
+},false));
+test('v7.141 rejects oversized lock',()=>fixture141(v=>{
+ fs.writeFileSync(v.lock,Buffer.alloc(4097));assert.throws(()=>verify141(v.proof),/oversized recovery lock/);
+}));
+test('v7.141 rejects symbolic lock',()=>fixture141(v=>{
+ fs.unlinkSync(v.lock);fs.symlinkSync(v.file,v.lock);assert.throws(()=>verify141(v.proof),/Invalid or oversized recovery lock/);
+}));
+test('v7.141 rejects replaced storage identity',()=>fixture141(v=>{
+ v.proof.external_storage_id='transport-storage-000002';assert.throws(()=>verify141(v.proof),/payload differs/);
+}));
+test('v7.141 rejects wrong original snapshot pin',()=>fixture141(v=>{
+ v.proof.expected_snapshot_sha256='0'.repeat(64);assert.throws(()=>verify141(v.proof),/differs from independent SHA/);
+}));
+test('v7.141 rejects replayed recovery ID',()=>fixture141(v=>{
+ v.proof.spent_ids.push(v.proof.external_recovery_id);assert.throws(()=>verify141(v.proof),/Recovery ID replay/);
+}));
+test('v7.141 rejects repeated independent witness key',()=>fixture141(v=>{
+ v.proof.external_witness_pins[1]=v.proof.external_witness_pins[0];assert.throws(()=>verify141(v.proof),/Two distinct/);
+}));
+test('v7.141 rejects historical transport signer as recovery witness',()=>fixture141(v=>{
+ const historic=v.initial.entries[0].evidence.witnesses[0];
+ v.proof.witnesses[0]={...historic};v.proof.external_witness_pins[0]=historic.spki_sha256;
+ v.proof.payload.witness_pins=[...v.proof.external_witness_pins].sort();
+ assert.throws(()=>verify141(v.proof),/overlaps historical signer/);
+}));
+test('v7.141 rejects forged signature',()=>fixture141(v=>{
+ v.proof.attestations[0].signature=v.proof.attestations[1].signature;assert.throws(()=>verify141(v.proof),/Invalid recovery signature/);
+}));
+test('v7.141 rejects substituted external recovery digest',()=>fixture141(v=>{
+ v.proof.external_recovery_sha256='0'.repeat(64);assert.throws(()=>verify141(v.proof),/Independent recovery digest mismatch/);
+}));
+test('v7.141 rejects conflicting externally observed recovery digest',()=>fixture141(v=>{
+ v.proof.external_observations=[{recovery_id:v.proof.external_recovery_id,recovery_sha256:'0'.repeat(64)}];
+ assert.throws(()=>verify141(v.proof),/Conflicting external recovery observation/);
+}));
+test('v7.141 rejects recovery split view',()=>fixture141(v=>{
+ v.proof.external_observations=['0','1'].map(x=>({recovery_id:v.proof.external_recovery_id,recovery_sha256:x.repeat(64)}));
+ assert.throws(()=>verify141(v.proof),/External recovery split view/);
+}));
+test('v7.141 rejects any injected lock clearance authority',()=>fixture141(v=>{
+ v.proof.payload.lock_clearance_approved=true;assert.throws(()=>verify141(v.proof),/payload differs/);
+}));
