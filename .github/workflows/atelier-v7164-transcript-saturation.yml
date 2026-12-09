@@ -1,0 +1,26 @@
+name: Atelier v7.164 transcript saturation recovery DRAFT
+on:
+  pull_request:
+    paths:
+      - 'atelier/github-*-transcript-v7164*'
+      - 'atelier/github-transcript-saturation-v7164*'
+      - 'atelier/github-saturation-sandbox-v7164*'
+      - '.github/workflows/atelier-v7164-transcript-saturation.yml'
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  saturation:
+    runs-on: ubuntu-latest
+    timeout-minutes: 7
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+      - name: Validate transcript capacity and preserved prefix contracts
+        run: node --test atelier/github-transcript-saturation-v7164.test.cjs atelier/github-progressive-prefix-v7161.test.cjs
+      - name: Compare saturation-aware historical progress (120s each)
+        run: node atelier/github-saturation-sandbox-v7164.cjs
