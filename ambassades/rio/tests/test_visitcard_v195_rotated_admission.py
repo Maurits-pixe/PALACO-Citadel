@@ -1,6 +1,7 @@
 """Real rotated quarantine evidence at the central write boundary."""
 import copy
 import visitcard_v204_external_custody_registry as registry
+import visitcard_v228_publication_custody_registry as publication_registry
 import unittest
 from unittest.mock import patch
 import test_visitcard_v152_source_admission as fixture
@@ -69,6 +70,8 @@ class RotatedAdmissionTests(unittest.TestCase):
         self.db.execute("DROP TABLE IF EXISTS main.rio_v204_external_custody")
         self.db.commit()
         registry.initialize(self.db,identity=s.identity)
+        self.db.execute("DROP TABLE IF EXISTS main.rio_v228_publication_custody")
+        publication_registry.initialize(self.db,identity=s.identity)
         self.registry_configs=[]
         for g in range(3):
             prev=max(0,g-1)
