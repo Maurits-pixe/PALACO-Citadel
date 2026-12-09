@@ -54,7 +54,7 @@ function createObserver({emit=()=>{},limit=MAX_SAMPLES}={}){
   const rows=[...groups.values()];
   return {schema:'palaco.citadel.exact-dependency-input-observation/1',attempted,eligible,unsupported,changed,success,failed,
    output_unsupported:outputUnsupported,distinct_input_digests:rows.length,repeated_structural_inputs:eligible-rows.length,
-   repeated_stable_successful_outcomes:rows.reduce((n,r)=>n+Math.max(0,r.stable_successes-1),0),
+   repeated_stable_successful_outcomes:rows.reduce((n,r)=>n+[...r.outputs.values()].reduce((a,c)=>a+Math.max(0,c-1),0),0),
    divergent_output_groups:rows.filter(r=>r.outputs.size>1).length,
    sampled_only:true,backing_store_identity_verified:false,cache_safety_proven:false,full_history_verified:false,
    authorization:'DENY',release_approved:false};
@@ -68,14 +68,14 @@ function createObserver({emit=()=>{},limit=MAX_SAMPLES}={}){
    attempted++;const before=safe(args);
    if(!before){unsupported++;publish();return Reflect.apply(fn,this,args);}
    eligible++;let g=groups.get(before.sha256);
-   if(!g){g={stable_successes:0,outputs:new Set()};groups.set(before.sha256,g);}
+   if(!g){g={stable_successes:0,outputs:new Map()};groups.set(before.sha256,g);}
    let out,ok=false;
    try{out=Reflect.apply(fn,this,args);ok=true;success++;return out;}
    catch(e){failed++;throw e;}
    finally{
     const after=safe(args);
     if(!after||after.sha256!==before.sha256)changed++;
-    else if(ok){const result=safe(out);if(result){g.outputs.add(result.sha256);g.stable_successes++;}else outputUnsupported++;}
+    else if(ok){const result=safe(out);if(result){g.outputs.set(result.sha256,(g.outputs.get(result.sha256)??0)+1);g.stable_successes++;}else outputUnsupported++;}
     publish();
    }
   };
