@@ -1,0 +1,26 @@
+name: Atelier v7.159 bounded historical sandbox DRAFT
+on:
+  pull_request:
+    paths:
+      - 'atelier/github-historical-sandbox*v7159*'
+      - 'atelier/github-ed25519-primitive-experiment-v7156*'
+      - 'atelier/github-checkpoint-attestation-witness-continuity.test.cjs'
+      - '.github/workflows/atelier-v7159-bounded-historical-sandbox.yml'
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  sandbox:
+    runs-on: ubuntu-latest
+    timeout-minutes: 7
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+      - name: Validate sandbox fail-closed classification and primitive regressions
+        run: node --test atelier/github-historical-sandbox-v7159.test.cjs atelier/github-ed25519-primitive-experiment-v7156.test.cjs
+      - name: Execute original and experimental historical processes (120s each)
+        run: node atelier/github-historical-sandbox-v7159.cjs

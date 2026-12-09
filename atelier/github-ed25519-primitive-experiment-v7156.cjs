@@ -6,7 +6,8 @@ const assert=require('node:assert/strict');
 const crypto=require('node:crypto');
 const MAX_MESSAGE_BYTES=256*1024,MAX_ENTRIES=128,MAX_CACHED_KEY_BYTES=2*1024*1024;
 const ordinary=b=>Buffer.isBuffer(b)&&Object.getPrototypeOf(b.buffer)===ArrayBuffer.prototype;
-function createExperiment({maxEntries=MAX_ENTRIES,maxKeyBytes=MAX_CACHED_KEY_BYTES}={}){
+function createExperiment({maxEntries=MAX_ENTRIES,maxKeyBytes=MAX_CACHED_KEY_BYTES,native=crypto.verify}={}){
+ assert.equal(typeof native,'function','Native primitive required');
  assert.ok(Number.isSafeInteger(maxEntries)&&maxEntries>=0&&maxEntries<=MAX_ENTRIES,'Invalid experimental entry budget');
  assert.ok(Number.isSafeInteger(maxKeyBytes)&&maxKeyBytes>=0&&maxKeyBytes<=MAX_CACHED_KEY_BYTES,'Invalid experimental byte budget');
  let closed=false,used=0,calls=0,nativeCalls=0,hits=0;
@@ -23,7 +24,7 @@ function createExperiment({maxEntries=MAX_ENTRIES,maxKeyBytes=MAX_CACHED_KEY_BYT
   calls++;
   if(successful.has(key)){hits++;return true;}
   nativeCalls++;
-  const result=crypto.verify(null,data,publicKey,sig);
+  const result=native(null,data,publicKey,sig);
   // No negative result caching; every novel tuple reaches the original primitive.
   const cost=key.length*2;
   if(result&&successful.size<maxEntries&&used+cost<=maxKeyBytes){successful.add(key);used+=cost;}
