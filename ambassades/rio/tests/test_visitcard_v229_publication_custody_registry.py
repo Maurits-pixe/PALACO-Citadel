@@ -25,6 +25,8 @@ class PublicationCustodyRegistryTests(unittest.TestCase):
         self.full=sqlite3.connect(":memory:")
         self.addCleanup(self.full.close)
         self.db.backup(self.full)
+        self.db.execute("DROP TABLE IF EXISTS main.rio_v228_publication_custody")
+        self.db.commit()
         registry.initialize(self.db,identity=self.identity)
 
     def prefix(self,g):
