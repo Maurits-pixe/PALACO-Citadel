@@ -1,0 +1,29 @@
+name: Atelier v7.171 runtime witness roster DRAFT
+on:
+  pull_request:
+    paths:
+      - 'atelier/github-runtime-roster-v7171*'
+      - '.github/workflows/atelier-v7171-runtime-roster.yml'
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  runtime-roster:
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/checkout@v4
+        with:
+          ref: '865759359c6938133546dcb233c1be45c3d788ae'
+          path: .palaco-provenance-baseline
+          persist-credentials: false
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+      - name: Validate historical runtime witness roster and prior evidence contracts
+        env:
+          PALACO_PROVENANCE_BASELINE: ${{ github.workspace }}/.palaco-provenance-baseline
+        run: node --test atelier/github-runtime-roster-v7171.test.cjs atelier/github-runtime-witness-v7170.test.cjs atelier/github-dependency-provenance-v7169.test.cjs
