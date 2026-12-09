@@ -1825,3 +1825,96 @@ test('v7.148 refuses governance identity substitution during recovery',()=>stora
  commit148(t.initial);const context={...t.initial.context,external_governance_pins:['0'.repeat(64),'1'.repeat(64)]};
  assert.throws(()=>recover148({...t.initial,context}),/governance identity mismatch/);
 }));
+
+
+const {HEADER:HEADER149,FRAME_BYTES:FRAME149,packArchive:pack149,verifyPortableRevocationArchive:verify149}=
+ require('./github-proof-v7149-portable-revocation-archive.cjs');
+function fixture149(){
+ return storage148(t=>{
+  commit148(t.initial);commit148(t.next);
+  const c=t.next.context,archive_bytes=c.bytes,succession_bytes=Buffer.from(JSON.stringify(c.entries)),
+   revocation_snapshot_bytes=fs.readFileSync(t.file);
+  const parts={archive_bytes,succession_bytes,revocation_snapshot_bytes},bytes=pack149(parts);
+  const trust={expected_bundle_sha256:sha(bytes),expected_succession_sha256:sha(succession_bytes),
+   expected_revocation_snapshot_sha256:t.next.expected_snapshot_sha256,archive_trust:c.trust,
+   succession_pins:c.pins,external_custody_anchors:c.external_custody_anchors,
+   external_observations:c.external_observations,revocation_pins:t.next.revocation_pins,
+   governance_witnesses:c.governance_witnesses,external_governance_pins:c.external_governance_pins};
+  return {bytes,trust,parts,directory:t.directory,target:t.target};
+ });
+}
+function repack149(v){
+ v.bytes=pack149(v.parts);v.trust.expected_bundle_sha256=sha(v.bytes);
+ v.trust.expected_succession_sha256=sha(v.parts.succession_bytes);
+ v.trust.expected_revocation_snapshot_sha256=sha(v.parts.revocation_snapshot_bytes);
+}
+test('v7.149 verifies original archive, custody succession and permanent revocation after source deletion',()=>{
+ const v=fixture149(),r=verify149(v);
+ assert.equal(fs.existsSync(v.directory),false);assert.equal(r.revocation_count,1);assert.equal(r.custody_count,2);
+ assert.deepEqual(r.blocked_outgoing_keys,[v.target]);assert.equal(r.next_handoff_blocked,true);
+ assert.deepEqual(r.historically_locked_storage_ids,['transport-storage-000001']);
+ assert.equal(r.authorization,'DENY');assert.equal(r.release_approved,false);assert.equal(r.lock_clearance_approved,false);
+ assert.equal(r.live_revocation_freshness_verified,false);assert.ok(Object.isFrozen(r));
+});
+test('v7.149 rejects missing external bundle anchor',()=>{
+ const v=fixture149();delete v.trust.expected_bundle_sha256;assert.throws(()=>verify149(v),/Unexpected revocation archive fields/);
+});
+test('v7.149 rejects modified exact bundle bytes',()=>{
+ const v=fixture149();v.bytes[v.bytes.length-1]^=1;assert.throws(()=>verify149(v),/bundle differs from independent SHA/);
+});
+test('v7.149 rejects bad header even when repinned',()=>{
+ const v=fixture149();v.bytes[0]^=1;v.trust.expected_bundle_sha256=sha(v.bytes);
+ assert.throws(()=>verify149(v),/Invalid portable revocation archive header/);
+});
+test('v7.149 rejects truncated frame even when repinned',()=>{
+ const v=fixture149();v.bytes=v.bytes.subarray(0,v.bytes.length-1);v.trust.expected_bundle_sha256=sha(v.bytes);
+ assert.throws(()=>verify149(v),/frame length mismatch/);
+});
+test('v7.149 rejects trailing bytes even when repinned',()=>{
+ const v=fixture149();v.bytes=Buffer.concat([v.bytes,Buffer.from([0])]);v.trust.expected_bundle_sha256=sha(v.bytes);
+ assert.throws(()=>verify149(v),/frame length mismatch/);
+});
+test('v7.149 rejects oversized declared component before parsing',()=>{
+ const v=fixture149();v.bytes.writeUInt32BE(0xffffffff,Buffer.byteLength(HEADER149));v.trust.expected_bundle_sha256=sha(v.bytes);
+ assert.throws(()=>verify149(v),/component byte budget exceeded/);
+});
+test('v7.149 rejects shared-memory input',()=>{
+ const v=fixture149();v.bytes=Buffer.from(new SharedArrayBuffer(8));assert.throws(()=>verify149(v),/Ordinary portable revocation archive Buffer/);
+});
+test('v7.149 rejects substituted independent succession digest',()=>{
+ const v=fixture149();v.trust.expected_succession_sha256='0'.repeat(64);assert.throws(()=>verify149(v),/Succession bytes differ/);
+});
+test('v7.149 rejects substituted independent revocation snapshot digest',()=>{
+ const v=fixture149();v.trust.expected_revocation_snapshot_sha256='0'.repeat(64);assert.throws(()=>verify149(v),/Revocation snapshot differs/);
+});
+test('v7.149 rejects non-exact succession encoding even when repinned',()=>{
+ const v=fixture149();v.parts.succession_bytes=Buffer.concat([v.parts.succession_bytes,Buffer.from(' ')]);
+ repack149(v);assert.throws(()=>verify149(v),/Non-exact revocation archive JSON/);
+});
+test('v7.149 rejects malformed UTF-8 before JSON parsing',()=>{
+ const v=fixture149();v.parts.revocation_snapshot_bytes=Buffer.from([0xc0,0x80]);repack149(v);
+ assert.throws(()=>verify149(v),/encoded data was not valid|UTF-8/i);
+});
+test('v7.149 rejects revocation removal even when outer and snapshot hashes are repinned',()=>{
+ const v=fixture149(),s=JSON.parse(v.parts.revocation_snapshot_bytes.toString('utf8'));s.revocations=[];
+ v.parts.revocation_snapshot_bytes=Buffer.from(raw148(s));repack149(v);
+ assert.throws(()=>verify149(v),/latest revocation head mismatch/);
+});
+test('v7.149 rejects forged revocation signature even when component hashes are repinned',()=>{
+ const v=fixture149(),s=JSON.parse(v.parts.revocation_snapshot_bytes.toString('utf8'));
+ s.revocations[0].signatures[0].signature=s.revocations[0].signatures[1].signature;
+ v.parts.revocation_snapshot_bytes=Buffer.from(raw148(s));repack149(v);
+ assert.throws(()=>verify149(v),/Invalid governance revocation signature/);
+});
+test('v7.149 rejects replaced archive identity inside original snapshot',()=>{
+ const v=fixture149(),s=JSON.parse(v.parts.revocation_snapshot_bytes.toString('utf8'));s.archive_sha256='0'.repeat(64);
+ v.parts.revocation_snapshot_bytes=Buffer.from(raw148(s));repack149(v);
+ assert.throws(()=>verify149(v),/Archived revocation archive identity mismatch/);
+});
+test('v7.149 rejects missing original custody anchor',()=>{
+ const v=fixture149();delete v.trust.external_custody_anchors['recovery-custody-000002'];
+ assert.throws(()=>verify149(v),/Missing independent custody anchor/);
+});
+test('v7.149 rejects injected release authority',()=>{
+ const v=fixture149();v.trust.release_approved=true;assert.throws(()=>verify149(v),/Unexpected revocation archive fields/);
+});
