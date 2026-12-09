@@ -18,6 +18,7 @@ import visitcard_v224_publication_custody as publication_custody
 import visitcard_v228_publication_custody_registry as publication_registry
 import visitcard_v235_publication_registry_succession as publication_registry_succession
 import visitcard_v237_rotated_publication_registry_checkpoint as publication_registry_checkpoint
+import visitcard_v241_registry_checkpoint_publication as registry_checkpoint_publication
 import visitcard_v213_checkpoint_succession as checkpoint_succession
 from visitcard_v173_state_transition import roster as quarantine_roster
 import visitcard_v171_external_activation_state as state
@@ -39,6 +40,7 @@ class SourceAdmissionTests(unittest.TestCase):
         self.publication_keys={n:k.public_key().public_bytes_raw() for n,k in self.publication_private.items()}
         self.observer_private_a={n:Ed25519PrivateKey.generate() for n in ("qobs-a1","qobs-a2")}
         self.observer_private_b={n:Ed25519PrivateKey.generate() for n in ("qobs-b1","qobs-b2")}
+        self.registry_checkpoint_publication_private={n:Ed25519PrivateKey.generate() for n in ("registry-checkpoint-publication-a","registry-checkpoint-publication-b")}
         self.publication_registry_checkpoint_private={n:Ed25519PrivateKey.generate() for n in ("publication-registry-cp-a","publication-registry-cp-b")}
         self.checkpoint_private={n:Ed25519PrivateKey.generate() for n in ('registry-cp-a','registry-cp-b')}
         self.checkpoint_publication_private={n:Ed25519PrivateKey.generate() for n in ("registry-pub-a","registry-pub-b")}
@@ -125,6 +127,7 @@ class SourceAdmissionTests(unittest.TestCase):
         self.publication_custody_config=self.build_publication_custody(self.custody_checkpoint_config,self.checkpoint_publication_config)
         self.publication_registry_config=None
         self.publication_registry_checkpoint_config=None
+        self.registry_checkpoint_publication_config=None
         pub_config=dict(checkpoint_config=dict(expected_history_sha256=_digest(after),
             expected_end_sha256=item["entry_sha256"],**self.custody_checkpoint_config),
             **self.checkpoint_publication_config)
@@ -156,7 +159,26 @@ class SourceAdmissionTests(unittest.TestCase):
         if result!=(True,"PUBLICATION_CUSTODY_RECEIPTS_RECORDED_HOLD"):
             return None
         self.publication_registry_checkpoint_config=self.build_publication_registry_checkpoints(after)
+        self.registry_checkpoint_publication_config=self.build_registry_checkpoint_publication(self.publication_registry_checkpoint_config)
         return dict(expected_history_sha256=_digest(after),expected_end_sha256=item["entry_sha256"])
+
+    def build_registry_checkpoint_publication(self,config):
+        private=self.registry_checkpoint_publication_private
+        keys={n:k.public_key().public_bytes_raw() for n,k in private.items()}
+        receipts=[]
+        previous=registry_checkpoint_publication.GENESIS
+        for g,cp in enumerate(config["checkpoints"]):
+            p=registry_checkpoint_publication.subject(identity=self.r.f.identity,
+                marker_pin=self.r.f.config["pin"],generation=g,checkpoint=cp,
+                previous_receipt_pin=previous,publication_keys=keys)
+            env={"payload":p,"signatures":{n:base64.urlsafe_b64encode(
+                k.sign(registry_checkpoint_publication.DOMAIN+n.encode()+b"\x00"+
+                    _canonical(p))).rstrip(b"=").decode() for n,k in private.items()}}
+            receipts.append(env)
+            previous=_digest(env)
+        return dict(receipts=receipts,expected_receipts_sha256=_digest(receipts),
+            trusted_receipt_sha256=_digest(receipts[0]),minimum_count=1,
+            publication_keys=keys,expected_publication_roster_sha256=quarantine_roster(keys))
 
     def build_publication_registry_checkpoints(self,history):
         if not hasattr(self,"publication_registry_checkpoint_rotations"):
@@ -327,7 +349,8 @@ class SourceAdmissionTests(unittest.TestCase):
             checkpoint_publication_config=self.checkpoint_publication_config,
             publication_custody_config=self.publication_custody_config,
             publication_registry_config=self.publication_registry_config,
-            publication_registry_checkpoint_config=self.publication_registry_checkpoint_config)
+            publication_registry_checkpoint_config=self.publication_registry_checkpoint_config,
+            registry_checkpoint_publication_config=self.registry_checkpoint_publication_config)
         args.update(changes)
         with patch.object(custody,"verify_rotated_attested_replay",
                 return_value=(True,"TEST_REPLAY"),side_effect=side_effect):
