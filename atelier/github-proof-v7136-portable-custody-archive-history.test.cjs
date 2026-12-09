@@ -1635,3 +1635,100 @@ test('v7.146 rejects injected clearance authority',()=>{
 test('v7.146 rejects a changed archive before succession verification',()=>{
  const v=fixture146();v.bytes[0]^=1;assert.throws(()=>verify146(v),/archive differs from independent SHA/);
 });
+
+
+const {DOMAIN:DOMAIN147,GENESIS_SHA256:GENESIS147,payloadFor:payload147,entryDigest:digest147,verifyRevokedCustodySuccession:verify147}=
+ require('./github-proof-v7147-custody-witness-revocation.cjs');
+function fixture147(){
+ const v=fixture146(),keys=[crypto.generateKeyPairSync('ed25519'),crypto.generateKeyPairSync('ed25519')];
+ const governance_witnesses=keys.map((k,i)=>({id:'revocation-governance-'+(i+1),
+  public_key_pem:k.publicKey.export({format:'pem',type:'spki'}).toString(),
+  spki_sha256:fingerprint(k.publicKey)}));
+ const external_governance_pins=governance_witnesses.map(w=>w.spki_sha256);
+ const revocations=[],revocation_pins={genesis_sha256:GENESIS147,head_sha256:GENESIS147,floor_sequence:0,floor_sha256:GENESIS147};
+ function sign(payload){
+  const data=Buffer.concat([Buffer.from(DOMAIN147),Buffer.from(canonical(payload))]);
+  return keys.map((k,i)=>({witness_id:governance_witnesses[i].id,spki_sha256:governance_witnesses[i].spki_sha256,
+   signature:crypto.sign(null,data,k.privateKey).toString('base64url')}));
+ }
+ function add(target,effective_position){
+  const payload=payload147({sequence:revocations.length+1,previous_sha256:revocation_pins.head_sha256,
+   archive_sha256:v.trust.expected_archive_sha256,target_spki_sha256:target,effective_position,
+   prior_position_sha256:effective_position===1?GENESIS146:digest146(v.entries[effective_position-2]),
+   governance_pins:external_governance_pins});
+  const entry={payload,signatures:sign(payload)};revocations.push(entry);
+  revocation_pins.head_sha256=digest147(entry);return entry;
+ }
+ return {...v,revocations,revocation_pins,governance_witnesses,external_governance_pins,add,sign};
+}
+test('v7.147 verifies independently pinned empty revocation history',()=>{
+ const v=fixture147(),r=verify147(v);assert.equal(r.revocation_count,0);
+ assert.equal(r.next_handoff_blocked,false);assert.equal(r.authorization,'DENY');
+ assert.equal(r.live_revocation_freshness_verified,false);
+});
+test('v7.147 preserves earlier signatures and blocks next outgoing handoff',()=>{
+ const v=fixture147(),target=v.entries[1].custody.witnesses[0].spki_sha256;v.add(target,3);
+ const r=verify147(v);assert.equal(r.custody_count,2);assert.equal(r.revocation_count,1);
+ assert.deepEqual(r.blocked_outgoing_keys,[target]);assert.equal(r.next_handoff_blocked,true);
+ assert.equal(r.release_approved,false);assert.equal(r.lock_clearance_approved,false);
+});
+test('v7.147 rejects revoked outgoing signer at effective position',()=>{
+ const v=fixture147();v.add(v.entries[0].custody.witnesses[0].spki_sha256,2);
+ assert.throws(()=>verify147(v),/Revoked custody witness at effective succession position/);
+});
+test('v7.147 rejects revoked incoming signer at effective position',()=>{
+ const v=fixture147();v.add(v.entries[1].custody.witnesses[0].spki_sha256,2);
+ assert.throws(()=>verify147(v),/Revoked custody witness at effective succession position/);
+});
+test('v7.147 accepts late revocation of retired witness without rewriting history',()=>{
+ const v=fixture147();v.add(v.entries[0].custody.witnesses[0].spki_sha256,3);
+ assert.equal(verify147(v).next_handoff_blocked,false);
+});
+test('v7.147 rejects duplicate permanent revocation even when signed',()=>{
+ const v=fixture147(),k=v.entries[1].custody.witnesses[0].spki_sha256;v.add(k,3);v.add(k,3);
+ assert.throws(()=>verify147(v),/Permanent revocation already recorded/);
+});
+test('v7.147 rejects backdated effective position regression',()=>{
+ const v=fixture147();v.add(v.entries[1].custody.witnesses[0].spki_sha256,3);v.add(v.entries[1].custody.witnesses[1].spki_sha256,2);
+ assert.throws(()=>verify147(v),/Revocation effective position regression/);
+});
+test('v7.147 rejects altered previous succession position',()=>{
+ const v=fixture147(),e=v.add(v.entries[1].custody.witnesses[0].spki_sha256,3);
+ e.payload.prior_position_sha256=GENESIS146;e.signatures=v.sign(e.payload);
+ assert.throws(()=>verify147(v),/Revocation payload differs/);
+});
+test('v7.147 rejects injected reactivation action even when signed',()=>{
+ const v=fixture147(),e=v.add(v.entries[1].custody.witnesses[0].spki_sha256,3);
+ e.payload.action='REACTIVATE';e.signatures=v.sign(e.payload);assert.throws(()=>verify147(v),/Revocation payload differs/);
+});
+test('v7.147 rejects forged governance signature',()=>{
+ const v=fixture147(),e=v.add(v.entries[1].custody.witnesses[0].spki_sha256,3);
+ e.signatures[0].signature=e.signatures[1].signature;assert.throws(()=>verify147(v),/Invalid governance revocation signature/);
+});
+test('v7.147 rejects missing governance signature',()=>{
+ const v=fixture147(),e=v.add(v.entries[1].custody.witnesses[0].spki_sha256,3);
+ e.signatures.pop();assert.throws(()=>verify147(v),/Exactly two governance signatures/);
+});
+test('v7.147 rejects governance key overlap with historical custody signer',()=>{
+ const v=fixture147(),w=v.entries[0].custody.witnesses[0];
+ v.governance_witnesses[0]={...w};v.external_governance_pins[0]=w.spki_sha256;
+ assert.throws(()=>verify147(v),/Governance overlaps historical signer/);
+});
+test('v7.147 rejects governance self-revocation',()=>{
+ const v=fixture147();v.add(v.external_governance_pins[0],3);
+ assert.throws(()=>verify147(v),/Governance self-revocation/);
+});
+test('v7.147 rejects rollback below independent revocation floor',()=>{
+ const v=fixture147();v.add(v.entries[1].custody.witnesses[0].spki_sha256,3);
+ v.revocation_pins.floor_sequence=1;v.revocation_pins.floor_sha256=v.revocation_pins.head_sha256;
+ v.revocations.pop();v.revocation_pins.head_sha256=GENESIS147;
+ assert.throws(()=>verify147(v),/below independent rollback floor/);
+});
+test('v7.147 rejects substituted latest revocation head',()=>{
+ const v=fixture147();v.revocation_pins.head_sha256='0'.repeat(64);
+ assert.throws(()=>verify147(v),/latest revocation head mismatch/);
+});
+test('v7.147 rejects injected clearance authority',()=>{
+ const v=fixture147(),e=v.add(v.entries[1].custody.witnesses[0].spki_sha256,3);
+ e.payload.lock_clearance_approved=true;e.signatures=v.sign(e.payload);assert.throws(()=>verify147(v),/Revocation payload differs/);
+});
