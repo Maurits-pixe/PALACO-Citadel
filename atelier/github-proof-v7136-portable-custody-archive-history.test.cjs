@@ -1032,3 +1032,91 @@ test('v7.139 rejects conflicting external observation',()=>{
 test('v7.139 rejects injected ledger authority',()=>{
  const v=fixture139();v.entries[0].release_approved=true;assert.throws(()=>verify139(v),/Unexpected ledger record fields/);
 });
+
+
+const {FILE:FILE140,LOCK:LOCK140,snapshotText:raw140,recover:recover140,commit:commit140}=
+ require('./github-proof-v7140-atomic-transport-ledger.cjs');
+function storage140(fn){
+ const v=fixture139(),directory=fs.mkdtempSync(path.join(os.tmpdir(),'palaco-7140-'));
+ const trust={external_attestation_pins:v.external_attestation_pins,
+  external_witness_rosters:v.external_witness_rosters,external_observations:v.external_observations};
+ const previous_pins={...v.pins,head_sha256:digest139(v.entries[0])};
+ const previous_snapshot_sha256=sha(raw140(v.entries.slice(0,1)));
+ const expected_snapshot_sha256=sha(raw140(v.entries));
+ const initial={directory,entries:v.entries.slice(0,1),pins:previous_pins,trust,
+  expected_snapshot_sha256:previous_snapshot_sha256};
+ const next={directory,entries:v.entries,pins:v.pins,trust,previous_pins,
+  previous_snapshot_sha256,expected_snapshot_sha256};
+ try{return fn({directory,initial,next,file:path.join(directory,FILE140),lock:path.join(directory,LOCK140)});}
+ finally{fs.rmSync(directory,{recursive:true,force:true});}
+}
+test('v7.140 atomically commits first entry and one immutable append, replays original signatures',()=>storage140(v=>{
+ commit140(v.initial);const r=commit140(v.next),s=recover140(v.next);
+ assert.equal(r.attestation_count,2);assert.equal(s.verified.attestation_count,2);
+ assert.equal(s.snapshot_sha256,v.next.expected_snapshot_sha256);
+ assert.equal(s.lock_present,false);assert.equal(r.authorization,'DENY');assert.equal(r.release_approved,false);
+}));
+test('v7.140 requires independent next snapshot pin before touching storage',()=>storage140(v=>{
+ delete v.initial.expected_snapshot_sha256;assert.throws(()=>commit140(v.initial),/Independent exact snapshot SHA/);
+ assert.equal(fs.existsSync(v.file),false);assert.equal(fs.existsSync(v.lock),false);
+}));
+test('v7.140 refuses wrong next snapshot pin',()=>storage140(v=>{
+ v.initial.expected_snapshot_sha256='0'.repeat(64);assert.throws(()=>commit140(v.initial),/differs from independent SHA/);
+ assert.equal(fs.existsSync(v.file),false);
+}));
+test('v7.140 refuses existing lock and preserves it byte for byte',()=>storage140(v=>{
+ fs.writeFileSync(v.lock,'unresolved crash');
+ assert.throws(()=>commit140(v.initial),{code:'EEXIST'});
+ assert.equal(fs.readFileSync(v.lock,'utf8'),'unresolved crash');
+}));
+test('v7.140 never promotes orphan temporary file to committed state',()=>storage140(v=>{
+ const orphan=path.join(v.directory,'.transport-orphan.tmp');fs.writeFileSync(orphan,raw140(v.initial.entries));
+ assert.throws(()=>recover140(v.initial),/Missing committed transport snapshot/);
+ assert.equal(fs.existsSync(v.file),false);assert.ok(fs.existsSync(orphan));
+}));
+test('v7.140 read-only recovery reports and retains unresolved crash lock',()=>storage140(v=>{
+ commit140(v.initial);fs.writeFileSync(v.lock,'crash');
+ const s=recover140(v.initial);assert.equal(s.lock_present,true);assert.equal(s.authorization,'DENY');
+ assert.equal(fs.readFileSync(v.lock,'utf8'),'crash');
+}));
+test('v7.140 rejects rollback to old independently pinned snapshot after append',()=>storage140(v=>{
+ commit140(v.initial);commit140(v.next);assert.throws(()=>recover140(v.initial),/differs from independent SHA/);
+}));
+test('v7.140 requires old snapshot and history pins for append',()=>storage140(v=>{
+ commit140(v.initial);delete v.next.previous_snapshot_sha256;
+ assert.throws(()=>commit140(v.next),/Independent previous snapshot and ledger pins/);
+ assert.ok(fs.existsSync(v.lock));assert.equal(sha(fs.readFileSync(v.file)),v.initial.expected_snapshot_sha256);
+}));
+test('v7.140 rejects missing committed predecessor rather than recreating it',()=>storage140(v=>{
+ assert.throws(()=>commit140(v.next),/Missing committed predecessor snapshot/);
+ assert.ok(fs.existsSync(v.lock));assert.equal(fs.existsSync(v.file),false);
+}));
+test('v7.140 refuses initial multi-entry write',()=>storage140(v=>{
+ delete v.next.previous_pins;delete v.next.previous_snapshot_sha256;
+ assert.throws(()=>commit140(v.next),/exactly one entry/);assert.ok(fs.existsSync(v.lock));
+}));
+test('v7.140 refuses stale append with no new entry',()=>storage140(v=>{
+ commit140(v.initial);assert.throws(()=>commit140({...v.initial,previous_pins:v.initial.pins,
+  previous_snapshot_sha256:v.initial.expected_snapshot_sha256}),/Exactly one transport attestation append/);
+ assert.ok(fs.existsSync(v.lock));
+}));
+test('v7.140 refuses corrupted committed bytes',()=>storage140(v=>{
+ commit140(v.initial);fs.appendFileSync(v.file,' ');
+ assert.throws(()=>recover140(v.initial),/differs from independent SHA/);
+}));
+test('v7.140 rejects repinned non-exact JSON bytes',()=>storage140(v=>{
+ commit140(v.initial);fs.appendFileSync(v.file,' ');
+ assert.throws(()=>recover140({...v.initial,expected_snapshot_sha256:sha(fs.readFileSync(v.file))}),/Non-exact transport snapshot encoding/);
+}));
+test('v7.140 refuses symlink committed snapshot',()=>storage140(v=>{
+ const target=path.join(v.directory,'target.json');fs.writeFileSync(target,raw140(v.initial.entries));fs.symlinkSync(target,v.file);
+ assert.throws(()=>recover140(v.initial),/Invalid transport storage file/);
+}));
+test('v7.140 refuses hardlinked committed snapshot',()=>storage140(v=>{
+ commit140(v.initial);fs.linkSync(v.file,path.join(v.directory,'alias.json'));
+ assert.throws(()=>recover140(v.initial),/Invalid transport storage file/);
+}));
+test('v7.140 rejects changed external historical floor on append',()=>storage140(v=>{
+ commit140(v.initial);v.next.pins={...v.next.pins,floor_sequence:2,floor_sha256:v.next.pins.head_sha256};
+ assert.throws(()=>commit140(v.next),/Historical floor sequence changed/);assert.ok(fs.existsSync(v.lock));
+}));
