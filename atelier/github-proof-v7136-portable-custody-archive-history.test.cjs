@@ -1918,3 +1918,105 @@ test('v7.149 rejects missing original custody anchor',()=>{
 test('v7.149 rejects injected release authority',()=>{
  const v=fixture149();v.trust.release_approved=true;assert.throws(()=>verify149(v),/Unexpected revocation archive fields/);
 });
+
+
+const {DOMAIN:DOMAIN150,GENESIS_SHA256:GENESIS150,payloadFor:payload150,verifyGovernanceCheckpoint:verify150}=
+ require('./github-proof-v7150-governance-archive-checkpoint.cjs');
+function fixture150(){
+ const v=fixture149(),verified=verify149(v),keys=[crypto.generateKeyPairSync('ed25519'),crypto.generateKeyPairSync('ed25519')];
+ const witnesses=keys.map((k,i)=>({id:'checkpoint-witness-'+(i+1),
+  public_key_pem:k.publicKey.export({format:'pem',type:'spki'}).toString(),
+  spki_sha256:fingerprint(k.publicKey)}));
+ const external_witness_pins=witnesses.map(w=>w.spki_sha256);
+ function sign(payload){
+  const data=Buffer.concat([Buffer.from(DOMAIN150),Buffer.from(canonical(payload))]);
+  return keys.map((k,i)=>({witness_id:witnesses[i].id,spki_sha256:witnesses[i].spki_sha256,
+   signature:crypto.sign(null,data,k.privateKey).toString('base64url')}));
+ }
+ const out={...v,witnesses,external_witness_pins,external_checkpoint_id:'governance-checkpoint-000001',
+  external_sequence:1,external_prior:null,spent_ids:[],external_observations:[]};
+ function seal(){
+  out.payload=payload150({checkpoint_id:out.external_checkpoint_id,sequence:out.external_sequence,
+   previous_checkpoint_sha256:out.external_prior?out.external_prior.checkpoint_sha256:GENESIS150,
+   verified,witness_pins:out.external_witness_pins});
+  out.attestations=sign(out.payload);out.external_checkpoint_sha256=sha(canonical({payload:out.payload,attestations:out.attestations}));
+ }
+ seal();
+ function advance(){
+  const p=verify150(out);
+  out.external_prior={sequence:p.sequence,checkpoint_sha256:p.checkpoint_sha256,archive_sha256:p.archive_sha256,
+   custody_count:p.custody_count,revocation_count:p.revocation_count,
+   succession_head_sha256:p.succession_head_sha256,revocation_head_sha256:p.revocation_head_sha256};
+  out.trust.succession_pins={...out.trust.succession_pins,floor_sequence:p.custody_count,floor_sha256:p.succession_head_sha256};
+  out.trust.revocation_pins={...out.trust.revocation_pins,floor_sequence:p.revocation_count,floor_sha256:p.revocation_head_sha256};
+  out.spent_ids.push(p.checkpoint_id);
+  out.external_observations.push({checkpoint_id:p.checkpoint_id,sequence:p.sequence,checkpoint_sha256:p.checkpoint_sha256});
+  out.external_sequence++;out.external_checkpoint_id='governance-checkpoint-000002';seal();
+ }
+ return Object.assign(out,{advance,seal,sign});
+}
+test('v7.150 verifies two independent checkpoint signatures and preserved revocation block',()=>{
+ const v=fixture150(),r=verify150(v);assert.equal(r.independent_witnesses_verified,2);
+ assert.equal(r.next_handoff_blocked,true);assert.equal(r.sequence,1);
+ assert.equal(r.authorization,'DENY');assert.equal(r.release_approved,false);assert.equal(r.lock_clearance_approved,false);
+ assert.equal(r.live_publication_verified,false);assert.equal(r.live_revocation_freshness_verified,false);
+});
+test('v7.150 verifies anchored checkpoint succession with unchanged original histories',()=>{
+ const v=fixture150();v.advance();const r=verify150(v);assert.equal(r.sequence,2);
+ assert.equal(r.previous_checkpoint_sha256,v.external_prior.checkpoint_sha256);
+ assert.equal(r.historical_predecessor_anchored,true);
+});
+test('v7.150 rejects missing non-genesis predecessor',()=>{
+ const v=fixture150();v.advance();v.external_prior=null;assert.throws(()=>verify150(v),/Plain checkpoint record/);
+});
+test('v7.150 rejects changed predecessor archive identity',()=>{
+ const v=fixture150();v.advance();v.external_prior.archive_sha256='0'.repeat(64);assert.throws(()=>verify150(v),/archive identity changed/);
+});
+test('v7.150 rejects custody count rollback',()=>{
+ const v=fixture150();v.advance();v.external_prior.custody_count++;assert.throws(()=>verify150(v),/Custody history rollback/);
+});
+test('v7.150 rejects revocation count rollback',()=>{
+ const v=fixture150();v.advance();v.external_prior.revocation_count++;assert.throws(()=>verify150(v),/Revocation history rollback/);
+});
+test('v7.150 rejects prior custody head not proven by current floor',()=>{
+ const v=fixture150();v.advance();v.external_prior.succession_head_sha256='0'.repeat(64);
+ assert.throws(()=>verify150(v),/Previous custody head must be the verified floor/);
+});
+test('v7.150 rejects prior revocation head not proven by current floor',()=>{
+ const v=fixture150();v.advance();v.external_prior.revocation_head_sha256='0'.repeat(64);
+ assert.throws(()=>verify150(v),/Previous revocation head must be the verified floor/);
+});
+test('v7.150 rejects replaced checkpoint sequence',()=>{
+ const v=fixture150();v.external_sequence=2;assert.throws(()=>verify150(v),/Plain checkpoint record/);
+});
+test('v7.150 rejects changed bundle bytes',()=>{
+ const v=fixture150();v.bytes[0]^=1;assert.throws(()=>verify150(v),/bundle differs from independent SHA/);
+});
+test('v7.150 rejects replayed checkpoint ID',()=>{
+ const v=fixture150();v.spent_ids.push(v.external_checkpoint_id);assert.throws(()=>verify150(v),/Checkpoint ID replay/);
+});
+test('v7.150 rejects governance witness overlap',()=>{
+ const v=fixture150(),w=v.trust.governance_witnesses[0];v.witnesses[0]={...w};v.external_witness_pins[0]=w.spki_sha256;
+ v.seal();assert.throws(()=>verify150(v),/Checkpoint key overlaps historical or governance signer/);
+});
+test('v7.150 rejects duplicate independent witness key',()=>{
+ const v=fixture150();v.external_witness_pins[1]=v.external_witness_pins[0];assert.throws(()=>verify150(v),/Two distinct checkpoint witness pins/);
+});
+test('v7.150 rejects forged checkpoint signature',()=>{
+ const v=fixture150();v.attestations[0].signature=v.attestations[1].signature;assert.throws(()=>verify150(v),/Invalid checkpoint signature/);
+});
+test('v7.150 rejects substituted independent checkpoint digest',()=>{
+ const v=fixture150();v.external_checkpoint_sha256='0'.repeat(64);assert.throws(()=>verify150(v),/Independent checkpoint digest mismatch/);
+});
+test('v7.150 rejects independently observed sequence equivocation',()=>{
+ const v=fixture150();v.external_observations=[{checkpoint_id:'governance-checkpoint-000099',sequence:1,checkpoint_sha256:'0'.repeat(64)}];
+ assert.throws(()=>verify150(v),/Conflicting external checkpoint sequence observation/);
+});
+test('v7.150 rejects conflicting predecessor observation',()=>{
+ const v=fixture150();v.advance();v.external_observations[0].checkpoint_sha256='0'.repeat(64);
+ assert.throws(()=>verify150(v),/Conflicting independent predecessor observation/);
+});
+test('v7.150 rejects injected lock clearance even if signed',()=>{
+ const v=fixture150();v.payload.lock_clearance_approved=true;v.attestations=v.sign(v.payload);
+ assert.throws(()=>verify150(v),/Checkpoint payload differs/);
+});
