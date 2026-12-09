@@ -1392,3 +1392,72 @@ test('v7.143 refuses removed external recovery trust anchor before writing',()=>
  assert.throws(()=>commit143(v.initial),/Missing independent recovery anchor/);
  assert.equal(fs.existsSync(v.file),false);assert.equal(fs.existsSync(v.lock),false);
 }));
+
+
+const {HEADER:HEADER144,verifyPortableRecoveryArchive:verify144}=
+ require('./github-proof-v7144-portable-historical-recovery-archive.cjs');
+function fixture144(){
+ return storage143(v=>{
+  commit143(v.initial);commit143(v.next);
+  const raw=fs.readFileSync(v.file),bytes=Buffer.concat([Buffer.from(HEADER144,'ascii'),raw]);
+  return {directory:v.directory,bytes,trust:{expected_archive_sha256:sha(bytes),
+   expected_snapshot_sha256:sha(raw),pins:v.next.pins,...v.next.trust}};
+ });
+}
+function repin144(v,inner=false){
+ v.trust.expected_archive_sha256=sha(v.bytes);
+ if(inner)v.trust.expected_snapshot_sha256=sha(v.bytes.subarray(Buffer.byteLength(HEADER144)));
+}
+test('v7.144 independently verifies exact portable recovery archive after source deletion',()=>{
+ const v=fixture144();assert.equal(fs.existsSync(v.directory),false);
+ const r=verify144(v);assert.equal(r.recovery_count,2);assert.equal(r.archive_sha256,v.trust.expected_archive_sha256);
+ assert.equal(r.snapshot_sha256,v.trust.expected_snapshot_sha256);
+ assert.deepEqual(r.historically_locked_storage_ids,['transport-storage-000001']);
+ assert.equal(r.current_lock_state_verified,false);assert.equal(r.lock_clearance_approved,false);
+ assert.equal(r.authorization,'DENY');assert.equal(r.release_approved,false);assert.ok(Object.isFrozen(r));
+});
+test('v7.144 rejects missing independent archive anchor',()=>{
+ const v=fixture144();delete v.trust.expected_archive_sha256;assert.throws(()=>verify144(v),/Unexpected portable archive fields/);
+});
+test('v7.144 rejects substituted archive digest',()=>{
+ const v=fixture144();v.trust.expected_archive_sha256='0'.repeat(64);assert.throws(()=>verify144(v),/archive differs from independent SHA/);
+});
+test('v7.144 rejects substituted original snapshot digest',()=>{
+ const v=fixture144();v.trust.expected_snapshot_sha256='0'.repeat(64);assert.throws(()=>verify144(v),/snapshot differs from independent SHA/);
+});
+test('v7.144 rejects modified header even with repinned outer digest',()=>{
+ const v=fixture144();v.bytes[0]^=1;repin144(v);assert.throws(()=>verify144(v),/Invalid portable recovery archive header/);
+});
+test('v7.144 rejects empty body',()=>{
+ const v=fixture144();v.bytes=Buffer.from(HEADER144);repin144(v,true);assert.throws(()=>verify144(v),/byte budget exceeded/);
+});
+test('v7.144 rejects shared memory archive',()=>{
+ const v=fixture144();v.bytes=Buffer.from(new SharedArrayBuffer(8));assert.throws(()=>verify144(v),/Ordinary portable archive Buffer required/);
+});
+test('v7.144 rejects non-exact snapshot despite repinning both digests',()=>{
+ const v=fixture144();v.bytes=Buffer.concat([v.bytes,Buffer.from(' ')]);repin144(v,true);
+ assert.throws(()=>verify144(v),/Non-exact original recovery snapshot encoding/);
+});
+test('v7.144 rejects malformed UTF-8 despite repinning both digests',()=>{
+ const v=fixture144();v.bytes=Buffer.concat([Buffer.from(HEADER144),Buffer.from([0xc0,0x80])]);repin144(v,true);
+ assert.throws(()=>verify144(v),/encoded data was not valid|UTF-8/i);
+});
+test('v7.144 rejects missing original recovery trust anchor',()=>{
+ const v=fixture144();delete v.trust.external_recovery_anchors['crash-recovery-000001'];
+ assert.throws(()=>verify144(v),/Missing independent recovery anchor/);
+});
+test('v7.144 rejects forged original recovery signature despite repinning archive',()=>{
+ const v=fixture144(),s=JSON.parse(v.bytes.subarray(Buffer.byteLength(HEADER144)).toString('utf8'));
+ s.entries[0].evidence.attestations[0].signature=s.entries[0].evidence.attestations[1].signature;
+ v.bytes=Buffer.concat([Buffer.from(HEADER144),Buffer.from(raw143(s.entries))]);repin144(v,true);
+ assert.throws(()=>verify144(v),/Invalid recovery signature/);
+});
+test('v7.144 rejects independent head substitution',()=>{
+ const v=fixture144();v.trust.pins.head_sha256='0'.repeat(64);assert.throws(()=>verify144(v),/latest recovery ledger head mismatch/);
+});
+test('v7.144 rejects rollback floor substitution',()=>{
+ const v=fixture144();v.trust.pins.floor_sha256='0'.repeat(64);assert.throws(()=>verify144(v),/rollback floor mismatch/);
+});
+test('v7.144 rejects injected release authority',()=>{
+ const v=fixture144();v.trust.release_approved=true;assert.throws(()=>verify144(v),/Unexpected portable archive fields/);
+});
