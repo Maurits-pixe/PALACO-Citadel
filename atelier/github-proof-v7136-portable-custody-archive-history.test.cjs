@@ -805,3 +805,64 @@ test('v7.136 refuses contradictory independent receipt observers',()=>{
  {receipt_id:'portable-custody-archive-receipt-000002',receipt_sha256:'1'.repeat(64)}];
  assert.throws(()=>verifyPortable136(v),/Independent historical custody archive observers report split view/);
 });
+
+
+ // v7.137 transport boundary tests reuse the full v7.136 signed fixture.
+const {verifyExactPortableArchive:verifyExact137}=require('./github-proof-v7137-exact-portable-archive-ingress.cjs');
+const {MAX_BYTES:MAX_137}=require('./github-proof-v7136-portable-custody-archive-history.cjs');
+function exact137Fixture(){
+ const v=portable136Fixture();
+ return {bytes:Buffer.from(JSON.stringify(v.archive)),trust:v.trust};
+}
+const repin137=v=>{v.trust.expected_archive_sha256=sha(v.bytes);};
+test('v7.137 verifies exact raw archive bytes and full nested signatures offline',()=>{
+ const v=exact137Fixture(),r=verifyExact137(v);
+ assert.equal(r.receipt_count,2);
+ assert.equal(r.exact_transport_sha256,sha(v.bytes));
+ assert.equal(r.exact_transport_byte_count,v.bytes.length);
+ assert.equal(r.authorization,'DENY');assert.equal(r.release_approved,false);
+ assert.ok(Object.isFrozen(r));
+});
+test('v7.137 rejects a parsed object instead of bytes',()=>{
+ assert.throws(()=>verifyExact137({bytes:{},trust:{}}),/Buffer required/);
+});
+test('v7.137 rejects empty and oversized transport',()=>{
+ for(const bytes of [Buffer.alloc(0),Buffer.alloc(MAX_137+1)])
+  assert.throws(()=>verifyExact137({bytes,trust:{}}),/byte budget/);
+});
+test('v7.137 rejects shared backing memory',()=>{
+ const bytes=Buffer.from(new SharedArrayBuffer(32));
+ assert.throws(()=>verifyExact137({bytes,trust:{}}),/backing memory/);
+});
+test('v7.137 rejects missing independent transport anchor',()=>{
+ const v=exact137Fixture();delete v.trust.expected_archive_sha256;
+ assert.throws(()=>verifyExact137(v),/Independent exact archive SHA required/);
+});
+test('v7.137 rejects an unpinned change in transport bytes',()=>{
+ const v=exact137Fixture();v.bytes=Buffer.concat([v.bytes,Buffer.from(' ')]);
+ assert.throws(()=>verifyExact137(v),/transport SHA mismatch/);
+});
+test('v7.137 rejects whitespace even with a repinned transport hash',()=>{
+ const v=exact137Fixture();v.bytes=Buffer.concat([v.bytes,Buffer.from(' ')]);repin137(v);
+ assert.throws(()=>verifyExact137(v),/Non-exact portable archive JSON encoding/);
+});
+test('v7.137 rejects duplicate outer fields even with a repinned transport hash',()=>{
+ const v=exact137Fixture();v.bytes=Buffer.from('{"schema":"shadow",'+v.bytes.toString().slice(1));repin137(v);
+ assert.throws(()=>verifyExact137(v),/Non-exact portable archive JSON encoding/);
+});
+test('v7.137 rejects malformed UTF-8 even with a repinned transport hash',()=>{
+ const v=exact137Fixture();v.bytes=Buffer.from([0xc0,0xaf]);repin137(v);
+ assert.throws(()=>verifyExact137(v),TypeError);
+});
+test('v7.137 rejects UTF-8 BOM even with a repinned transport hash',()=>{
+ const v=exact137Fixture();v.bytes=Buffer.concat([Buffer.from([0xef,0xbb,0xbf]),v.bytes]);repin137(v);
+ assert.throws(()=>verifyExact137(v),SyntaxError);
+});
+test('v7.137 cannot bypass original snapshot SHA verification',()=>{
+ const v=exact137Fixture();v.trust.expected_snapshot_sha256='0'.repeat(64);
+ assert.throws(()=>verifyExact137(v),/Original custody archive receipt snapshot differs from independent SHA/);
+});
+test('v7.137 cannot bypass externally pinned original history head',()=>{
+ const v=exact137Fixture();v.trust.pins.head_sha256='0'.repeat(64);
+ assert.throws(()=>verifyExact137(v),/Independent latest custody archive receipt ledger head mismatch/);
+});
