@@ -1461,3 +1461,77 @@ test('v7.144 rejects rollback floor substitution',()=>{
 test('v7.144 rejects injected release authority',()=>{
  const v=fixture144();v.trust.release_approved=true;assert.throws(()=>verify144(v),/Unexpected portable archive fields/);
 });
+
+
+const {DOMAIN:DOMAIN145,payloadFor:payload145,verifyArchiveCustody:verify145}=
+ require('./github-proof-v7145-dual-signed-recovery-archive.cjs');
+function fixture145(){
+ const v=fixture144(),keys=[crypto.generateKeyPairSync('ed25519'),crypto.generateKeyPairSync('ed25519')];
+ const witnesses=keys.map((k,i)=>({id:'archive-custody-'+(i+1),
+  public_key_pem:k.publicKey.export({format:'pem',type:'spki'}).toString(),
+  spki_sha256:fingerprint(k.publicKey)}));
+ const external_witness_pins=witnesses.map(w=>w.spki_sha256);
+ const external_custody_id='recovery-custody-000001',external_custodian_id='archive-custodian-000001';
+ const payload=payload145({custody_id:external_custody_id,custodian_id:external_custodian_id,
+  verified:verify144(v),witness_pins:external_witness_pins});
+ const data=Buffer.concat([Buffer.from(DOMAIN145),Buffer.from(canonical(payload))]);
+ const attestations=keys.map((k,i)=>({witness_id:witnesses[i].id,spki_sha256:witnesses[i].spki_sha256,
+  signature:crypto.sign(null,data,k.privateKey).toString('base64url')}));
+ return {...v,witnesses,external_witness_pins,external_custody_id,external_custodian_id,payload,attestations,
+  external_custody_sha256:sha(canonical({payload,attestations})),spent_ids:[],external_observations:[]};
+}
+test('v7.145 verifies two independent custody signatures after original storage deletion',()=>{
+ const v=fixture145(),r=verify145(v);assert.equal(fs.existsSync(v.directory),false);
+ assert.equal(r.custody_sha256,v.external_custody_sha256);assert.equal(r.independent_witnesses_verified,2);
+ assert.deepEqual(r.historically_locked_storage_ids,['transport-storage-000001']);
+ assert.equal(r.physical_delivery_verified,false);assert.equal(r.current_lock_state_verified,false);
+ assert.equal(r.authorization,'DENY');assert.equal(r.release_approved,false);assert.equal(r.lock_clearance_approved,false);
+ assert.ok(Object.isFrozen(r));
+});
+test('v7.145 rejects altered archive bytes',()=>{
+ const v=fixture145();v.bytes[0]^=1;assert.throws(()=>verify145(v),/archive differs from independent SHA/);
+});
+test('v7.145 rejects substituted custodian identity',()=>{
+ const v=fixture145();v.external_custodian_id='archive-custodian-000002';assert.throws(()=>verify145(v),/Custody payload differs/);
+});
+test('v7.145 rejects substituted archive byte count',()=>{
+ const v=fixture145();v.payload.archive_byte_count++;assert.throws(()=>verify145(v),/Custody payload differs/);
+});
+test('v7.145 rejects removed historical quarantine observation',()=>{
+ const v=fixture145();v.payload.historically_locked_storage_ids=[];assert.throws(()=>verify145(v),/Custody payload differs/);
+});
+test('v7.145 rejects replayed custody ID',()=>{
+ const v=fixture145();v.spent_ids.push(v.external_custody_id);assert.throws(()=>verify145(v),/Custody ID replay/);
+});
+test('v7.145 rejects duplicate independent witness key',()=>{
+ const v=fixture145();v.external_witness_pins[1]=v.external_witness_pins[0];assert.throws(()=>verify145(v),/Two distinct/);
+});
+test('v7.145 rejects historical recovery signer as custody witness',()=>{
+ const v=fixture145(),s=JSON.parse(v.bytes.subarray(Buffer.byteLength(HEADER144)).toString('utf8'));
+ const historic=s.entries[0].evidence.witnesses[0];
+ v.witnesses[0]={...historic};v.external_witness_pins[0]=historic.spki_sha256;
+ v.payload.witness_pins=[...v.external_witness_pins].sort();assert.throws(()=>verify145(v),/overlaps historical signer/);
+});
+test('v7.145 rejects repeated witness signature record',()=>{
+ const v=fixture145();v.attestations[1]={...v.attestations[0]};assert.throws(()=>verify145(v),/repeated custody signer/);
+});
+test('v7.145 rejects forged signature',()=>{
+ const v=fixture145();v.attestations[0].signature=v.attestations[1].signature;assert.throws(()=>verify145(v),/Invalid custody signature/);
+});
+test('v7.145 rejects substituted independent custody digest',()=>{
+ const v=fixture145();v.external_custody_sha256='0'.repeat(64);assert.throws(()=>verify145(v),/Independent custody digest mismatch/);
+});
+test('v7.145 rejects conflicting independently observed custody digest',()=>{
+ const v=fixture145();v.external_observations=[{custody_id:v.external_custody_id,custody_sha256:'0'.repeat(64)}];
+ assert.throws(()=>verify145(v),/Conflicting external custody observation/);
+});
+test('v7.145 rejects external custody split view',()=>{
+ const v=fixture145();v.external_observations=['0','1'].map(x=>({custody_id:v.external_custody_id,custody_sha256:x.repeat(64)}));
+ assert.throws(()=>verify145(v),/External custody split view/);
+});
+test('v7.145 rejects injected lock clearance authority',()=>{
+ const v=fixture145();v.payload.lock_clearance_approved=true;assert.throws(()=>verify145(v),/Custody payload differs/);
+});
+test('v7.145 rejects missing external recovery anchor',()=>{
+ const v=fixture145();delete v.trust.external_recovery_anchors['crash-recovery-000001'];assert.throws(()=>verify145(v),/Missing independent recovery anchor/);
+});
