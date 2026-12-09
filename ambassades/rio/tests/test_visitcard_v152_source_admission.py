@@ -14,6 +14,7 @@ import visitcard_v200_external_custody as external_custody
 import visitcard_v204_external_custody_registry as custody_registry
 import visitcard_v215_rotated_custody_checkpoint as custody_checkpoint
 import visitcard_v220_checkpoint_publication as checkpoint_publication
+import visitcard_v224_publication_custody as publication_custody
 import visitcard_v213_checkpoint_succession as checkpoint_succession
 from visitcard_v173_state_transition import roster as quarantine_roster
 import visitcard_v171_external_activation_state as state
@@ -37,6 +38,8 @@ class SourceAdmissionTests(unittest.TestCase):
         self.observer_private_b={n:Ed25519PrivateKey.generate() for n in ("qobs-b1","qobs-b2")}
         self.checkpoint_private={n:Ed25519PrivateKey.generate() for n in ('registry-cp-a','registry-cp-b')}
         self.checkpoint_publication_private={n:Ed25519PrivateKey.generate() for n in ("registry-pub-a","registry-pub-b")}
+        self.publication_observer_private_a={n:Ed25519PrivateKey.generate() for n in ("registry-obs-a1","registry-obs-a2")}
+        self.publication_observer_private_b={n:Ed25519PrivateKey.generate() for n in ("registry-obs-b1","registry-obs-b2")}
         custody_registry.initialize(self.r.f.db,identity=self.r.f.identity)
         self.sign_quarantine()
         self.g=git_fixture.GitObjectProofTests("test_valid_independent_git_objects")
@@ -114,6 +117,7 @@ class SourceAdmissionTests(unittest.TestCase):
         self.assertEqual(result,(True,"CUSTODY_RECEIPTS_RECORDED_HOLD"))
         self.custody_checkpoint_config=self.build_custody_checkpoints(after)
         self.checkpoint_publication_config=self.build_checkpoint_publication(self.custody_checkpoint_config)
+        self.publication_custody_config=self.build_publication_custody(self.custody_checkpoint_config,self.checkpoint_publication_config)
         return dict(expected_history_sha256=_digest(after),expected_end_sha256=item["entry_sha256"])
 
     def build_custody_checkpoints(self,history):
@@ -178,6 +182,24 @@ class SourceAdmissionTests(unittest.TestCase):
             trusted_receipt_sha256=_digest(receipts[minimum-1]),minimum_count=minimum,
             publication_keys=keys,expected_publication_roster_sha256=quarantine_roster(keys))
 
+    def build_publication_custody(self,config,publication):
+        result={}
+        for observer,private,domain,suffix in (
+                ("A",self.publication_observer_private_a,publication_custody.DOMAIN_A,"a"),
+                ("B",self.publication_observer_private_b,publication_custody.DOMAIN_B,"b")):
+            keys={n:k.public_key().public_bytes_raw() for n,k in private.items()}
+            p=publication_custody.subject(identity=self.r.f.identity,
+                marker_pin=self.r.f.config["pin"],receipts=publication["receipts"],
+                checkpoints=config["checkpoints"],observer=observer,observer_keys=keys)
+            env={"payload":p,"signatures":{n:base64.urlsafe_b64encode(
+                k.sign(domain+n.encode()+b"\x00"+_canonical(p))).rstrip(b"=").decode()
+                for n,k in private.items()}}
+            result["observer_"+suffix]=env
+            result["keys_"+suffix]=keys
+            result["expected_"+suffix+"_sha256"]=_digest(env)
+            result["expected_roster_"+suffix+"_sha256"]=quarantine_roster(keys)
+        return result
+
     def build_external_custody(self,config,publication):
         lineage=config["succession_config"]
         common=dict(identity=self.r.f.identity,marker_pin=self.r.f.config["pin"],
@@ -220,7 +242,8 @@ class SourceAdmissionTests(unittest.TestCase):
             external_custody_config=self.external_custody_config,
             custody_registry_config=self.custody_registry_config,
             custody_checkpoint_config=self.custody_checkpoint_config,
-            checkpoint_publication_config=self.checkpoint_publication_config)
+            checkpoint_publication_config=self.checkpoint_publication_config,
+            publication_custody_config=self.publication_custody_config)
         args.update(changes)
         with patch.object(custody,"verify_rotated_attested_replay",
                 return_value=(True,"TEST_REPLAY"),side_effect=side_effect):
