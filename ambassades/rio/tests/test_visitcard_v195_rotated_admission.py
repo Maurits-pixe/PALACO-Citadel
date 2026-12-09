@@ -62,8 +62,11 @@ class RotatedAdmissionTests(unittest.TestCase):
             publication_keys=self.f.publication_keys,
             expected_publication_roster_sha256=roster(self.f.publication_keys))
 
+        self.custody_config=self.f.build_external_custody(self.config,self.pub_config)
+
     def verify(self,**changes):
-        args=dict(quarantine_checkpoint_config=self.config,succession_publication_config=self.pub_config)
+        args=dict(quarantine_checkpoint_config=self.config,succession_publication_config=self.pub_config,
+            external_custody_config=self.custody_config)
         args.update(changes)
         return self.f.verify(**args)
 
