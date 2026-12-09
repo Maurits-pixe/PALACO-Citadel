@@ -102,4 +102,5 @@ function verifyArchiveCustody({bytes,trust,payload,witnesses,attestations,
   custody_sha256:digest,independent_witnesses_verified:2,current_lock_state_verified:false,
   physical_delivery_verified:false,review_only_verified:true});
 }
-module.exports={DOMAIN,payloadFor,verifyArchiveCustody};
+// originalPins is a traversal helper, not a verifier; use only after exact archive verification.
+module.exports={DOMAIN,payloadFor,verifyArchiveCustody,originalPins};
