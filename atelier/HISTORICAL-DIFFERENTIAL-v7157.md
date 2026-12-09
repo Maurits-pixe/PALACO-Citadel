@@ -1,0 +1,5 @@
+# v7.157 — bounded historical differential replay (DRAFT HOLD DENY)
+
+v7.156 job 148193822146: 14/14 experimental tests PASS, then fixture trace timed out at 90s. Four completed v7.68 verifyAttestationContinuityCheckpointWitness calls consumed 53,031.861042 ms inclusive (mean 13,257.965 ms). This is not a measurement of Ed25519 alone.
+
+The diagnostic preload observes native synchronous Ed25519 calls with ordinary buffers and public KeyObjects. Original native verification is always executed. Up to 128 samples or 2 MiB raw tuple bytes are captured, then replayed against the original native primitive and the isolated v7.156 experiment; the original observed result is also checked. Reports only aggregate results, not raw keys/messages/signatures. The capture is bounded and first-eligible, not representative of the whole lineage. A hard timeout may prevent a final report; the cap triggers an earlier report when reached. All 11 new tests and actual historical corpus results remain pending. No production verifier modifications, no proof-result caching, no timeout increase, no full-history PASS or speedup claim. GO-13 DRAFT / HOLD / DENY.
