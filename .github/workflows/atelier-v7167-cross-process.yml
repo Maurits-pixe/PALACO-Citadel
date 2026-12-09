@@ -1,0 +1,25 @@
+name: Atelier v7.167 cross-process mutation DRAFT
+on:
+  pull_request:
+    paths:
+      - 'atelier/github-context-*-v7167*'
+      - 'atelier/github-cross-process-*-v7167*'
+      - '.github/workflows/atelier-v7167-cross-process.yml'
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  cross-process:
+    runs-on: ubuntu-latest
+    timeout-minutes: 4
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+      - name: Validate exact context transport and child failure contracts
+        run: node --test atelier/github-cross-process-mutation-v7167.test.cjs atelier/github-mutation-replay-v7166.test.cjs
+      - name: Cross-process historical mutation verification (90s hard limit)
+        run: timeout --signal=TERM --kill-after=5s 90s node --require ./atelier/github-cross-process-preload-v7167.cjs --test-name-pattern='^PALACO_DIAGNOSTIC_NO_MATCH$' atelier/github-checkpoint-attestation-witness-continuity.test.cjs
