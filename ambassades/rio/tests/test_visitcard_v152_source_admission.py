@@ -15,6 +15,7 @@ import visitcard_v204_external_custody_registry as custody_registry
 import visitcard_v215_rotated_custody_checkpoint as custody_checkpoint
 import visitcard_v220_checkpoint_publication as checkpoint_publication
 import visitcard_v224_publication_custody as publication_custody
+import visitcard_v228_publication_custody_registry as publication_registry
 import visitcard_v213_checkpoint_succession as checkpoint_succession
 from visitcard_v173_state_transition import roster as quarantine_roster
 import visitcard_v171_external_activation_state as state
@@ -41,6 +42,7 @@ class SourceAdmissionTests(unittest.TestCase):
         self.publication_observer_private_a={n:Ed25519PrivateKey.generate() for n in ("registry-obs-a1","registry-obs-a2")}
         self.publication_observer_private_b={n:Ed25519PrivateKey.generate() for n in ("registry-obs-b1","registry-obs-b2")}
         custody_registry.initialize(self.r.f.db,identity=self.r.f.identity)
+        publication_registry.initialize(self.r.f.db,identity=self.r.f.identity)
         self.sign_quarantine()
         self.g=git_fixture.GitObjectProofTests("test_valid_independent_git_objects")
         self.g.setUp()
@@ -118,6 +120,37 @@ class SourceAdmissionTests(unittest.TestCase):
         self.custody_checkpoint_config=self.build_custody_checkpoints(after)
         self.checkpoint_publication_config=self.build_checkpoint_publication(self.custody_checkpoint_config)
         self.publication_custody_config=self.build_publication_custody(self.custody_checkpoint_config,self.checkpoint_publication_config)
+        self.publication_registry_config=None
+        pub_config=dict(checkpoint_config=dict(expected_history_sha256=_digest(after),
+            expected_end_sha256=item["entry_sha256"],**self.custody_checkpoint_config),
+            **self.checkpoint_publication_config)
+        self.publication_registry_config=self.register_publication_custody(pub_config)
+
+        return dict(expected_history_sha256=_digest(after),expected_end_sha256=item["entry_sha256"])
+
+    def register_publication_custody(self,publication):
+        db=self.r.f.db
+        identity=self.r.f.identity
+        marker=self.r.f.config["pin"]
+        db.execute("BEGIN")
+        try:
+            history=publication_registry.read_history(db,identity)
+        finally:
+            db.rollback()
+        previous=history[-1]["entry_sha256"] if history else publication_registry.GENESIS
+        config=self.publication_custody_config
+        item=publication_registry.entry_subject(identity=identity,marker_pin=marker,
+            publication_config=publication,expected_a_sha256=config["expected_a_sha256"],
+            expected_b_sha256=config["expected_b_sha256"],previous_entry_sha256=previous)
+        after=history+[item]
+        result=publication_registry.record(db=db,identity=identity,marker_pin=marker,
+            expected_history_sha256=_digest(history),expected_end_sha256=previous,
+            expected_next_history_sha256=_digest(after),expected_next_end_sha256=item["entry_sha256"],
+            publication_config=publication,reserved_names=(),reserved_public_keys=(),**config)
+        # Negative fixtures intentionally violate nested trust contracts. Do not
+        # fabricate an index entry for evidence that failed verification.
+        if result!=(True,"PUBLICATION_CUSTODY_RECEIPTS_RECORDED_HOLD"):
+            return None
         return dict(expected_history_sha256=_digest(after),expected_end_sha256=item["entry_sha256"])
 
     def build_custody_checkpoints(self,history):
@@ -243,7 +276,8 @@ class SourceAdmissionTests(unittest.TestCase):
             custody_registry_config=self.custody_registry_config,
             custody_checkpoint_config=self.custody_checkpoint_config,
             checkpoint_publication_config=self.checkpoint_publication_config,
-            publication_custody_config=self.publication_custody_config)
+            publication_custody_config=self.publication_custody_config,
+            publication_registry_config=self.publication_registry_config)
         args.update(changes)
         with patch.object(custody,"verify_rotated_attested_replay",
                 return_value=(True,"TEST_REPLAY"),side_effect=side_effect):
