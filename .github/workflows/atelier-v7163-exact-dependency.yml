@@ -1,0 +1,24 @@
+name: Atelier v7.163 exact dependency input DRAFT
+on:
+  pull_request:
+    paths:
+      - 'atelier/github-exact-dependency-v7163*'
+      - '.github/workflows/atelier-v7163-exact-dependency.yml'
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  exact-dependency:
+    runs-on: ubuntu-latest
+    timeout-minutes: 4
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+      - name: Validate bounded structural input observation
+        run: node --test atelier/github-exact-dependency-v7163.test.cjs
+      - name: Observe historical publication receipt verification (90s hard limit)
+        run: timeout --signal=TERM --kill-after=5s 90s node --require ./atelier/github-exact-dependency-v7163.cjs --test-name-pattern='^PALACO_DIAGNOSTIC_NO_MATCH$' atelier/github-checkpoint-attestation-witness-continuity.test.cjs
