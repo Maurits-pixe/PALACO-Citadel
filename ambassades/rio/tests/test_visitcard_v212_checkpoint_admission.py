@@ -5,7 +5,7 @@ from unittest.mock import patch
 import test_visitcard_v195_rotated_admission as fixture
 import visitcard_v151_source_admission as admission
 import visitcard_v204_external_custody_registry as registry
-import visitcard_v209_custody_checkpoint as checkpoint
+import visitcard_v215_rotated_custody_checkpoint as checkpoint
 from visitcard_v74_trusted_time import _digest
 
 class CheckpointAdmissionTests(unittest.TestCase):
@@ -38,19 +38,19 @@ class CheckpointAdmissionTests(unittest.TestCase):
     def test_truncated_checkpoint_chain(self):
         cfg=dict(self.cfg,checkpoints=self.cfg["checkpoints"][:-1])
         self.assertEqual(self.f.verify(custody_checkpoint_config=cfg),
-            (False,"CUSTODY_CHECKPOINT_CHAIN_INVALID"))
+            (False,"ROTATED_CUSTODY_CHECKPOINT_CHAIN_INVALID"))
         self.unchanged()
 
     def test_external_minimum_count(self):
         cfg=dict(self.cfg,minimum_count=4)
         self.assertEqual(self.f.verify(custody_checkpoint_config=cfg),
-            (False,"CUSTODY_CHECKPOINT_ROLLBACK"))
+            (False,"ROTATED_CUSTODY_CHECKPOINT_ROLLBACK"))
         self.unchanged()
 
     def test_wrong_trusted_prefix(self):
-        cfg=dict(self.cfg,previous_checkpoint_sha256="f"*64)
+        cfg=dict(self.cfg,trusted_checkpoint_sha256="f"*64)
         self.assertEqual(self.f.verify(custody_checkpoint_config=cfg),
-            (False,"CUSTODY_CHECKPOINT_TRUSTED_PREFIX_DIVERGENCE"))
+            (False,"ROTATED_CUSTODY_CHECKPOINT_TRUSTED_PREFIX_DIVERGENCE"))
         self.unchanged()
 
     def test_forged_historical_signature(self):
@@ -58,35 +58,35 @@ class CheckpointAdmissionTests(unittest.TestCase):
         sig=cfg["checkpoints"][0]["signatures"]
         sig["registry-cp-a"]=sig["registry-cp-b"]
         self.assertEqual(self.f.verify(custody_checkpoint_config=cfg),
-            (False,"INVALID_CUSTODY_CHECKPOINT"))
+            (False,"INVALID_ROTATED_CUSTODY_CHECKPOINT"))
         self.unchanged()
 
     def test_signed_conflicting_current_history(self):
         cfg=copy.deepcopy(self.cfg)
         payload=dict(cfg["checkpoints"][-1]["payload"],history_sha256="f"*64)
-        env=self.f.s.envelope(payload,checkpoint.DOMAIN,self.f.f.checkpoint_private)
+        env=self.f.s.envelope(payload,checkpoint.DOMAIN,self.f.f.checkpoint_rotations[2])
         cfg["checkpoints"][-1]=env
         cfg["expected_checkpoint_sha256"]=_digest(env)
         self.assertEqual(self.f.verify(custody_checkpoint_config=cfg),
-            (False,"INVALID_CUSTODY_CHECKPOINT"))
+            (False,"INVALID_ROTATED_CUSTODY_CHECKPOINT"))
         self.unchanged()
 
     def test_retired_quarantine_key_reuse(self):
         self.f.f.checkpoint_private["registry-cp-a"]=self.f.s.initial["initial-a"]
         self.f.build()
-        self.assertEqual(self.f.verify(),(False,"CUSTODY_CHECKPOINT_WITNESS_REUSE"))
+        self.assertEqual(self.f.verify(),(False,"CUSTODY_CHECKPOINT_SUCCESSION_WITNESS_REUSE"))
         self.unchanged()
 
     def test_source_key_reuse(self):
         self.f.f.checkpoint_private["registry-cp-a"]=self.f.f.private["source-a"]
         self.f.build()
-        self.assertEqual(self.f.verify(),(False,"CUSTODY_CHECKPOINT_WITNESS_REUSE"))
+        self.assertEqual(self.f.verify(),(False,"CUSTODY_CHECKPOINT_SUCCESSION_WITNESS_REUSE"))
         self.unchanged()
 
     def test_observer_key_reuse(self):
         self.f.f.checkpoint_private["registry-cp-a"]=self.f.f.observer_private_a["qobs-a1"]
         self.f.build()
-        self.assertEqual(self.f.verify(),(False,"CUSTODY_CHECKPOINT_WITNESS_REUSE"))
+        self.assertEqual(self.f.verify(),(False,"CUSTODY_CHECKPOINT_SUCCESSION_WITNESS_REUSE"))
         self.unchanged()
 
     def test_checkpoint_mutation_during_replay(self):
