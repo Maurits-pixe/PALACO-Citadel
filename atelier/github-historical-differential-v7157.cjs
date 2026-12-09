@@ -35,7 +35,7 @@ function replay(samples,{native=crypto.verify,factory=createExperiment}={}){
    full_history_verified:false,production_speedup_verified:false,authorization:'DENY',release_approved:false});
  }finally{scope.close();}
 }
-function createCapture({native=crypto.verify,emit=()=>{},maxSamples=MAX_SAMPLES,maxBytes=MAX_CAPTURE_BYTES,factory=createExperiment}={}){
+function createCapture({native=crypto.verify,emit=()=>{},maxSamples=MAX_SAMPLES,maxBytes=MAX_CAPTURE_BYTES,factory=createExperiment,onCorpus=()=>{}}={}){
  assert.ok(Number.isSafeInteger(maxSamples)&&maxSamples>=1&&maxSamples<=MAX_SAMPLES,'Invalid sample cap');
  assert.ok(Number.isSafeInteger(maxBytes)&&maxBytes>=1&&maxBytes<=MAX_CAPTURE_BYTES,'Invalid capture byte cap');
  let samples=[],bytes=0,finished=false,replaying=false,report=null;
@@ -45,7 +45,7 @@ function createCapture({native=crypto.verify,emit=()=>{},maxSamples=MAX_SAMPLES,
   const corpus=samples;samples=[];bytes=0;
   if(!corpus.length)return null;
   replaying=true;
-  try{report=replay(corpus,{native,factory});emit(report);return report;}
+  try{report=replay(corpus,{native,factory});emit(report);onCorpus(corpus);return report;}
   finally{replaying=false;}
  }
  function verify(...args){
