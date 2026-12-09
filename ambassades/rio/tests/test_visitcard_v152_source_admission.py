@@ -11,6 +11,7 @@ import visitcard_v182_recovery_quarantine as quarantine
 import visitcard_v192_rotated_quarantine_checkpoint as qcp
 import visitcard_v196_succession_publication as qpub
 import visitcard_v200_external_custody as external_custody
+import visitcard_v204_external_custody_registry as custody_registry
 from visitcard_v173_state_transition import roster as quarantine_roster
 import visitcard_v171_external_activation_state as state
 import visitcard_v151_source_binding as binding
@@ -31,6 +32,7 @@ class SourceAdmissionTests(unittest.TestCase):
         self.publication_keys={n:k.public_key().public_bytes_raw() for n,k in self.publication_private.items()}
         self.observer_private_a={n:Ed25519PrivateKey.generate() for n in ("qobs-a1","qobs-a2")}
         self.observer_private_b={n:Ed25519PrivateKey.generate() for n in ("qobs-b1","qobs-b2")}
+        custody_registry.initialize(self.r.f.db,identity=self.r.f.identity)
         self.sign_quarantine()
         self.g=git_fixture.GitObjectProofTests("test_valid_independent_git_objects")
         self.g.setUp()
@@ -83,6 +85,29 @@ class SourceAdmissionTests(unittest.TestCase):
             expected_publication_roster_sha256=quarantine_roster(self.publication_keys))
 
         self.external_custody_config=self.build_external_custody(config,self.succession_publication_config)
+        self.custody_registry_config=self.register_custody(config,self.succession_publication_config,self.external_custody_config)
+
+    def register_custody(self,config,publication,custody):
+        db=self.r.f.db
+        identity=self.r.f.identity
+        marker=self.r.f.config["pin"]
+        db.execute("BEGIN")
+        try:
+            history=custody_registry.read_history(db,identity)
+        finally:
+            db.rollback()
+        pub=dict(checkpoint_config=config,**publication)
+        previous=history[-1]["entry_sha256"] if history else custody_registry.GENESIS
+        item=custody_registry.entry_subject(identity=identity,marker_pin=marker,
+            publication_config=pub,expected_a_sha256=custody["expected_a_sha256"],
+            expected_b_sha256=custody["expected_b_sha256"],previous_entry_sha256=previous)
+        after=history+[item]
+        result=custody_registry.record(db=db,identity=identity,marker_pin=marker,
+            expected_history_sha256=_digest(history),expected_end_sha256=previous,
+            expected_next_history_sha256=_digest(after),expected_next_end_sha256=item["entry_sha256"],
+            publication_config=pub,**custody)
+        self.assertEqual(result,(True,"CUSTODY_RECEIPTS_RECORDED_HOLD"))
+        return dict(expected_history_sha256=_digest(after),expected_end_sha256=item["entry_sha256"])
 
     def build_external_custody(self,config,publication):
         lineage=config["succession_config"]
@@ -123,7 +148,8 @@ class SourceAdmissionTests(unittest.TestCase):
             quarantine_history_sha256=self.quarantine_pin,
             quarantine_checkpoint_config=self.quarantine_checkpoint_config,
             succession_publication_config=self.succession_publication_config,
-            external_custody_config=self.external_custody_config)
+            external_custody_config=self.external_custody_config,
+            custody_registry_config=self.custody_registry_config)
         args.update(changes)
         with patch.object(custody,"verify_rotated_attested_replay",
                 return_value=(True,"TEST_REPLAY"),side_effect=side_effect):
