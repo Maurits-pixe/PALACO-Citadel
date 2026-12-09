@@ -14,5 +14,11 @@ Module._extensions['.cjs']=function(module,filename){
  const instrumented=source.replace(/^const v(\d+)Checked([AB])=/gm,
   (_,v,side)=>`process.stderr.write('[fixture-trace] v${v} Checked${side} start\\n');\nconst v${v}Checked${side}=`);
  process.stderr.write('[fixture-trace] loading '+target+'; checkpoints='+marks.length+'\\n');
- return module._compile(instrumented,filename);
+ const first="test('two signed attestation witnesses form a hash-linked HOLD-only continuity',()=>{\n const r=v45Check();";
+ const count=instrumented.split(first).length-1;
+ if(count!==1)throw Error('Missing unique first historical regression marker');
+ const measured=instrumented.replace(first,first.replace(' const r=v45Check();',
+  " const __palacoStart=process.hrtime.bigint(); process.stderr.write('[fixture-trace] first v45Check start\\n');\n"+
+  " const r=v45Check();\n process.stderr.write('[fixture-trace] first v45Check complete ms='+Number(process.hrtime.bigint()-__palacoStart)/1e6+'\\n');"));
+ return module._compile(measured,filename);
 };

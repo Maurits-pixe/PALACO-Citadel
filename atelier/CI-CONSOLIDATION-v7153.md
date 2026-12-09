@@ -1,0 +1,5 @@
+# CITADEL v7.153 — CI consolidation (DRAFT HOLD DENY)
+
+17 v7.136–v7.152 workflows have identical jobs after normalizing the validation step label and the one source filename. The v7.152 gate retains all 32 original test files, the union of 65 path filters, all 17 exact source-marker commands, its existing job name, Node 22 and 10-minute budget. The preceding 16 are manual-dispatch only; their jobs and commands remain unchanged. The deep historical suite, smoke suite and 120-second diagnosis remain separate and unweakened. No source test assertions removed.
+
+Observed on v7.151 run 48265976128: no-match fixture diagnosis succeeded; first original v45Check case timed out at 120 seconds (job 148171392945, exit 124). The trace loader adds start/end timing for the exact first call and existing fixture markers; not a root-cause fix. All results remain pending. A branch-protection read returned HTTP 403, so required check compatibility has not been verified. Do not merge until required-check mapping and full deep-test evidence are independently reviewed. GO-13 DRAFT / HOLD / DENY.
