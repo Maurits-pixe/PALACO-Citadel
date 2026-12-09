@@ -1,0 +1,34 @@
+name: Atelier v7.169 dependency provenance DRAFT
+on:
+  pull_request:
+    paths:
+      - 'atelier/github-dependency-provenance-v7169*'
+      - 'atelier/github-provenance-*-v7169*'
+      - '.github/workflows/atelier-v7169-dependency-provenance.yml'
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  provenance:
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/checkout@v4
+        with:
+          ref: '865759359c6938133546dcb233c1be45c3d788ae'
+          path: .palaco-provenance-baseline
+          persist-credentials: false
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+      - name: Validate pinned module closure and external witness interface
+        env:
+          PALACO_PROVENANCE_BASELINE: ${{ github.workspace }}/.palaco-provenance-baseline
+        run: node --test atelier/github-dependency-provenance-v7169.test.cjs
+      - name: Observe historical dependency-bound execution (90s hard limit)
+        env:
+          PALACO_PROVENANCE_BASELINE: ${{ github.workspace }}/.palaco-provenance-baseline
+        run: timeout --signal=TERM --kill-after=5s 90s node --require ./atelier/github-provenance-preload-v7169.cjs --test-name-pattern='^PALACO_DIAGNOSTIC_NO_MATCH$' atelier/github-checkpoint-attestation-witness-continuity.test.cjs
