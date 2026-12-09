@@ -1,43 +1,6 @@
 name: Atelier v7.139 historical transport attestation ledger DRAFT
 on:
-  pull_request:
-    paths:
-      - 'atelier/github-proof-v7105-independent-review-quorum*'
-      - 'atelier/github-proof-v7106-reviewer-history-continuity*'
-      - 'atelier/github-proof-v7107-history-bound-quorum*'
-      - 'atelier/github-proof-v7108-signed-review-receipt*'
-      - 'atelier/github-proof-v7109-review-receipt-ledger*'
-      - 'atelier/github-proof-v7110-atomic-ledger-store*'
-      - 'atelier/github-proof-v7111-independent-recovery*'
-      - 'atelier/github-proof-v7112-recovery-decision-ledger*'
-      - 'atelier/github-proof-v7113-atomic-recovery-history*'
-      - 'atelier/github-proof-v7114-portable-recovery-evidence*'
-      - 'atelier/github-proof-v7115-portable-archive-transfer*'
-      - 'atelier/github-proof-v7116-transfer-custody-ledger*'
-      - 'atelier/github-proof-v7117-atomic-transfer-custody*'
-      - 'atelier/github-proof-v7118-signed-checkpoint-handoff*'
-      - 'atelier/github-proof-v7119-checkpoint-succession-ledger*'
-      - 'atelier/github-proof-v7120-atomic-checkpoint-succession*'
-      - 'atelier/github-proof-v7121-portable-checkpoint-history*'
-      - 'atelier/github-proof-v7122-independent-archive-receipts*'
-      - 'atelier/github-proof-v7123-independent-archive-receipt-ledger*'
-      - 'atelier/github-proof-v7125-independent-recovery-witness*'
-      - 'atelier/github-proof-v7126-recovery-witness-history*'
-      - 'atelier/github-proof-v7127-atomic-recovery-witness-history*'
-      - 'atelier/github-proof-v7128-portable-recovery-history*'
-      - 'atelier/github-proof-v7129-independent-portable-recovery-receipts*'
-      - 'atelier/github-proof-v7130-recovery-custody-receipt-history*'
-      - 'atelier/github-proof-v7131-atomic-recovery-custody-history*'
-      - 'atelier/github-proof-v7132-portable-recovery-custody-history*'
-      - 'atelier/github-proof-v7133-independent-portable-custody-archive-receipts*'
-      - 'atelier/github-proof-v7134-custody-archive-receipt-history*'
-      - 'atelier/github-proof-v7135-atomic-custody-archive-receipt-history*'
-      - 'atelier/github-proof-v7136-portable-custody-archive-history*'
-      - 'atelier/github-proof-v7124-atomic-archive-receipt-history*'
-      - 'atelier/github-proof-v7137-exact-portable-archive-ingress*'
-      - 'atelier/github-proof-v7138-independent-transport-attestation*'
-      - 'atelier/github-proof-v7139-transport-attestation-ledger*'
-      - '.github/workflows/atelier-v7139-transport-attestation-ledger.yml'
+  # Historical manual rerun; automatic cumulative gate is v7.152.
   workflow_dispatch:
 permissions:
   contents: read

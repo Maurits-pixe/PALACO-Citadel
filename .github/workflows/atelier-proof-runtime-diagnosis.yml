@@ -37,4 +37,4 @@ jobs:
       - name: Diagnose first original historical proof case
         run: |
           echo 'Bounded diagnostic only. All other tests remain unverified.'
-          timeout --signal=TERM --kill-after=5s 120s node --test --test-reporter=spec --test-name-pattern='^two signed attestation witnesses form a hash-linked HOLD-only continuity$' atelier/github-checkpoint-attestation-witness-continuity.test.cjs
+          timeout --signal=TERM --kill-after=5s 120s node --require ./atelier/github-fixture-init-trace.cjs --test --test-reporter=spec --test-name-pattern='^two signed attestation witnesses form a hash-linked HOLD-only continuity$' atelier/github-checkpoint-attestation-witness-continuity.test.cjs
