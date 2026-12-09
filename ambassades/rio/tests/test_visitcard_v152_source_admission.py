@@ -10,6 +10,7 @@ import visitcard_v151_source_admission as current
 import visitcard_v182_recovery_quarantine as quarantine
 import visitcard_v192_rotated_quarantine_checkpoint as qcp
 import visitcard_v196_succession_publication as qpub
+import visitcard_v200_external_custody as external_custody
 from visitcard_v173_state_transition import roster as quarantine_roster
 import visitcard_v171_external_activation_state as state
 import visitcard_v151_source_binding as binding
@@ -28,6 +29,8 @@ class SourceAdmissionTests(unittest.TestCase):
         self.quarantine_keys={n:k.public_key().public_bytes_raw() for n,k in self.quarantine_private.items()}
         self.publication_private={n:Ed25519PrivateKey.generate() for n in ("qpub-a","qpub-b")}
         self.publication_keys={n:k.public_key().public_bytes_raw() for n,k in self.publication_private.items()}
+        self.observer_private_a={n:Ed25519PrivateKey.generate() for n in ("qobs-a1","qobs-a2")}
+        self.observer_private_b={n:Ed25519PrivateKey.generate() for n in ("qobs-b1","qobs-b2")}
         self.sign_quarantine()
         self.g=git_fixture.GitObjectProofTests("test_valid_independent_git_objects")
         self.g.setUp()
@@ -79,6 +82,29 @@ class SourceAdmissionTests(unittest.TestCase):
             expected_previous_receipts_sha256=_digest(receipts),publication_keys=self.publication_keys,
             expected_publication_roster_sha256=quarantine_roster(self.publication_keys))
 
+        self.external_custody_config=self.build_external_custody(config,self.succession_publication_config)
+
+    def build_external_custody(self,config,publication):
+        lineage=config["succession_config"]
+        common=dict(identity=self.r.f.identity,marker_pin=self.r.f.config["pin"],
+            generation=len(lineage["history"]),succession_pin=lineage["expected_history_sha256"],
+            publication_pin=publication["expected_receipts_sha256"],
+            checkpoint_pin=config["expected_checkpoint_sha256"])
+        result={}
+        for observer,private,domain,suffix in (
+                ("A",self.observer_private_a,external_custody.DOMAIN_A,"a"),
+                ("B",self.observer_private_b,external_custody.DOMAIN_B,"b")):
+            keys={n:k.public_key().public_bytes_raw() for n,k in private.items()}
+            p=external_custody.subject(**common,observer=observer,observer_keys=keys)
+            env={"payload":p,"signatures":{n:base64.urlsafe_b64encode(
+                k.sign(domain+n.encode()+b"\x00"+_canonical(p))).rstrip(b"=").decode()
+                for n,k in private.items()}}
+            result["observer_"+suffix]=env
+            result["keys_"+suffix]=keys
+            result["expected_"+suffix+"_sha256"]=_digest(env)
+            result["expected_roster_"+suffix+"_sha256"]=quarantine_roster(keys)
+        return result
+
     def sign(self):
         p=src.subject(identity=self.r.f.identity,marker_pin=self.r.f.config["pin"],
             release_pin=self.r.config["release_sha256"],
@@ -96,7 +122,8 @@ class SourceAdmissionTests(unittest.TestCase):
             external_state_config=self.external_state_config,
             quarantine_history_sha256=self.quarantine_pin,
             quarantine_checkpoint_config=self.quarantine_checkpoint_config,
-            succession_publication_config=self.succession_publication_config)
+            succession_publication_config=self.succession_publication_config,
+            external_custody_config=self.external_custody_config)
         args.update(changes)
         with patch.object(custody,"verify_rotated_attested_replay",
                 return_value=(True,"TEST_REPLAY"),side_effect=side_effect):
