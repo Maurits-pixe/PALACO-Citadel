@@ -40,7 +40,7 @@ function decode(raw){
   for(const k of ['previous_sha256','recovery_sha256','snapshot_sha256','history_head_sha256','witness_roster_sha256'])assert.ok(hex(e[k]));
   assert.ok(typeof e.lock_present==='boolean'&&Number.isSafeInteger(e.lock_byte_count)&&e.lock_byte_count>=0);
   assert.ok(e.lock_present?hex(e.lock_sha256):e.lock_sha256===null&&e.lock_byte_count===0,'Invalid lock state');return e;});
- assert.equal(lines.join('\n')+'\n',text,'Noncanonical ledger encoding');return entries;
+ assert.equal(entries.map(e=>JSON.stringify(e)).join('\n')+'\n',text,'Noncanonical ledger encoding');return entries;
 }
 function verifyLedger({directory,anchors,attestations}){
  const dir=directoryFor(directory),a=validateAnchors(anchors),file=path.join(dir,FILE),lock=stat(path.join(dir,LOCK));
@@ -50,7 +50,7 @@ function verifyLedger({directory,anchors,attestations}){
  let head=a.genesis_sha256,floor=a.floor_sequence===0?a.genesis_sha256:null;const spent=new Set();
  assert.ok(a.floor_sequence<=entries.length,'Future external rollback floor');
  for(let i=0;i<entries.length;i++){
-  const e=entries[i];assert.equal(e.storage_id,a.storage_id);assert.equal(e.sequence,i+1);assert.equal(e.previous_sha256,head,'Ledger predecessor mismatch');
+  const e=entries[i];assert.equal(e.storage_id,a.storage_id,'Storage identity mismatch');assert.equal(e.sequence,i+1);assert.equal(e.previous_sha256,head,'Ledger predecessor mismatch');
   const att=verifyRecoveryAttestation(attestations[i]);
   for(const k of ['recovery_id','recovery_sha256','snapshot_sha256'])assert.equal(att[k],e[k],'Recovery attestation mismatch');
   assert.equal(att.head_sha256,e.history_head_sha256);assert.equal(att.lock_present,e.lock_present);assert.equal(att.lock_sha256,e.lock_sha256);
