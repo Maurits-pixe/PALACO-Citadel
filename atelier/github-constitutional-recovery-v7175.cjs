@@ -71,8 +71,8 @@ function payloadFor({storage_id,recovery_id,observation,witnesses}){
 }
 function messageFor(payload){return Buffer.from(DOMAIN+'observation\0'+JSON.stringify(payload));}
 function recoveryDigest(payload,signatures){return sha(DOMAIN+'receipt\0'+JSON.stringify({payload,signatures}));}
-function verifyRecoveryAttestation({directory,context,pins,expected_snapshot_sha256,external_storage_id,external_recovery_id,external_witness_roster_sha256,external_recovery_sha256,witnesses,payload,signatures,spent_ids,external_observations}){
- const observation=observeRecovery({directory,context,pins,expected_snapshot_sha256});
+// Internal signature primitive; caller must independently verify observation provenance.
+function verifySignedObservation({observation,external_storage_id,external_recovery_id,external_witness_roster_sha256,external_recovery_sha256,witnesses,payload,signatures,spent_ids,external_observations}){
  const roster=normalizedWitnesses(witnesses);
  assert.ok(isSha(external_witness_roster_sha256)&&witnessDigest(roster)===external_witness_roster_sha256,'External witness roster anchor mismatch');
  const expected=payloadFor({storage_id:external_storage_id,recovery_id:external_recovery_id,observation,witnesses:roster});
@@ -100,4 +100,8 @@ function verifyRecoveryAttestation({directory,context,pins,expected_snapshot_sha
   witness_signatures_verified:2,actual_crash_verified:false,writer_death_verified:false,independent_organizations_verified:false,
   authorization:'DENY',release_approved:false,lock_clearance_approved:false});
 }
-module.exports={DOMAIN,MAX_LOCK_BYTES,observeRecovery,witnessDigest,payloadFor,messageFor,recoveryDigest,verifyRecoveryAttestation};
+function verifyRecoveryAttestation(input){
+ const observation=observeRecovery(input);
+ return verifySignedObservation({...input,observation});
+}
+module.exports={DOMAIN,MAX_LOCK_BYTES,observeRecovery,witnessDigest,payloadFor,messageFor,recoveryDigest,verifyRecoveryAttestation,verifySignedObservation};
