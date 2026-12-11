@@ -104,7 +104,7 @@ function advance(s,e,t){
  if(e.change.kind==='EMERGENCY')next.archiveHead=next.head;
  next.total=s.total+Buffer.byteLength(JSON.stringify(e));assert.ok(next.total<=MAX_TOTAL,'Event history byte budget');return next;
 }
-function replay({migration_input,genesis,events,pins,external_emergency_trust,external_observations}){
+function replay({migration_input,genesis,events,pins,external_emergency_trust,external_observations},trace){
  exact(pins,['genesis_sha256','head_sha256','floor_position','floor_sha256']);
  assert.ok(['genesis_sha256','head_sha256','floor_sha256'].every(k=>hex(pins[k])),'Independent event anchors required');
  assert.ok(Array.isArray(events)&&events.length<=MAX_EVENTS,'Event count budget');
@@ -112,7 +112,7 @@ function replay({migration_input,genesis,events,pins,external_emergency_trust,ex
  assert.ok(Number.isSafeInteger(pins.floor_position)&&pins.floor_position>=0&&pins.floor_position<=events.length,'Invalid event floor');
  let s=start(migration_input,genesis),i=0;assert.equal(s.head,pins.genesis_sha256,'Event genesis mismatch');
  const positions=new Map([[0,s.head]]);
- for(const e of events){s=advance(s,e,e.change.kind==='EMERGENCY'?external_emergency_trust[i++]:undefined);positions.set(s.position,s.head);}
+ for(const e of events){s=advance(s,e,e.change.kind==='EMERGENCY'?external_emergency_trust[i++]:undefined);positions.set(s.position,s.head);if(trace)trace.push(reportFor(s));}
  assert.equal(i,external_emergency_trust.length,'Unused emergency trust');
  assert.equal(s.head,pins.head_sha256,'Event head mismatch');assert.equal(positions.get(pins.floor_position),pins.floor_sha256,'Event floor mismatch');
  assert.ok(Array.isArray(external_observations)&&external_observations.length<=128,'Observation budget');
@@ -120,14 +120,20 @@ function replay({migration_input,genesis,events,pins,external_emergency_trust,ex
  return s;
 }
 function proposal({history,change,emergency_trust}){return prepare(replay(history),change,emergency_trust).payload;}
-function verifyHistory(input){
- const s=replay(input);
+function reportFor(s){
  return Object.freeze({schema:'palaco.citadel.verified-authority-event-ledger/1',head_sha256:s.head,position:s.position,archive_head_sha256:s.archiveHead,
  authority_revision:s.authority.revision,checkpoint_revision:s.checkpoint.revision,ledger_sequence:s.prior.p.ledger_sequence,
  authority_transitions:s.rotationCount,emergency_transitions:s.emergencyCount,spent_incident_ids:Object.freeze([...s.spent]),
  revoked_authority_ids:Object.freeze(s.authority.members.filter(m=>m.revoked).map(m=>m.id)),revoked_checkpoint_ids:Object.freeze(s.checkpoint.members.filter(m=>m.revoked).map(m=>m.id)),
  event_signatures_verified:s.rotationCount*6+s.emergencyCount*4,external_anchor_persistence_verified:false,incident_truth_verified:false,operational_authority_activated:false,
  authorization:'DENY',release_approved:false,lock_clearance_approved:false});
+}
+function verifyHistory(input){return reportFor(replay(input));}
+// Internal state never accepted from a caller; publish a trace only after all external pins verify.
+function checkpointTrace(input){
+ const reports=[],s=replay(input,reports);
+ const roles=[...s.authority.members,...s.checkpoint.members,...s.roles].map(m=>({id:m.id,spki_sha256:m.spki_sha256}));
+ return {reports,roles,report:reportFor(s)};
 }
 function directory(d){
  assert.equal(typeof d,'string');assert.ok(fs.constants.O_NOFOLLOW,'POSIX storage required');
@@ -185,4 +191,4 @@ function append({directory:dest,event,trust,previous_trust}){
   return Object.freeze({...report,event_published:true});
  }finally{fs.closeSync(fd);if(success){fs.unlinkSync(lock);syncDir(dir);}}
 }
-module.exports={LOCK,MAX_EVENTS,genesisFor,proposal,messageFor,entryDigest,verifyHistory,append,recover};
+module.exports={LOCK,MAX_EVENTS,genesisFor,proposal,messageFor,entryDigest,verifyHistory,checkpointTrace,append,recover};
