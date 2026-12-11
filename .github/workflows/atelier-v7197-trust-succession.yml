@@ -1,0 +1,55 @@
+name: Atelier v7.197 trust succession DRAFT
+on:
+  pull_request:
+    paths:
+      - 'atelier/github-trust-succession-v7197*'
+      - '.github/workflows/atelier-v7197-trust-succession.yml'
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  regression:
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - shard: 11
+            files: 'atelier/github-trust-succession-v7197.test.cjs'
+          - shard: 10
+            files: 'atelier/github-root-succession-v7196.test.cjs'
+          - shard: 9
+            files: 'atelier/github-root-registry-v7195.test.cjs'
+          - shard: 1
+            files: 'atelier/github-reviewer-emergency-v7194.test.cjs'
+          - shard: 2
+            files: 'atelier/github-reviewer-succession-v7193.test.cjs'
+          - shard: 3
+            files: 'atelier/github-requalification-v7192.test.cjs'
+          - shard: 4
+            files: 'atelier/github-unified-emergency-v7191.test.cjs'
+          - shard: 5
+            files: 'atelier/github-unified-custody-v7190.test.cjs'
+          - shard: 6
+            files: 'atelier/github-recovery-authority-custody-v7189.test.cjs atelier/github-emergency-publisher-v7188.test.cjs atelier/github-durable-publisher-v7187.test.cjs atelier/github-witness-publication-v7186.test.cjs atelier/github-independent-event-checkpoints-v7185.test.cjs atelier/github-authority-event-ledger-v7184.test.cjs'
+          - shard: 7
+            files: 'atelier/github-authority-emergency-v7183.test.cjs atelier/github-genesis-handoff-v7182.test.cjs atelier/github-durable-archive-group-v7181.test.cjs atelier/github-archive-group-v7180.test.cjs atelier/github-offline-checkpoint-v7179.test.cjs atelier/github-offline-migration-v7178.test.cjs atelier/github-recovery-replica-v7177.test.cjs'
+          - shard: 8
+            files: 'atelier/github-recovery-custody-ledger-v7176.test.cjs atelier/github-constitutional-recovery-v7175.test.cjs atelier/github-atomic-constitutional-registry-v7174.test.cjs atelier/github-governance-checkpoints-v7173.test.cjs atelier/github-emergency-witness-v7172.test.cjs atelier/github-runtime-roster-v7171.test.cjs atelier/github-runtime-witness-v7170.test.cjs atelier/github-dependency-provenance-v7169.test.cjs'
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/checkout@v4
+        with:
+          ref: '865759359c6938133546dcb233c1be45c3d788ae'
+          path: .palaco-provenance-baseline
+          persist-credentials: false
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+      - name: Validate append-only custody ledger and full prior evidence contracts
+        env:
+          PALACO_PROVENANCE_BASELINE: ${{ github.workspace }}/.palaco-provenance-baseline
+        run: node --test ${{ matrix.files }}
