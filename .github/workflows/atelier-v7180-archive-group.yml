@@ -1,0 +1,29 @@
+name: Atelier v7.180 archive group rotation DRAFT
+on:
+  pull_request:
+    paths:
+      - 'atelier/github-archive-group-v7180*'
+      - '.github/workflows/atelier-v7180-archive-group.yml'
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  recovery-custody-ledger:
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/checkout@v4
+        with:
+          ref: '865759359c6938133546dcb233c1be45c3d788ae'
+          path: .palaco-provenance-baseline
+          persist-credentials: false
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+      - name: Validate append-only custody ledger and full prior evidence contracts
+        env:
+          PALACO_PROVENANCE_BASELINE: ${{ github.workspace }}/.palaco-provenance-baseline
+        run: node --test atelier/github-archive-group-v7180.test.cjs atelier/github-offline-checkpoint-v7179.test.cjs atelier/github-offline-migration-v7178.test.cjs atelier/github-recovery-replica-v7177.test.cjs atelier/github-recovery-custody-ledger-v7176.test.cjs atelier/github-constitutional-recovery-v7175.test.cjs atelier/github-atomic-constitutional-registry-v7174.test.cjs atelier/github-governance-checkpoints-v7173.test.cjs atelier/github-emergency-witness-v7172.test.cjs atelier/github-runtime-roster-v7171.test.cjs atelier/github-runtime-witness-v7170.test.cjs atelier/github-dependency-provenance-v7169.test.cjs
