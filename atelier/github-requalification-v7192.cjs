@@ -88,7 +88,7 @@ function prepare(s,change,challenge){
    for(const k of ROLES)if(k!==role)assert.ok(!s.emergencyRoles.has(k),'Circular emergency authorization prohibited');
    next.emergencyRoles=new Set([...s.emergencyRoles,role]);
    policy={['emergency-incoming-'+role]:next.rosters[role]};
-   for(const k of ROLES)if(k!==role)policy['emergency-consent-'+k,'requalify-possession-'+k,'requalify-consent-'+k]=s.rosters[k];
+   for(const k of ROLES)if(k!==role)policy['emergency-consent-'+k]=s.rosters[k];
   }else{
    next.rotations++;policy={['outgoing-'+role]:old,['incoming-'+role]:change.roster};
    for(const k of ROLES)if(k!==role&&k!=='custody')policy['consent-'+k]=s.rosters[k];
@@ -100,7 +100,7 @@ function prepare(s,change,challenge){
  return {next,payload,policy};
 }
 function messageFor(role,p){
- assert.ok(['checkpoint-witness','checkpoint-publisher','custody-anchor','independent-review',...ROLES.flatMap(k=>['outgoing-'+k,'incoming-'+k,'consent-'+k,'emergency-incoming-'+k,'emergency-consent-'+k])].includes(role),'Invalid role');
+ assert.ok(['checkpoint-witness','checkpoint-publisher','custody-anchor','independent-review',...ROLES.flatMap(k=>['outgoing-'+k,'incoming-'+k,'consent-'+k,'emergency-incoming-'+k,'emergency-consent-'+k,'requalify-possession-'+k,'requalify-consent-'+k])].includes(role),'Invalid role');
  return Buffer.from(DOMAIN+role+'\0'+JSON.stringify(p));
 }
 function pair(roster,role,p,sigs){
