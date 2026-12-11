@@ -168,6 +168,13 @@ function verifyHistory(input){
  remote_storage_verified:false,physical_custody_verified:false,external_anchor_persistence_verified:false,review_truth_verified:false,incident_truth_verified:false,challenge_freshness_verified:false,independent_organizations_verified:false,
  authorization:'DENY',release_approved:false,lock_clearance_approved:false});
 }
+// Detached historical state; never accepted as a substitute for complete replay.
+function verifiedSnapshot(input){
+ const s=replay(input,true);
+ return structuredClone({head_sha256:s.head,position:s.position,event_head_sha256:s.eventHead,event_position:s.eventPosition,
+  reviewers:s.reviewers,rosters:s.rosters,roles:s.roles,restricted_roles:ROLES.filter(k=>s.emergencyRoles.has(k)),
+  used_challenges:[...s.used],spent_incident_ids:[...s.spent],used_review_ids:[...s.reviewIds]});
+}
 function directory(d){
  assert.equal(typeof d,'string');assert.ok(fs.constants.O_NOFOLLOW,'POSIX storage required');
  const p=path.resolve(d),s=fs.lstatSync(p);assert.ok(s.isDirectory()&&!s.isSymbolicLink(),'Invalid private directory');return fs.realpathSync(p);
@@ -229,4 +236,4 @@ function append({directory:dest,record,trust,previous_trust}){
   return Object.freeze({...report,record_published:true});
  }finally{fs.closeSync(fd);if(success){fs.unlinkSync(lock);syncDir(dir);}}
 }
-module.exports={LOCK,MAX_RECORDS,ROLES,genesisFor,proposal,messageFor,anchorPayload,recordDigest,verifyHistory,append,recover};
+module.exports={LOCK,MAX_RECORDS,ROLES,genesisFor,proposal,messageFor,anchorPayload,recordDigest,verifyHistory,verifiedSnapshot,append,recover};
