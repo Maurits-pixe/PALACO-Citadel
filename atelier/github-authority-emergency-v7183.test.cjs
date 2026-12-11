@@ -1,0 +1,187 @@
+'use strict';
+const test=require('node:test'),assert=require('node:assert/strict'),crypto=require('node:crypto'),fs=require('node:fs'),os=require('node:os'),path=require('node:path');
+const {sha}=require('./github-dependency-provenance-v7169.cjs');
+const {rosterDigest}=require('./github-runtime-roster-v7171.cjs');
+const {governanceDigest,genesisDigest,emergencyPayload,emergencyMessage,entryDigest}=require('./github-emergency-witness-v7172.cjs');
+const {startState,eventPayload,messageFor,checkpointPayload,advance}=require('./github-governance-checkpoints-v7173.cjs');
+const {FILE,LOCK,snapshotText,commit}=require('./github-atomic-constitutional-registry-v7174.cjs');
+const {observeRecovery,witnessDigest,payloadFor,messageFor:recoveryMessage,recoveryDigest}=require('./github-constitutional-recovery-v7175.cjs');
+const {append}=require('./github-recovery-custody-ledger-v7176.cjs');
+const {verifyArchive,verifyLedger,replicaDigest,replicaPayload,messageFor:replicaMessage,verifyReplicas}=require('./github-recovery-replica-v7177.cjs');
+function key(id){const {publicKey,privateKey}=crypto.generateKeyPairSync('ed25519');return {privateKey,member:{id,spki_sha256:sha(publicKey.export({format:'der',type:'spki'})),public_key_pem:publicKey.export({format:'pem',type:'spki'}),revoked:false}};}
+function sign(keys,message){return keys.map(k=>({id:k.member.id,spki_sha256:k.member.spki_sha256,signature:crypto.sign(null,message,k.privateKey).toString('base64url')}));}
+function make(){
+ const a=key('aaa'),b=key('bbb'),c=key('ccc'),d=key('ddd'),g1=key('gov-a'),g2=key('gov-b');
+ const governance=[g1,g2].map(({member:{revoked,...m}})=>m),genesis={revision:1,members:[a.member,b.member]};
+ const next={revision:2,members:[{...a.member,revoked:true},b.member,c.member]};
+ const g=genesisDigest(genesis,governance),incident={id:'loss-001',evidence_sha256:'a'.repeat(64),reason:'KEY_LOSS',affected_ids:['aaa']};
+ const p=emergencyPayload({previous:genesis,next,previous_history_sha256:g,incident,governance});
+ const entry={kind:'EMERGENCY',transition:{payload:p,governance_signatures:sign([g1,g2],emergencyMessage('governance',p)),successor_signatures:sign([b,c],emergencyMessage('successor',p))}};
+ const head=entryDigest(g,entry),history={genesis,governance,entries:[entry],pins:{genesis_sha256:g,head_sha256:head,floor_revision:2,floor_sha256:head,governance_sha256:governanceDigest(governance)},externalIncidents:[{id:incident.id,evidence_sha256:incident.evidence_sha256}]};
+ return {a,b,c,d,g1,g2,governance,genesis,next,g,incident,entry,history};
+}
+
+const fixed=keys=>keys.map(({member:{revoked,...m}})=>m);
+function wrapEvent(state,kind,next,authorizers,successors,checkpoints,incident){
+ const payload=eventPayload(state,{kind,next,incident});
+ const event={payload,authorizer_signatures:sign(authorizers,messageFor(kind==='GOVERNANCE'?'governance-predecessor':kind==='RUNTIME_EMERGENCY'?'emergency-governance':'runtime-predecessor',payload)),
+ successor_signatures:sign(successors,messageFor(kind==='GOVERNANCE'?'governance-successor':'runtime-successor',payload))};
+ const cp=checkpointPayload(event);return {event,checkpoint_payload:cp,checkpoint_signatures:sign(checkpoints,messageFor('checkpoint',cp))};
+}
+function setup(){
+ const x=make(),cp1=key('cp-a'),cp2=key('cp-b'),g3=key('gov-c'),checkpoints=fixed([cp1,cp2]);
+ const state=startState(x.history,checkpoints);
+ const next={revision:2,members:[{...x.g1.member,revoked:true},x.g2.member,g3.member]};
+ const entry=wrapEvent(state,'GOVERNANCE',next,[x.g1,x.g2],[x.g2,g3],[cp1,cp2]);
+ const after=advance(state,entry);
+ const history={base:x.history,checkpoints,entries:[entry],pins:{genesis_sha256:state.head_sha256,head_sha256:after.head_sha256,floor_position:1,floor_sha256:after.head_sha256,checkpoint_sha256:rosterDigest(state.checkpoint)},externalIncidents:[],externalObservations:[]};
+ return {...x,cp1,cp2,g3,state,next,entry,after,history};
+}
+function emergency(x,incidentId='loss-002'){
+ const next={revision:3,members:[{...x.a.member,revoked:true},{...x.b.member,revoked:true},x.c.member,x.d.member]};
+ const incident={id:incidentId,evidence_sha256:'b'.repeat(64),reason:'KEY_COMPROMISE',affected_ids:['bbb']};
+ const entry=wrapEvent(x.after,'RUNTIME_EMERGENCY',next,[x.g2,x.g3],[x.c,x.d],[x.cp1,x.cp2],incident);
+ const after=advance(x.after,entry);
+ return {after,entry,incident,history:{...x.history,entries:[x.entry,entry],pins:{...x.history.pins,head_sha256:after.head_sha256},externalIncidents:[{id:incident.id,evidence_sha256:incident.evidence_sha256}]}};
+}
+
+function args(directory,h){const {entries,pins,...context}=h;return {directory,entries,pins,context,expected_snapshot_sha256:sha(Buffer.from(snapshotText(entries)))};}
+function fixture(fn){const directory=fs.mkdtempSync(path.join(os.tmpdir(),'citadel-7174-'));try{const x=setup(),y=emergency(x),a=args(directory,x.history),b={...args(directory,y.history),previous_pins:a.pins,previous_snapshot_sha256:a.expected_snapshot_sha256};fn({directory,x,y,a,b,file:path.join(directory,FILE),lock:path.join(directory,LOCK)});}finally{fs.rmSync(directory,{recursive:true,force:true});}}
+
+function storageArgs(directory,h){const {entries,pins,...context}=h;return {directory,entries,pins,context,expected_snapshot_sha256:sha(Buffer.from(snapshotText(entries)))};}
+function attested(a,storageId,recoveryId,keys){const witnesses=keys.map(({member:{revoked,...m}})=>m),observation=observeRecovery(a);
+ const payload=payloadFor({storage_id:storageId,recovery_id:recoveryId,observation,witnesses}),signatures=sign(keys,recoveryMessage(payload));
+ return {...a,external_storage_id:storageId,external_recovery_id:recoveryId,external_witness_roster_sha256:witnessDigest(witnesses),external_recovery_sha256:recoveryDigest(payload,signatures),witnesses,payload,signatures,spent_ids:[],external_observations:[]};}
+function scenario(fn){const directory=fs.mkdtempSync(path.join(os.tmpdir(),'citadel-7176-'));try{const x=setup(),y=emergency(x),base=storageArgs(directory,x.history),next={...storageArgs(directory,y.history),previous_pins:base.pins,previous_snapshot_sha256:base.expected_snapshot_sha256};commit(base);
+ const keys=[key('recovery-a'),key('recovery-b')],input=attested(base,'store-001','recovery-001',keys),anchors={storage_id:'store-001',genesis_sha256:'1'.repeat(64),head_sha256:'1'.repeat(64),floor_sequence:0,floor_sha256:'1'.repeat(64)};
+ fn({directory,x,y,base,next,keys,input,anchors,file:path.join(directory,'constitutional-recovery-ledger-v7176.jsonl'),lock:path.join(directory,LOCK)});
+ }finally{fs.rmSync(directory,{recursive:true,force:true});}}
+
+function prepare(o){
+ const t=o.input,r=append({directory:o.directory,anchors:o.anchors,attestations:[],attestationInput:t,expected_recovery_sha256:t.external_recovery_sha256});
+ const archive={snapshot_bytes:fs.readFileSync(path.join(o.directory,FILE)),lock_bytes:null,payload:t.payload,witnesses:t.witnesses,signatures:t.signatures};
+ const {directory,entries,payload,witnesses,signatures,...trust}=t;
+ const ledger_bytes=fs.readFileSync(o.file);
+ const input={ledger_bytes,archives:[archive],external_archive_trust:[trust],external_anchors:{...o.anchors,head_sha256:r.head_sha256,ledger_sha256:sha(ledger_bytes)}};
+ const report=verifyLedger(input),keys=[key('replica-a'),key('replica-b')],roster=fixed(keys),challenge='9'.repeat(64);
+ const replicas=keys.map((k,i)=>{const payload=replicaPayload(report,roster,i,challenge);return {input:structuredClone(input),payload,signature:crypto.sign(null,replicaMessage(payload),k.privateKey).toString('base64url')};});
+ // structuredClone changes Buffer into Uint8Array; restore exact Buffer copies.
+ for(const r of replicas){r.input.ledger_bytes=Buffer.from(r.input.ledger_bytes);for(const a of r.input.archives)a.snapshot_bytes=Buffer.from(a.snapshot_bytes);}
+ return {archive,trust,input,report,keys,args:{replicas,external_roster:roster,external_roster_sha256:replicaDigest(roster),external_challenge:challenge,external_observations:[]}};
+}
+const {FILE:MIGRATION_FILE,LOCK:MIGRATION_LOCK,encodeBundle,verifyBundle,migrate,recover:recoverMigration}=require('./github-offline-migration-v7178.cjs');
+const {LOCK:SOURCE_LOCK}=require('./github-recovery-custody-ledger-v7176.cjs');
+function migration(fn){scenario(o=>{
+ const p=prepare(o),destination_directory=fs.mkdtempSync(path.join(o.directory,'archive-')),bytes=encodeBundle(p.args);
+ const trust={expected_bundle_sha256:sha(bytes),external_anchors:p.input.external_anchors,external_archive_trust:p.input.external_archive_trust,
+ external_roster_sha256:p.args.external_roster_sha256,external_challenge:p.args.external_challenge,external_observations:[]};
+ const a={source_directory:o.directory,destination_directory,bytes,trust};fn({...o,p,a,trust,bytes,destination_directory,target:path.join(destination_directory,MIGRATION_FILE),writerLock:path.join(destination_directory,MIGRATION_LOCK)});
+ });}
+const {verifyRecoveryAttestation}=require('./github-constitutional-recovery-v7175.cjs');
+const {body,signed,decode}=require('./github-recovery-custody-ledger-v7176.cjs');
+const C=require('./github-offline-checkpoint-v7179.cjs');
+function chain(fn){migration(o=>{
+ const keys=[key('offline-cp-a'),key('offline-cp-b')],roster=fixed(keys),genesis=C.genesisFor(o.p.report.storage_id,roster);
+ function entry(bytes,t,position,previous_sha256){
+  const report=verifyBundle({bytes,trust:t}),payload=C.payloadFor({position,previous_sha256,report,roster,replica_roster_sha256:t.external_roster_sha256,challenge:t.external_challenge});
+  return {bundle_base64:bytes.toString('base64'),payload,signatures:sign(keys,C.messageFor(payload))};
+ }
+ const e1=entry(o.bytes,o.trust,1,genesis),h1=C.entryDigest(e1);
+ const trust1={external_bundle_trust:[o.trust],external_roster:roster,pins:{storage_id:o.p.report.storage_id,genesis_sha256:genesis,head_sha256:h1,floor_position:1,floor_sha256:h1,checkpoint_roster_sha256:C.rosterDigest(roster)},external_observations:[]};
+ // Create a second signed observation after live source advances. Build offline ledger
+ // continuation without invoking the obsolete v7.176 live-history append.
+ commit(o.next);
+ const t=attested(o.next,'store-001','recovery-002',o.keys),att=verifyRecoveryAttestation(t);
+ const ledger=o.p.input.ledger_bytes,old=decode(ledger)[0];
+ const next=signed(body({storage_id:'store-001',sequence:2,previous_sha256:old.entry_sha256,attestation:att}));
+ const ledger_bytes=Buffer.concat([ledger,Buffer.from(JSON.stringify(next)+'\n')]);
+ const archive={snapshot_bytes:fs.readFileSync(path.join(o.directory,FILE)),lock_bytes:null,payload:t.payload,witnesses:t.witnesses,signatures:t.signatures};
+ const {directory,entries,payload,witnesses,signatures,...archiveTrust}=t;
+ const input={ledger_bytes,archives:[...o.p.input.archives,archive],external_archive_trust:[...o.p.input.external_archive_trust,archiveTrust],
+ external_anchors:{...o.p.input.external_anchors,head_sha256:next.entry_sha256,ledger_sha256:sha(ledger_bytes)}};
+ const report=verifyLedger(input),challenge='8'.repeat(64),replicas=o.p.keys.map((k,i)=>{const payload=replicaPayload(report,o.p.args.external_roster,i,challenge);return {input,payload,signature:crypto.sign(null,replicaMessage(payload),k.privateKey).toString('base64url')};});
+ const bytes=encodeBundle({replicas,external_roster:o.p.args.external_roster}),t2={...o.trust,expected_bundle_sha256:sha(bytes),external_anchors:input.external_anchors,external_archive_trust:input.external_archive_trust,external_challenge:challenge};
+ const e2=entry(bytes,t2,2,h1),h2=C.entryDigest(e2),trust2={...trust1,external_bundle_trust:[o.trust,t2],pins:{...trust1.pins,head_sha256:h2}};
+ fn({o,keys,roster,e1,e2,trust1,trust2,dest:o.destination_directory});
+ });}
+const G=require('./github-archive-group-v7180.cjs');
+const {rosterDigest:fullDigest}=require('./github-runtime-roster-v7171.cjs');
+function groups(fn){chain(x=>{
+ const [a,b]=x.keys,c=key('offline-cp-c'),r1={revision:1,members:[a.member,b.member]},r2={revision:2,members:[{...a.member,revoked:true},b.member,c.member]};
+ const genesis=G.genesisFor('store-001',r1);
+ function group(entries,trust,roster,previous_roster,position,previous_sha256,outgoing,incoming){
+  const report=C.verifyHistory({...trust,entries}),payload=G.payloadFor({position,previous_sha256,previous_roster,roster,report,entries});
+  return {entries,roster,payload,outgoing_signatures:outgoing?sign(outgoing,G.messageFor('outgoing',payload)):[],incoming_signatures:sign(incoming,G.messageFor('incoming',payload))};
+ }
+ const g1=group([x.e1],x.trust1,r1,null,1,genesis,null,[a,b]),h1=G.entryDigest(g1);
+ const t=x.trust2.external_bundle_trust[1],bytes=Buffer.from(x.e2.bundle_base64,'base64'),report=verifyBundle({bytes,trust:t}),nextRoster=fixed([b,c]),g2gen=C.genesisFor('store-001',nextRoster);
+ const payload=C.payloadFor({position:1,previous_sha256:g2gen,report,roster:nextRoster,replica_roster_sha256:t.external_roster_sha256,challenge:t.external_challenge});
+ const e={bundle_base64:x.e2.bundle_base64,payload,signatures:sign([b,c],C.messageFor(payload))},h=C.entryDigest(e);
+ const t2={external_bundle_trust:[t],external_roster:nextRoster,pins:{storage_id:'store-001',genesis_sha256:g2gen,head_sha256:h,floor_position:1,floor_sha256:h,checkpoint_roster_sha256:C.rosterDigest(nextRoster)},external_observations:[]};
+ const g2=group([e],t2,r2,r1,2,h1,[a,b],[b,c]);
+ const trust={groups:[g1,g2],external_group_trust:[x.trust1,t2],pins:{storage_id:'store-001',genesis_sha256:genesis,head_sha256:G.entryDigest(g2),floor_group:1,floor_sha256:h1,initial_roster_sha256:fullDigest(r1)},external_observations:[]};
+ fn({x,a,b,c,r1,r2,g1,g2,trust,t2});
+ });}
+const E=require('./github-durable-archive-group-v7181.cjs');
+function emergencyGroups(fn){groups(z=>{
+ const authorities=[key('authority-a'),key('authority-b')],authority=fixed(authorities),genesis=E.emergencyGenesis('store-001',z.r1,authority);
+ const p1={...z.g1.payload,previous_sha256:genesis},g1={...z.g1,payload:p1,incoming_signatures:sign([z.a,z.b],E.messageFor('incoming',p1))};
+ const a={kind:'REGULAR',group:g1,emergency:null},h1=E.recordDigest(a);
+ const p2={...z.g2.payload,previous_sha256:h1},g2={...z.g2,payload:p2,outgoing_signatures:[],incoming_signatures:[]};
+ const incident={id:'lost-cp-a',evidence_sha256:'a'.repeat(64),reason:'KEY_LOSS',affected_ids:['offline-cp-a']};
+ const payload=E.emergencyPayload({handoff:p2,previous_roster:z.r1,roster:z.r2,incident,authority});
+ const b={kind:'EMERGENCY',group:g2,emergency:{payload,authority_signatures:sign(authorities,E.emergencyMessage('authority',payload)),incoming_signatures:sign([z.b,z.c],E.emergencyMessage('incoming',payload))}};
+ const t1={external_group_trust:[z.x.trust1],external_authority:authority,external_incidents:[],external_observations:[],pins:{...z.trust.pins,genesis_sha256:genesis,head_sha256:h1,floor_sha256:h1,authority_sha256:governanceDigest(authority)}};
+ const t2={...t1,external_group_trust:z.trust.external_group_trust,external_incidents:[{id:incident.id,evidence_sha256:incident.evidence_sha256}],pins:{...t1.pins,head_sha256:E.recordDigest(b)}};
+ fn({...z,a,b,t1,t2,authority,authorities,incident,dest:z.x.dest});
+ });}
+const H=require('./github-genesis-handoff-v7182.cjs');
+function handoff(fn){emergencyGroups(x=>{
+ const p2=x.b.group.payload,g2={...x.b.group,outgoing_signatures:[]};
+ // x.a and x.b are records in this fixture; original checkpoint keys are x.x.keys.
+ const [a,b]=x.x.keys,c=x.c;
+ g2.outgoing_signatures=sign([a,b],E.messageFor('outgoing',p2));g2.incoming_signatures=sign([b,c],E.messageFor('incoming',p2));
+ const record={kind:'REGULAR',group:g2,emergency:null},migrated={...x.t2,groups:[x.a,record],external_incidents:[],pins:{...x.t2.pins,head_sha256:E.recordDigest(record)}};
+ const legacy=x.trust,external_migration_id='migration-001',p=H.migrationPayload({legacy,migrated,migration_id:external_migration_id});
+ const receipt={payload:p,checkpoint_signatures:sign([b,c],H.messageFor('migration-checkpoint',p)),authority_signatures:sign(x.authorities,H.messageFor('migration-authority',p))};
+ const mi={legacy,migrated,receipt,external_migration_id,external_migration_sha256:H.migrationDigest(receipt)},m=H.verifyMigration(mi);
+ const [u,v]=x.authorities,w=key('authority-c'),genesis={revision:1,members:[u.member,v.member]},next={revision:2,members:[{...u.member,revoked:true},v.member,w.member]},g=H.authorityGenesis(m,genesis);
+ const payload=H.successionPayload({migration:m,previous_sha256:g,previous:genesis,roster:next});
+ const e={payload,outgoing_signatures:sign([u,v],H.messageFor('authority-outgoing',payload)),incoming_signatures:sign([v,w],H.messageFor('authority-incoming',payload)),checkpoint_signatures:sign([b,c],H.messageFor('authority-checkpoint',payload))};
+ const ai={migration_input:mi,genesis,entries:[e],pins:{genesis_sha256:g,head_sha256:H.successionDigest(e),floor_revision:2,floor_sha256:H.successionDigest(e)},external_observations:[]};
+ fn({x,mi,m,ai,e,u,v,w,next});
+ });}
+const B=require('./github-authority-emergency-v7183.cjs');
+function successor(fn){handoff(z=>{
+ const x=z.x.x,o=x.o,previous=z.mi.migrated.groups.at(-1).group.roster,b=x.keys[1],c=z.x.c,d=key('offline-cp-d');
+ const roster={revision:3,members:[...previous.members.map(m=>m.id===b.member.id?{...m,revoked:true}:m),d.member]};
+ const priorBundle=JSON.parse(Buffer.from(x.e2.bundle_base64,'base64').toString('utf8')),priorTrust=x.trust2.external_bundle_trust[1];
+ const t=attested(o.next,'store-001','recovery-003',o.keys),att=verifyRecoveryAttestation(t);
+ const ledger=Buffer.from(priorBundle.evidence.ledger_base64,'base64'),old=decode(ledger).at(-1);
+ const next=signed(body({storage_id:'store-001',sequence:3,previous_sha256:old.entry_sha256,attestation:att}));
+ const ledger_bytes=Buffer.concat([ledger,Buffer.from(JSON.stringify(next)+'\n')]);
+ const archives=priorBundle.evidence.archives.map(a=>({snapshot_bytes:Buffer.from(a.snapshot_base64,'base64'),lock_bytes:a.lock_base64===null?null:Buffer.from(a.lock_base64,'base64'),payload:a.payload,witnesses:a.witnesses,signatures:a.signatures}));
+ archives.push({snapshot_bytes:fs.readFileSync(path.join(o.directory,FILE)),lock_bytes:null,payload:t.payload,witnesses:t.witnesses,signatures:t.signatures});
+ const {directory,entries,payload:wPayload,witnesses,signatures,...archiveTrust}=t;
+ const input={ledger_bytes,archives,external_archive_trust:[...priorTrust.external_archive_trust,archiveTrust],external_anchors:{...priorTrust.external_anchors,head_sha256:next.entry_sha256,ledger_sha256:sha(ledger_bytes)}};
+ const report=verifyLedger(input),challenge='7'.repeat(64),replicas=o.p.keys.map((k,i)=>{const payload=replicaPayload(report,o.p.args.external_roster,i,challenge);return {input,payload,signature:crypto.sign(null,replicaMessage(payload),k.privateKey).toString('base64url')};});
+ const bytes=encodeBundle({replicas,external_roster:o.p.args.external_roster}),bt={...priorTrust,expected_bundle_sha256:sha(bytes),external_anchors:input.external_anchors,external_archive_trust:input.external_archive_trust,external_challenge:challenge};
+ const pair=fixed([c,d]),gen=C.genesisFor('store-001',pair),p=C.payloadFor({position:1,previous_sha256:gen,report:verifyBundle({bytes,trust:bt}),roster:pair,replica_roster_sha256:bt.external_roster_sha256,challenge});
+ const e={bundle_base64:bytes.toString('base64'),payload:p,signatures:sign([c,d],C.messageFor(p))},head=C.entryDigest(e);
+ const group={entries:[e],roster},group_trust={external_bundle_trust:[bt],external_roster:pair,pins:{storage_id:'store-001',genesis_sha256:gen,head_sha256:head,floor_position:1,floor_sha256:head,checkpoint_roster_sha256:C.rosterDigest(pair)},external_observations:[]};
+ const incident={id:'lost-cp-b',evidence_sha256:'b'.repeat(64),reason:'KEY_LOSS',affected_ids:[b.member.id]};
+ const a={authority_history:z.ai,external_authority_head_sha256:z.ai.pins.head_sha256,group,group_trust,incident,external_incident:{id:incident.id,evidence_sha256:incident.evidence_sha256},spent_ids:[],external_observations:[]};
+ const payload=B.payloadFor(a),receipt={payload,authority_signatures:sign([z.v,z.w],B.messageFor('authority',payload)),incoming_signatures:sign([c,d],B.messageFor('incoming',payload))};
+ fn({z,c,d,a:{...a,receipt,external_receipt_sha256:B.receiptDigest(receipt)},receipt});
+ });}
+test('v7.183 current rotated authority verifies new emergency with original history intact',()=>successor(x=>{const r=B.verifyEmergency(x.a);assert.equal(r.authority_revision,2);assert.equal(r.ledger_sequence,3);assert.equal(r.signatures_verified,4);assert.deepEqual(r.revoked_checkpoint_ids,['offline-cp-a','offline-cp-b']);assert.equal(r.authorization,'DENY');assert.equal(r.operational_authority_activated,false);}));
+test('v7.183 revoked authority cannot authorize new emergency',()=>successor(x=>{const receipt={...x.receipt,authority_signatures:sign([x.z.u,x.z.v],B.messageFor('authority',x.receipt.payload))};assert.throws(()=>B.verifyEmergency({...x.a,receipt}),/Wrong or revoked/);}));
+test('v7.183 requires independently pinned latest authority head',()=>successor(x=>{assert.throws(()=>B.verifyEmergency({...x.a,external_authority_head_sha256:x.z.ai.pins.genesis_sha256}),/head anchor mismatch/);}));
+test('v7.183 valid old authority history cannot satisfy current external head',()=>successor(x=>{const h=x.z.ai,authority_history={...h,entries:[],pins:{...h.pins,head_sha256:h.pins.genesis_sha256,floor_revision:1,floor_sha256:h.pins.genesis_sha256}};assert.throws(()=>B.verifyEmergency({...x.a,authority_history}),/head anchor mismatch/);}));
+test('v7.183 requires both authority and incoming pairs',()=>successor(x=>{for(const k of ['authority_signatures','incoming_signatures'])assert.throws(()=>B.verifyEmergency({...x.a,receipt:{...x.receipt,[k]:[]}}),/Two signatures/);}));
+test('v7.183 rejects cross-role signatures',()=>successor(x=>{const receipt={...x.receipt,incoming_signatures:sign([x.c,x.d],B.messageFor('authority',x.receipt.payload))};assert.throws(()=>B.verifyEmergency({...x.a,receipt}),/signature rejected/);}));
+test('v7.183 rejects changed authority revision in signed payload',()=>successor(x=>{assert.throws(()=>B.verifyEmergency({...x.a,receipt:{...x.receipt,payload:{...x.receipt.payload,authority_revision:1}}}),/payload mismatch/);}));
+test('v7.183 external incident anchor and unused ID required',()=>successor(x=>{assert.throws(()=>B.verifyEmergency({...x.a,external_incident:{...x.a.external_incident,evidence_sha256:'0'.repeat(64)}}),/Incident digest mismatch/);assert.throws(()=>B.verifyEmergency({...x.a,spent_ids:[x.a.incident.id]}),/Incident replay/);}));
+test('v7.183 rejects forged receipt pin or conflicting observation',()=>successor(x=>{assert.throws(()=>B.verifyEmergency({...x.a,external_receipt_sha256:'0'.repeat(64)}),/receipt digest mismatch/);assert.throws(()=>B.verifyEmergency({...x.a,external_observations:[{incident_id:x.a.incident.id,receipt_sha256:'0'.repeat(64)}]}),/Conflicting/);}));
+test('v7.183 rejects altered historical archive trust before authorization',()=>successor(x=>{const t=x.a.group_trust;assert.throws(()=>B.verifyEmergency({...x.a,group_trust:{...t,external_bundle_trust:[{...t.external_bundle_trust[0],external_archive_trust:[]}]}}),/count mismatch/);}));
+test('v7.183 rejects historical checkpoint reinstatement in proposed successor',()=>successor(x=>{const r=x.a.group.roster,roster={...r,members:r.members.map(m=>m.id==='offline-cp-a'?{...m,revoked:false}:m.id==='offline-cp-d'?{...m,revoked:true}:m)};assert.throws(()=>B.verifyEmergency({...x.a,group:{...x.a.group,roster}}));}));
