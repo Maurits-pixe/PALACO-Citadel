@@ -157,7 +157,7 @@ function syncDir(d){const fd=fs.openSync(d,fs.constants.O_RDONLY|fs.constants.O_
 
 const name=i=>'archive-group-'+String(i).padStart(4,'0')+'.json';
 function readGroups(dir){
- const names=fs.readdirSync(dir).filter(n=>n.startsWith('archive-group-')).sort();
+ const names=fs.readdirSync(dir).filter(n=>n.startsWith('archive-group-')&&n!==LOCK).sort();
  assert.ok(names.length<=MAX_GROUPS,'Group count budget');let total=0;
  return names.map((n,i)=>{assert.equal(n,name(i+1),'Missing or unexpected group file');
  const s=stat(path.join(dir,n));assert.ok(s&&s.size<=BigInt(MAX_TOTAL-total),'Group byte budget');
