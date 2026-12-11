@@ -82,4 +82,8 @@ function verifyEmergency(input){
  enrollment_signatures_verified:12,emergency_signatures_verified:12,reviewer_quarantined:true,reviewer_requalification_approved:false,
  prior_enrollment_time_verified:false,incident_truth_verified:false,external_anchor_persistence_verified:false,independent_organizations_verified:false,operational_authority_activated:false,authorization:'DENY',release_approved:false});
 }
-module.exports={enrollmentPayload,emergencyPayload,messageFor,enrollmentDigest,receiptDigest,verifyEmergency};
+function verifyEnrollmentEvidence(input){
+ const s=context(input),digest=verifyEnrollment(input,s);
+ return Object.freeze({base_head_sha256:s.head_sha256,enrollment_sha256:digest,root_roster_sha256:governanceDigest(input.roots),signatures_verified:12,prior_enrollment_time_verified:false,authorization:'DENY',release_approved:false});
+}
+module.exports={verifyEnrollmentEvidence,enrollmentPayload,emergencyPayload,messageFor,enrollmentDigest,receiptDigest,verifyEmergency};
