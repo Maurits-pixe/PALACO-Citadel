@@ -44,14 +44,15 @@ function checkpoint(ctx,prior,manifest){
  const payload=JSON.stringify(['PALACO-CITADEL-HISTORICAL-CUSTODY-CHECKPOINT-V36',ctx.identity,ctx.c.custodianPin,revision,prior.head,digest,manifest.sequence,manifest.head]);
  return {revision,previous:prior.head,manifestText:text,manifestDigest:digest,checkpointPayload:payload};
 }
-export function openHistoricalCustodyJournal(path,configText,initialize=false){
+export function openHistoricalCustodyJournal(path,configText,initialize=false,readOnly=false){
+ if(typeof readOnly!=='boolean'||initialize&&readOnly)throw Error('READ_ONLY_MODE');
  gate();const ctx=context(configText);
  if(typeof path!=='string'||!path||path===':memory:')throw Error('DURABLE_PATH_REQUIRED');
  if(!initialize&&!existsSync(path))throw Error('JOURNAL_MISSING');if(initialize&&existsSync(path))throw Error('JOURNAL_EXISTS');
- const db=new DatabaseSync(path);
+ const db=new DatabaseSync(path,{readOnly});
  function tx(fn,write=false){db.exec(write?'BEGIN IMMEDIATE':'BEGIN');try{const r=fn();db.exec('COMMIT');return r;}catch(e){try{db.exec('ROLLBACK');}catch{}throw e;}}
  try{
- db.exec('PRAGMA busy_timeout=5000; PRAGMA synchronous=FULL;');
+ if(!readOnly)db.exec('PRAGMA busy_timeout=5000; PRAGMA synchronous=FULL;');
  if(initialize)tx(()=>{db.exec('CREATE TABLE custody_v36_identity(singleton INTEGER PRIMARY KEY CHECK(singleton=1),identity TEXT NOT NULL); CREATE TABLE custody_v36_checkpoints(revision INTEGER PRIMARY KEY,manifest TEXT NOT NULL,receipt TEXT NOT NULL,head TEXT NOT NULL);');db.prepare('INSERT INTO custody_v36_identity VALUES(1,?)').run(ctx.identity);},true);
  if(db.prepare('SELECT identity FROM custody_v36_identity WHERE singleton=1').get()?.identity!==ctx.identity)throw Error('IDENTITY_CONFLICT');
  }catch(e){db.close();throw e;}
@@ -91,7 +92,7 @@ export function openHistoricalCustodyJournal(path,configText,initialize=false){
  const m=observe(ctx,handoffPath,publicationPath,paths,sequence,head,floorSequence,floorHead);validateManifest(m,prior);return checkpoint(ctx,prior,m);
  }
  function prepare(revision,head,...sources){try{gate();return tx(()=>{const s=current(revision,head);if(revision>=100)throw Error('LEDGER_LIMIT');return {state:'PREPARED_HISTORICAL_CUSTODY_EVIDENCE_ONLY',...live(s.prior,...sources),identity:ctx.identity,authorization:'DENY'};});}catch{return deny('PREPARE_FAILURE');}}
- function commit(revision,head,receiptText,...sources){try{gate();return tx(()=>{
+ function commit(revision,head,receiptText,...sources){if(readOnly)return deny('READ_ONLY_MODE');try{gate();return tx(()=>{
  const s=current(revision,head);if(revision>=100)throw Error('LEDGER_LIMIT');
  const cp=live(s.prior,...sources),next=verifyReceipt(cp,receiptText);
  if(s.bytes+Buffer.byteLength(cp.manifestText)+Buffer.byteLength(receiptText)>64*1024*1024)throw Error('LEDGER_LIMIT');
@@ -99,5 +100,13 @@ export function openHistoricalCustodyJournal(path,configText,initialize=false){
  return {state:'COMMITTED_HISTORICAL_CUSTODY_EVIDENCE_ONLY',...cp,head:next,identity:ctx.identity,authorization:'DENY'};
  },true);}catch{return deny('COMMIT_FAILURE');}}
  function inspect(revision,head){try{gate();return tx(()=>{const {prior}=current(revision,head);return {state:'VERIFIED_HISTORICAL_CUSTODY_EVIDENCE_ONLY',...prior,identity:ctx.identity,authorization:'DENY'};});}catch{return deny('INSPECT_FAILURE');}}
- return Object.freeze({identity:ctx.identity,genesis:ctx.genesis,prepare,commit,inspect,close:()=>db.close()});
+ function reconcile(revision,head,handoffPath,publicationPath,paths){
+ try{gate();return tx(()=>{
+ const {prior}=current(revision,head);if(!prior.manifest)throw Error('EMPTY_CHECKPOINT');
+ const id=fileId(path);if([handoffPath,publicationPath,...paths].some(p=>fileId(p)===id))throw Error('SOURCE_ALIAS');
+ const m=prior.manifest,observed=observe(ctx,handoffPath,publicationPath,paths,m.sequence,m.head,m.floorSequence,m.floorHead);
+ if(JSON.stringify(observed)!==JSON.stringify(m))throw Error('MANIFEST_CONFLICT');
+ return {state:'RECONCILED_HISTORICAL_CUSTODY_EVIDENCE_ONLY',revision,head,identity:ctx.identity,manifestDigest:hash(JSON.stringify(m)),manifest:m,authorization:'DENY'};
+ });}catch{return deny('RECONCILIATION_FAILURE');}}
+ return Object.freeze({identity:ctx.identity,genesis:ctx.genesis,prepare,commit,inspect,reconcile,close:()=>db.close()});
 }
