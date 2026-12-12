@@ -100,6 +100,13 @@ function verifyHistory(input){
  reviewer_quarantined:true,reviewer_requalification_approved:false,approval_truth_verified:false,external_anchor_persistence_verified:false,independent_organizations_verified:false,
  operational_authority_activated:false,authorization:'DENY',release_approved:false,lock_clearance_approved:false});
 }
+// A detached snapshot is evidence only after full replay with independent pins.
+function verifiedSnapshot(input){
+ const s=replay(input),causes={};
+ for(const r of input.records)if(r.change.kind==='EMERGENCY')causes[r.change.role]={incident_id:r.change.incident.id,incident_sha256:r.change.incident.evidence_sha256,recovery_record_sha256:recordDigest(r)};
+ assert.deepEqual(Object.keys(causes).sort(),[...s.restricted].sort(),'Restriction causes mismatch');
+ return structuredClone({head:s.head,root:s.root,assessor:s.assessor,other:s.other,rosters:s.rosters,stageHead:s.stageHead,used:[...s.used],spent:[...s.spent],restricted:[...s.restricted],causes});
+}
 function directory(d){
  assert.equal(typeof d,'string');assert.ok(fs.constants.O_NOFOLLOW,'POSIX storage required');
  const p=path.resolve(d),s=fs.lstatSync(p);assert.ok(s.isDirectory()&&!s.isSymbolicLink(),'Invalid private directory');return fs.realpathSync(p);
@@ -157,4 +164,4 @@ function append({directory:dest,record,trust,previous_trust}){
   success=true;return Object.freeze({...r,record_published:true});
  }finally{fs.closeSync(fd);if(success){fs.unlinkSync(lock);syncDir(dir);}}
 }
-module.exports={LOCK,MAX_RECORDS,genesisFor,proposal,messageFor,recordDigest,verifyHistory,append,recover};
+module.exports={LOCK,MAX_RECORDS,genesisFor,proposal,messageFor,recordDigest,verifyHistory,verifiedSnapshot,append,recover};
