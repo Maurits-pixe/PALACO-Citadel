@@ -132,5 +132,9 @@ export function openThresholdRecoveryGovernance(path,configText,initialize=false
  const s=current(epoch,head);
  return {state:'VERIFIED_GOVERNANCE_SIGNATURE_HISTORY_EVIDENCE_ONLY',identity,genesis,epoch,head,entries:s.entries,usedPins:[...s.used].sort(),authorization:'DENY'};
  });}catch{return deny('HISTORY_EXPORT_FAILURE');}}
- return Object.freeze({identity,genesis,prepare,commit,inspect,verifyRecovery,exportVerifiedHistory,close:()=>db.close()});
+ function previewSignedTransition(epoch,head,transitionText,receiptText){try{gate();return tx(()=>{
+ const s=current(epoch,head),i=transition(s.prior,s.used,transitionText),expectedHead=authenticate(s.prior,i,receiptText);
+ return {state:'VERIFIED_SIGNED_TRANSITION_EVIDENCE_ONLY',...describe(i),expectedHead,receiptDigest:hash(receiptText),authorization:'DENY'};
+ });}catch{return deny('TRANSITION_PREVIEW_FAILURE');}}
+ return Object.freeze({identity,genesis,prepare,commit,inspect,verifyRecovery,exportVerifiedHistory,previewSignedTransition,close:()=>db.close()});
 }
