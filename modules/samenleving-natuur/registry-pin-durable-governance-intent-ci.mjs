@@ -30,7 +30,7 @@ export function openGovernanceIntentJournal(path,custodyPath,leftPath,rightPath,
  const r=parse(text,512*1024);
  if(!r||Object.keys(r).sort().join(',')!=='custodyHead,custodyIdentity,custodyRevision,epoch,expectedHead,governanceIdentity,previous,receiptText,transitionText'||!Number.isSafeInteger(r.custodyRevision)||r.custodyRevision<1||r.custodyRevision>100||!Number.isSafeInteger(r.epoch)||r.epoch<1||r.epoch>100||![r.custodyHead,r.custodyIdentity,r.expectedHead,r.governanceIdentity,r.previous].every(hex)||r.expectedHead===r.previous||prior.sequence>=100)throw Error('INTENT_CONTEXT');
  parse(r.transitionText);parse(r.receiptText,16384);
- if(prior.last&&(r.governanceIdentity!==prior.last.governanceIdentity||r.custodyIdentity!==prior.last.custodyIdentity||r.epoch<=prior.last.epoch||r.custodyRevision<=prior.last.custodyRevision||r.epoch===prior.last.epoch+1&&r.previous!==prior.last.expectedHead))throw Error('INTENT_CONTINUITY');
+ if(prior.last&&(r.governanceIdentity!==prior.last.governanceIdentity||r.custodyIdentity!==prior.last.custodyIdentity||r.epoch!==prior.last.epoch+1||r.custodyRevision<=prior.last.custodyRevision||r.previous!==prior.last.expectedHead))throw Error('INTENT_CONTINUITY');
  const sequence=prior.sequence+1,token=hash(JSON.stringify(['PALACO-CITADEL-GOVERNANCE-INTENT-V43',identity,sequence,prior.head,hash(text)]));
  const head=hash(JSON.stringify(['PALACO-CITADEL-GOVERNANCE-RECONCILED-V43',token,r.expectedHead]));
  return {r,sequence,token,head,text,previous:prior.head};
