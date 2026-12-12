@@ -1,4 +1,5 @@
 'use strict';
+const {verifyPair}=require('./github-constitutional-pair-v7200.cjs');
 // A single prospective reviewer emergency, with independently pinned prior root enrollment.
 // No time, physical custody or operational authorization is inferred from signatures.
 const assert=require('node:assert/strict'),crypto=require('node:crypto');
@@ -34,10 +35,7 @@ function messageFor(role,p){
  return Buffer.from(DOMAIN+role+'\0'+JSON.stringify(p));
 }
 function pair(members,role,p,sigs){
- assert.ok(Array.isArray(sigs)&&sigs.length===2&&members.length===2,'Two signatures required');
- for(let i=0;i<2;i++){const m=members[i],s=sigs[i];exact(s,['id','spki_sha256','signature']);assert.equal(s.id,m.id,'Wrong or revoked signer');assert.equal(s.spki_sha256,m.spki_sha256,'Signer key mismatch');
- assert.ok(typeof s.signature==='string'&&/^[A-Za-z0-9_-]{86}$/.test(s.signature),'Invalid signature');const b=Buffer.from(s.signature,'base64url');assert.equal(b.length,64);assert.equal(b.toString('base64url'),s.signature);
- assert.ok(crypto.verify(null,messageFor(role,p),crypto.createPublicKey(m.public_key_pem),b),'Reviewer emergency signature rejected');}
+ verifyPair({members,role,payload:p,signatures:sigs,messageFor,exact,rejection:"Reviewer emergency signature rejected"});
 }
 function enrollmentDigest(r){return hash('enrollment',r);}
 function receiptDigest(r){return hash('emergency-receipt',r);}
@@ -69,7 +67,7 @@ function prepare(input){
  return {s,payload};
 }
 function emergencyPayload(input){return prepare(input).payload;}
-function verifyEmergency(input){
+function verifyEmergencyEvidence(input){
  const {s,payload:p}=prepare(input),r=input.receipt;exact(r,['payload','signatures']);bounded(r);assert.deepEqual(r.payload,p,'Emergency payload mismatch');
  exact(r.signatures,['emergency-root','emergency-incoming',...ROLES.map(k=>'emergency-'+k)]);
  pair(input.roots,'emergency-root',p,r.signatures['emergency-root']);pair(active(input.next_reviewers),'emergency-incoming',p,r.signatures['emergency-incoming']);
@@ -77,13 +75,15 @@ function verifyEmergency(input){
  const digest=receiptDigest(r);assert.ok(hex(input.external_receipt_sha256)&&digest===input.external_receipt_sha256,'Independent receipt anchor mismatch');
  assert.ok(Array.isArray(input.external_observations)&&input.external_observations.length<=128,'Observation budget');
  for(const o of input.external_observations){bounded(o);assert.deepEqual(o,r,'Conflicting emergency observation');}
- return Object.freeze({schema:'palaco.citadel.verified-reviewer-emergency/1',base_head_sha256:s.head_sha256,enrollment_sha256:p.enrollment_sha256,receipt_sha256:digest,
+ const report=Object.freeze({schema:'palaco.citadel.verified-reviewer-emergency/1',base_head_sha256:s.head_sha256,enrollment_sha256:p.enrollment_sha256,receipt_sha256:digest,
  reviewer_revision:input.next_reviewers.revision,revoked_reviewer_ids:Object.freeze(input.next_reviewers.members.filter(m=>m.revoked).map(m=>m.id)),
  enrollment_signatures_verified:12,emergency_signatures_verified:12,reviewer_quarantined:true,reviewer_requalification_approved:false,
  prior_enrollment_time_verified:false,incident_truth_verified:false,external_anchor_persistence_verified:false,independent_organizations_verified:false,operational_authority_activated:false,authorization:'DENY',release_approved:false});
+ return {report,snapshot:structuredClone(s)};
 }
+function verifyEmergency(input){return verifyEmergencyEvidence(input).report;}
 function verifyEnrollmentEvidence(input){
  const s=context(input),digest=verifyEnrollment(input,s);
  return Object.freeze({base_head_sha256:s.head_sha256,enrollment_sha256:digest,root_roster_sha256:governanceDigest(input.roots),signatures_verified:12,prior_enrollment_time_verified:false,authorization:'DENY',release_approved:false});
 }
-module.exports={verifyEnrollmentEvidence,enrollmentPayload,emergencyPayload,messageFor,enrollmentDigest,receiptDigest,verifyEmergency};
+module.exports={verifyEmergencyEvidence,verifyEnrollmentEvidence,enrollmentPayload,emergencyPayload,messageFor,enrollmentDigest,receiptDigest,verifyEmergency};

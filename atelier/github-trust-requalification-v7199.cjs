@@ -1,4 +1,5 @@
 'use strict';
+const {verifyPair}=require('./github-constitutional-pair-v7200.cjs');
 // Prospective root rotations only; no operational trust or reviewer release.
 const assert=require('node:assert/strict'),crypto=require('node:crypto'),fs=require('node:fs'),path=require('node:path');
 const T=require('./github-trust-emergency-v7198.cjs');
@@ -64,10 +65,7 @@ function messageFor(role,p){
  return Buffer.from(DOMAIN+role+'\0'+JSON.stringify(p));
 }
 function pair(members,role,p,sigs){
- assert.ok(Array.isArray(sigs)&&sigs.length===2&&members.length===2,'Two signatures required');
- for(let i=0;i<2;i++){const m=members[i],s=sigs[i];exact(s,['id','spki_sha256','signature']);assert.equal(s.id,m.id,'Wrong or revoked signer');assert.equal(s.spki_sha256,m.spki_sha256,'Signer key mismatch');
- assert.ok(typeof s.signature==='string'&&/^[A-Za-z0-9_-]{86}$/.test(s.signature),'Invalid signature');const b=Buffer.from(s.signature,'base64url');assert.equal(b.length,64);assert.equal(b.toString('base64url'),s.signature);
- assert.ok(crypto.verify(null,messageFor(role,p),crypto.createPublicKey(m.public_key_pem),b),'Root succession signature rejected');}
+ verifyPair({members,role,payload:p,signatures:sigs,messageFor,exact,rejection:"Root succession signature rejected"});
 }
 function recordDigest(r){return hash('record',r);}
 function advance(s,r,challenge,approval,incidentAnchor){
