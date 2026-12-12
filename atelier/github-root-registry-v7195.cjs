@@ -1,7 +1,8 @@
 'use strict';
+const {verifyPair}=require('./github-constitutional-pair-v7200.cjs');
 // Exact three-stage local evidence register; not an operational authority service.
 const assert=require('node:assert/strict'),crypto=require('node:crypto'),fs=require('node:fs'),path=require('node:path');
-const E=require('./github-reviewer-emergency-v7194.cjs'),S=require('./github-reviewer-succession-v7193.cjs');
+const E=require('./github-reviewer-emergency-v7194.cjs');
 const {rosterDigest}=require('./github-runtime-roster-v7171.cjs'),{governanceDigest}=require('./github-emergency-witness-v7172.cjs');
 const DOMAIN='PALACO-CITADEL-ROOT-REGISTRY-V7195\0',MAX_BYTES=4*1024*1024,LOCK='root-registry-v7195.lock';
 const ROLES=Object.freeze(['witness','publisher','recovery','custody']);
@@ -11,7 +12,7 @@ function exact(o,keys){assert.ok(o&&Object.getPrototypeOf(o)===Object.prototype,
 const active=r=>r.members.filter(m=>!m.revoked);
 function separate(a,b){for(const x of a)for(const y of b)assert.ok(x.id!==y.id&&x.spki_sha256!==y.spki_sha256,'Assessor overlaps historical role');}
 function prepare(input){
- const e=input.emergency,r=E.verifyEmergency(e),s=S.verifiedSnapshot(e.base);
+ const e=input.emergency,{report:r,snapshot:s}=E.verifyEmergencyEvidence(e);
  assert.equal(governanceDigest(input.assessors),input.external_assessor_roster_sha256,'Independent assessor roster anchor mismatch');
  separate(input.assessors,[...s.roles,...s.reviewers.members,...e.next_reviewers.members,...e.roots,...ROLES.flatMap(k=>s.rosters[k].members)]);
  const review=input.review;exact(review,['id','evidence_sha256']);assert.ok(id(review.id)&&hex(review.evidence_sha256),'Invalid review evidence');
@@ -32,10 +33,7 @@ function messageFor(role,p){
  return Buffer.from(DOMAIN+role+'\0'+JSON.stringify(p));
 }
 function pair(members,role,p,sigs){
- assert.ok(Array.isArray(sigs)&&sigs.length===2&&members.length===2,'Two signatures required');
- for(let i=0;i<2;i++){const m=members[i],s=sigs[i];exact(s,['id','spki_sha256','signature']);assert.equal(s.id,m.id,'Wrong or revoked signer');assert.equal(s.spki_sha256,m.spki_sha256,'Signer key mismatch');
- assert.ok(typeof s.signature==='string'&&/^[A-Za-z0-9_-]{86}$/.test(s.signature),'Invalid signature');const b=Buffer.from(s.signature,'base64url');assert.equal(b.length,64);assert.equal(b.toString('base64url'),s.signature);
- assert.ok(crypto.verify(null,messageFor(role,p),crypto.createPublicKey(m.public_key_pem),b),'Requalification signature rejected');}
+ verifyPair({members,role,payload:p,signatures:sigs,messageFor,exact,rejection:"Requalification signature rejected"});
 }
 function receiptDigest(r){return hash('review-receipt',r);}
 function verifyRequalification(input){
@@ -54,10 +52,13 @@ function verifyRequalification(input){
 }
 function recordsFor(input,stage){
  assert.ok(Number.isInteger(stage)&&stage>=1&&stage<=3,'Invalid registry stage');
- const e=input.emergency,a=E.verifyEnrollmentEvidence(e);
+ const e=input.emergency;
+ // Each selected stage validates all necessary predecessors in one invocation.
+ // No public entry point accepts previously verified snapshots or bypass tokens.
+ const a=stage===1?E.verifyEnrollmentEvidence(e):stage===2?E.verifyEmergency(e):verifyRequalification(input);
  const records=[{schema:'palaco.citadel.root-registry-stage/1',stage:1,previous_sha256:null,base_head_sha256:a.base_head_sha256,roots:e.roots,enrollment:e.enrollment}];
- if(stage>=2){const r=E.verifyEmergency(e);records.push({schema:'palaco.citadel.root-registry-stage/1',stage:2,previous_sha256:hash('stage',records[0]),incident:e.incident,next_reviewers:e.next_reviewers,receipt:e.receipt});assert.equal(r.enrollment_sha256,a.enrollment_sha256);}
- if(stage===3){verifyRequalification(input);records.push({schema:'palaco.citadel.root-registry-stage/1',stage:3,previous_sha256:hash('stage',records[1]),assessors:input.assessors,receipt:input.receipt});}
+ if(stage>=2)records.push({schema:'palaco.citadel.root-registry-stage/1',stage:2,previous_sha256:hash('stage',records[0]),incident:e.incident,next_reviewers:e.next_reviewers,receipt:e.receipt});
+ if(stage===3)records.push({schema:'palaco.citadel.root-registry-stage/1',stage:3,previous_sha256:hash('stage',records[1]),assessors:input.assessors,receipt:input.receipt});
  return records;
 }
 function stageDigest(record){return hash('stage',record);}

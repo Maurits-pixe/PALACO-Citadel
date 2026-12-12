@@ -396,3 +396,15 @@ test('v7.195 enrollment stage does not require future emergency receipt',()=>reg
 test('v7.195 stage skipping refused and lock retained',()=>registry95(x=>{assert.throws(()=>T95.publish({directory:x.dest,input:x.trust,stage:2,pins:x.pins.slice(0,2)}),/predecessor stage/);assert.ok(fs.existsSync(path.join(x.dest,T95.LOCK)));}));
 test('v7.195 stage rollback and changed independent digest refused',()=>registry95(x=>{for(let stage=1;stage<=2;stage++)T95.publish({directory:x.dest,input:x.trust,stage,pins:x.pins.slice(0,stage)});assert.throws(()=>T95.recover({directory:x.dest,input:x.trust,stage:1,pins:x.pins.slice(0,1)}),/history mismatch/);assert.throws(()=>T95.recover({directory:x.dest,input:x.trust,stage:2,pins:[x.pins[0],'0'.repeat(64)]}),/Stage digest mismatch/);}));
 test('v7.195 noncanonical stage bytes refused',()=>registry95(x=>{T95.publish({directory:x.dest,input:x.trust,stage:1,pins:x.pins.slice(0,1)});fs.appendFileSync(path.join(x.dest,'root-registry-0001.json'),' ');assert.throws(()=>T95.recover({directory:x.dest,input:x.trust,stage:1,pins:x.pins.slice(0,1)}),/Non-exact/);}));
+
+test('v7.200 full three-stage replay once, exact evidence retained and no cross-call cache',t=>registry95(x=>{
+ const S200=require('./github-reviewer-succession-v7193.cjs'),original=S200.verifiedSnapshot;
+ let calls=0;t.mock.method(S200,'verifiedSnapshot',(...a)=>{calls++;return original(...a);});
+ for(let stage=1;stage<=3;stage++){
+  const before=calls;assert.deepEqual(T95.recordsFor(x.trust,stage),x.records.slice(0,stage));assert.equal(calls-before,1);
+ }
+ const before=calls;assert.equal(T95.verifyRequalification(x.trust).signatures_verified,14);assert.equal(calls-before,1);
+ const bad={...x.trust,emergency:{...x.trust.emergency,external_enrollment_sha256:'0'.repeat(64)}};
+ assert.throws(()=>T95.recordsFor(bad,3),/enrollment anchor mismatch/);
+ assert.equal(calls-before,2);
+}));
