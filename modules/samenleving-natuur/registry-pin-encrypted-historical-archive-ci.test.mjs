@@ -267,7 +267,7 @@ async function encrypted(t){
  const commit=(i,text=a.envelopeText,k=secret,receipt=signed(i),ledger=j)=>ledger.commit(i.sequence-1,i.previous,text,k,receipt);
  const mutate=fn=>{const x=JSON.parse(a.envelopeText);fn(x);return JSON.stringify(x);};
  async function extend(){
- const args=await f.extend(),r=f.commit(f.prepare(1,f.r.head,args),args);
+ const args=await f.extend(),r=f.commit(f.j.prepare(1,f.r.head,...args),args);
  assert.equal(r.state,'COMMITTED_HISTORICAL_CUSTODY_EVIDENCE_ONLY');
  const ar=prepareHistoricalArchive(f.path,args[0],args[1],args[2],f.config,r.revision,r.head,f.r.revision,f.r.head);
  assert.equal(ar.state,'PREPARED_HISTORICAL_ARCHIVE_EVIDENCE_ONLY');
