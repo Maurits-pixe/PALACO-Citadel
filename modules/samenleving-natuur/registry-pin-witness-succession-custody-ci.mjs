@@ -172,15 +172,16 @@ export function openWitnessSuccessionCustody(path,configText,initialize=false){
  }
  // This gate serializes its own callers. v40 source writes are separate transactions.
  // A successful left advance makes the old equal checkpoint unusable until reconciled.
- function commitGovernance(revision,head,transitionText,receiptText,envelopeText,keyHex,...sources){try{gate();return tx(()=>{
+ function commitGovernanceWithPermit(revision,head,transitionText,receiptText,envelopeText,keyHex,permit,...sources){try{gate();return tx(()=>{
  const {prior}=current(revision,head),m=guarded(prior,sources);permittedTransition(prior,transitionText);
  const j=openThresholdRecoveryGovernance(sources[0],ctx.c.governanceConfig);
  try{
- const r=j.commit(m.left.epoch,m.left.head,transitionText,receiptText,envelopeText,keyHex);
+ const r=j.commit(m.left.epoch,m.left.head,transitionText,receiptText,envelopeText,keyHex,permit);
  if(!['COMMITTED_KEY_ROTATION_EVIDENCE_ONLY','COMMITTED_GOVERNANCE_ROSTER_EVIDENCE_ONLY','COMMITTED_TERMINAL_REVOCATION_EVIDENCE_ONLY'].includes(r.state))return deny('GOVERNANCE_COMMIT_UNVERIFIED');
  return {...r,custodyRevision:revision,custodyHead:head,requiresNewComparison:true,authorization:'DENY'};
  }finally{j.close();}
  },true);}catch{return deny('GOVERNANCE_GATE_FAILURE');}}
+ function commitGovernance(revision,head,transitionText,receiptText,envelopeText,keyHex,...sources){return commitGovernanceWithPermit(revision,head,transitionText,receiptText,envelopeText,keyHex,null,...sources);}
  function verifyRecovery(revision,head,envelopeText,keyHex,...sources){try{gate();return tx(()=>{
  const {prior}=current(revision,head),m=guarded(prior,sources),j=openThresholdRecoveryGovernance(sources[0],ctx.c.governanceConfig,false,true);
  try{
@@ -198,5 +199,5 @@ export function openWitnessSuccessionCustody(path,configText,initialize=false){
  return {...r,state:'VERIFIED_GATED_TRANSITION_INTENT_EVIDENCE_ONLY',custodyIdentity:ctx.identity,custodyRevision:revision,custodyHead:head,authorization:'DENY'};
  }finally{j.close();}
  });}catch{return deny('GOVERNANCE_PREVIEW_FAILURE');}}
- return Object.freeze({identity:ctx.identity,genesis:ctx.genesis,prepare,commit,inspect,commitGovernance,verifyRecovery,previewGovernance,close:()=>db.close()});
+ return Object.freeze({identity:ctx.identity,genesis:ctx.genesis,prepare,commit,inspect,commitGovernance,commitGovernanceWithPermit,verifyRecovery,previewGovernance,close:()=>db.close()});
 }
