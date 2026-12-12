@@ -1,0 +1,22 @@
+name: Atelier v7.202 differential evidence DRAFT
+on:
+  pull_request:
+    paths:
+      - 'atelier/github-differential-attestation-v7202*'
+      - 'atelier/evidence-v7202/**'
+      - '.github/workflows/atelier-v7202-attestation.yml'
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  evidence:
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+      - run: node --test atelier/github-differential-attestation-v7202.test.cjs

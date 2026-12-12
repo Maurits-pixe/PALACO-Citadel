@@ -1,0 +1,15 @@
+'use strict';
+const test=require('node:test'),assert=require('node:assert/strict'),fs=require('node:fs'),path=require('node:path'),crypto=require('node:crypto');
+const {verifyExcerpt,MAX_BYTES}=require('./github-differential-attestation-v7202.cjs');
+const bytes=fs.readFileSync(path.join(__dirname,'evidence-v7202','v7201-log-excerpt.json')),pins=require('./evidence-v7202/v7201-pins.json');
+const sha=b=>crypto.createHash('sha256').update(b).digest('hex');
+function mutate(fn){const e=JSON.parse(bytes);fn(e);const b=Buffer.from(JSON.stringify(e)+'\n');return [b,{...pins,excerpt_sha256:sha(b)}];}
+test('v7.202 captured run excerpt and measured counts independently recalculated',()=>{const r=verifyExcerpt(bytes,pins);assert.equal(r.cases_verified,8);assert.equal(r.full_stage_old_signatures,11266);assert.equal(r.full_stage_current_signatures,2836);assert.equal(r.full_stage_speedup,4397/1109);assert.equal(r.authorization,'DENY');assert.equal(r.independent_attestation_verified,false);});
+test('v7.202 byte tampering and missing pins rejected',()=>{assert.throws(()=>verifyExcerpt(Buffer.concat([bytes,Buffer.from(' ')]),pins),/digest mismatch/);assert.throws(()=>verifyExcerpt(bytes,{}),/Unexpected evidence fields/);});
+test('v7.202 independently pinned run and checkout metadata cannot change',()=>{for(const k of ['run_id','job_id','checkout_sha','baseline_sha','head_sha','checkout_tree_sha'])assert.throws(()=>verifyExcerpt(...mutate(e=>{e[k]=typeof e[k]==='number'?e[k]+1:'0'.repeat(40);})),/metadata mismatch/);});
+test('v7.202 successful run and job mandatory',()=>{for(const k of ['status','conclusion','job_conclusion'])assert.throws(()=>verifyExcerpt(...mutate(e=>{e[k]='cancelled';})),/incomplete|not successful/);});
+test('v7.202 exact order and complete case set required',()=>{assert.throws(()=>verifyExcerpt(...mutate(e=>e.lines.splice(2,1))),/line count/);assert.throws(()=>verifyExcerpt(...mutate(e=>{[e.lines[2],e.lines[3]]=[e.lines[3],e.lines[2]];})),/Case sequence/);});
+test('v7.202 forged decision and replay metrics rejected even with refreshed excerpt digest',()=>{for(const [a,b] of [['"accepted":true','"accepted":false'],['"replays":1','"replays":2']])assert.throws(()=>verifyExcerpt(...mutate(e=>{e.lines[2]=e.lines[2].replace(a,b);})),/Decision mismatch|Replay count mismatch/);});
+test('v7.202 changed test totals and checkout diagnostic rejected',()=>{assert.throws(()=>verifyExcerpt(...mutate(e=>{e.lines[12]=e.lines[12].replace('# fail 0','# fail 1');})),/Test totals/);assert.throws(()=>verifyExcerpt(...mutate(e=>{e.lines[0]=e.lines[0].replace(pins.head_sha,'0'.repeat(40));})),/Checkout log mismatch/);});
+test('v7.202 noncanonical and oversized evidence rejected',()=>{const b=Buffer.concat([bytes,Buffer.from(' ')]);assert.throws(()=>verifyExcerpt(b,{...pins,excerpt_sha256:sha(b)}),/Non-exact/);assert.throws(()=>verifyExcerpt(Buffer.alloc(MAX_BYTES+1),pins),/byte budget/);});
+test('v7.202 repeated valid case count disagreement fails closed',()=>{assert.throws(()=>verifyExcerpt(...mutate(e=>{e.lines[9]=e.lines[9].replace('"signatures":2836','"signatures":2835');})),/Repeated current count mismatch/);});
