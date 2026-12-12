@@ -10,7 +10,8 @@ const MAX_BYTES=32*1024*1024,MAX_RECORDS=100;
 function parse(t,max=262144){if(typeof t!=='string'||Buffer.byteLength(t)>max)throw Error('INVALID_TRANSPORT');return JSON.parse(t);}
 function gate(){if(process.env.CITADEL_EPHEMERAL_CI_ONLY!=='1')throw Error('CI_ONLY');}
 function pin(pem){const k=createPublicKey(pem);if(k.asymmetricKeyType!=='ec'||k.asymmetricKeyDetails?.namedCurve!=='prime256v1')throw Error('KEY_TYPE');return hash(k.export({type:'spki',format:'der'}));}
-export function openPublicationJournal(path,configText,initialize=false){
+export function openPublicationJournal(path,configText,initialize=false,readOnly=false){
+ if(typeof readOnly!=='boolean'||(initialize&&readOnly))throw Error('READ_ONLY_MODE');
  gate();
  if(typeof path!=='string'||!path||path===':memory:')throw Error('DURABLE_PATH_REQUIRED');
  const c=parse(configText),v=parse(c.portableConfig),t=parse(v.trustText);
@@ -22,10 +23,10 @@ export function openPublicationJournal(path,configText,initialize=false){
  const genesis=hash(JSON.stringify(['PALACO-CITADEL-PUBLICATION-GENESIS-V31',identity]));
  if(!initialize&&!existsSync(path))throw Error('JOURNAL_MISSING');
  if(initialize&&existsSync(path))throw Error('JOURNAL_ALREADY_EXISTS');
- const db=new DatabaseSync(path);
+ const db=new DatabaseSync(path,{readOnly});
  function tx(fn,write=false){db.exec(write?'BEGIN IMMEDIATE':'BEGIN');try{const r=fn();db.exec('COMMIT');return r;}catch(e){try{db.exec('ROLLBACK');}catch{}throw e;}}
  try{
- db.exec('PRAGMA busy_timeout=5000; PRAGMA synchronous=FULL;');
+ if(!readOnly)db.exec('PRAGMA busy_timeout=5000; PRAGMA synchronous=FULL;');
  if(initialize)tx(()=>{db.exec('CREATE TABLE publication_v31_identity(singleton INTEGER PRIMARY KEY CHECK(singleton=1),identity TEXT NOT NULL); CREATE TABLE publication_v31_records(sequence INTEGER PRIMARY KEY CHECK(sequence>0),request_id TEXT NOT NULL UNIQUE,bundle TEXT NOT NULL,checkpoint TEXT NOT NULL,receipt TEXT NOT NULL,head TEXT NOT NULL); CREATE TABLE publication_v31_pending(singleton INTEGER PRIMARY KEY CHECK(singleton=1),request_id TEXT NOT NULL,bundle TEXT NOT NULL,checkpoint TEXT NOT NULL,sequence INTEGER NOT NULL,previous TEXT NOT NULL,digest TEXT NOT NULL);');db.prepare('INSERT INTO publication_v31_identity VALUES(1,?)').run(identity);},true);
  if(db.prepare('SELECT identity FROM publication_v31_identity WHERE singleton=1').get()?.identity!==identity)throw Error('IDENTITY_CONFLICT');
  }catch(e){db.close();throw e;}
@@ -72,6 +73,7 @@ export function openPublicationJournal(path,configText,initialize=false){
  try{gate();return tx(()=>{const s=current(sequence,head);if(expectedPending!==(s.pending?.digest??null))return deny('PENDING_FLOOR_CONFLICT');return {state:'VERIFIED_PUBLICATION_JOURNAL_EVIDENCE_ONLY',...s.prior,pendingDigest:s.pending?.digest??null,identity,authorization:'DENY'};});}catch{return deny('INSPECT_FAILURE');}
  }
  function stage(sequence,head,expectedPending,requestId,bundle,checkpoint){
+ if(readOnly)return deny('READ_ONLY_MODE');
  try{gate();return tx(()=>{
  const s=current(sequence,head);
  if(expectedPending!==(s.pending?.digest??null))return deny('PENDING_FLOOR_CONFLICT');
@@ -84,6 +86,7 @@ export function openPublicationJournal(path,configText,initialize=false){
  },true);}catch{return deny('STAGE_FAILURE');}
  }
  function finalize(sequence,head,expectedPending,receiptText){
+ if(readOnly)return deny('READ_ONLY_MODE');
  try{gate();return tx(()=>{
  const s=current(sequence,head),i=s.pending;
  if(!i||!hex(expectedPending)||i.digest!==expectedPending)return deny('PENDING_FLOOR_CONFLICT');
