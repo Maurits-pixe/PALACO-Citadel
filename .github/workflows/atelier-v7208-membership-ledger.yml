@@ -1,0 +1,21 @@
+name: Atelier v7.208 membership ledger DRAFT
+on:
+  pull_request:
+    paths:
+      - 'atelier/github-federation-membership-v7208*'
+      - '.github/workflows/atelier-v7208-membership-ledger.yml'
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  admission:
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+      - run: node --test atelier/github-differential-attestation-v7202.test.cjs atelier/github-portable-differential-witness-v7203.test.cjs atelier/github-durable-differential-witness-v7204.test.cjs atelier/github-cross-registry-checkpoint-v7205.test.cjs atelier/github-federation-checkpoint-succession-v7206.test.cjs atelier/github-federation-admission-v7207.test.cjs atelier/github-federation-membership-v7208.test.cjs
