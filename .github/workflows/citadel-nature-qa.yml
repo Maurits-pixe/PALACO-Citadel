@@ -454,6 +454,8 @@ jobs:
         run: node --test modules/samenleving-natuur/registry-pin-transport-incident-journal-ci.test.mjs
       - name: Sealed transport readback handoff QA
         run: node --test modules/samenleving-natuur/registry-pin-sealed-readback-handoff-ci.test.mjs
+      - name: Independent historical transport custody QA
+        run: node --test modules/samenleving-natuur/registry-pin-historical-transport-custody-ci.test.mjs
       - name: Install dependencies
         run: npm ci --ignore-scripts
       - name: Install Chromium
