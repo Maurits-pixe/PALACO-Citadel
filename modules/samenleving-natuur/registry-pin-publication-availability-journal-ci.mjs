@@ -29,7 +29,9 @@ export function openAvailabilityJournal(path,publicationPath,configText,initiali
  return {publicationIdentity:r.identity,publicationSequence:r.sequence,receiptHead:r.head,requestId:r.requestId,intentDigest:r.intentDigest,expected:[r.bundleDigest,r.checkpointDigest,hash(r.receiptText)]};
  }finally{source.close();}
  }
- const target=readTarget(),targetDigest=hash(JSON.stringify(['PALACO-CITADEL-READBACK-TARGET-V32',target.publicationIdentity,c.publicationSequence,c.publicationHead,target.publicationSequence,target.receiptHead,target.requestId,target.intentDigest,...target.expected]));
+ function digestTarget(target){return hash(JSON.stringify(['PALACO-CITADEL-READBACK-TARGET-V32',target.publicationIdentity,c.publicationSequence,c.publicationHead,target.publicationSequence,target.receiptHead,target.requestId,target.intentDigest,...target.expected]));}
+ const target=readTarget(),targetDigest=digestTarget(target);
+ function recheckTarget(){if(sameFile(path,publicationPath)||digestTarget(readTarget())!==targetDigest)throw Error('PUBLICATION_TARGET_CHANGED');}
  const identity=hash(JSON.stringify(['PALACO-CITADEL-AVAILABILITY-IDENTITY-V32',targetDigest,c.readerPin]));
  const genesis=hash(JSON.stringify(['PALACO-CITADEL-AVAILABILITY-GENESIS-V32',identity]));
  const db=new DatabaseSync(path);
@@ -78,14 +80,14 @@ export function openAvailabilityJournal(path,publicationPath,configText,initiali
  function describe(i){return {sequence:i.sequence,previous:i.previous,challenge:i.nonce,pendingDigest:i.digest,targetDigest,identity,authorization:'DENY'};}
  function inspect(sequence,head,pendingDigest){try{gate();return tx(()=>{const s=current(sequence,head,pendingDigest);return {state:'VERIFIED_AVAILABILITY_JOURNAL_EVIDENCE_ONLY',...s.prior,pending:s.pending?describe(s.pending):null,identity,authorization:'DENY'};});}catch{return deny('INSPECT_FAILURE');}}
  function stage(sequence,head,pendingDigest){try{gate();return tx(()=>{
- const s=current(sequence,head,pendingDigest);if(s.pending)return {state:'STAGED_READBACK_EVIDENCE_ONLY',...describe(s.pending)};
+ recheckTarget();const s=current(sequence,head,pendingDigest);if(s.pending)return {state:'STAGED_READBACK_EVIDENCE_ONLY',...describe(s.pending)};
  const nonce=randomBytes(32).toString('hex');if(s.seen.has(nonce))throw Error('NONCE_REUSE');
  const i=challenge(s.prior,nonce);
  db.prepare('INSERT INTO availability_v32_pending VALUES(1,?,?,?,?)').run(i.sequence,i.previous,i.nonce,i.digest);
  return {state:'STAGED_READBACK_EVIDENCE_ONLY',...describe(i)};
  },true);}catch{return deny('STAGE_FAILURE');}}
  function finalize(sequence,head,pendingDigest,responseText,bundle,checkpoint,receiptText){try{gate();return tx(()=>{
- const s=current(sequence,head,pendingDigest),i=s.pending;if(!i)return deny('PENDING_REQUIRED');
+ recheckTarget();const s=current(sequence,head,pendingDigest),i=s.pending;if(!i)return deny('PENDING_REQUIRED');
  // Actual supplied transport bytes must agree with the signed readback digests.
  const observed=[bundle,checkpoint,receiptText].map((x,n)=>{if(x===null)return null;if(typeof x!=='string'||Buffer.byteLength(x)>(n===0?9*1024*1024:262144))throw Error('READBACK_LIMIT');return hash(x);});
  const r=response(i,responseText);
