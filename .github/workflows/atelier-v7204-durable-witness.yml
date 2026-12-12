@@ -1,0 +1,21 @@
+name: Atelier v7.204 durable witness DRAFT
+on:
+  pull_request:
+    paths:
+      - 'atelier/github-durable-differential-witness-v7204*'
+      - '.github/workflows/atelier-v7204-durable-witness.yml'
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  registry:
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+      - run: node --test atelier/github-differential-attestation-v7202.test.cjs atelier/github-portable-differential-witness-v7203.test.cjs atelier/github-durable-differential-witness-v7204.test.cjs
