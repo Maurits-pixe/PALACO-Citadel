@@ -1,6 +1,7 @@
 """v29.6 signed readiness bundle and local quarantine tests."""
 import unittest
 from unittest.mock import patch
+from cryptography.hazmat.primitives.serialization import Encoding, PublicFormat
 import test_visitcard_v295_governance_root as prior
 from test_visitcard_v280_rotated_custody_continuity import sign
 from visitcard_v173_state_transition import roster
@@ -76,7 +77,17 @@ class ReadinessTests(unittest.TestCase):
 
     def test_producer_key_cannot_review(self):
         private = dict(self.reviewers)
-        private[next(iter(private))] = self.f.f.f.f.f.f.key
+        # Follow the fixture chain explicitly: the journal owns the producer key,
+        # not the checkpoint fixture. This genesis key is already revoked.
+        governance = self.f
+        authority = governance.f
+        emergency = authority.f
+        succession = emergency.f
+        publication = succession.f
+        checkpoint = publication.f
+        journal = checkpoint.f
+        self.assertEqual(journal.public, journal.key.public_key().public_bytes(Encoding.Raw, PublicFormat.Raw))
+        private[next(iter(private))] = journal.key
         self.assertEqual(candidate.inspect(**self.params(private))["reason"],
                          "READINESS_REVIEWER_ROLE_REUSE")
 
