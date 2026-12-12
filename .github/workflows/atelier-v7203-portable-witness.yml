@@ -1,0 +1,21 @@
+name: Atelier v7.203 portable witness DRAFT
+on:
+  pull_request:
+    paths:
+      - 'atelier/github-portable-differential-witness-v7203*'
+      - '.github/workflows/atelier-v7203-portable-witness.yml'
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  witness:
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+      - run: node --test atelier/github-differential-attestation-v7202.test.cjs atelier/github-portable-differential-witness-v7203.test.cjs
