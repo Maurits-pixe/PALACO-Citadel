@@ -189,5 +189,14 @@ export function openWitnessSuccessionCustody(path,configText,initialize=false){
  return {...r,state:'VERIFIED_QUARANTINE_GATED_RECOVERY_EVIDENCE_ONLY',custodyRevision:revision,custodyHead:head,authorization:'DENY'};
  }finally{j.close();}
  });}catch{return deny('RECOVERY_GATE_FAILURE');}}
- return Object.freeze({identity:ctx.identity,genesis:ctx.genesis,prepare,commit,inspect,commitGovernance,verifyRecovery,close:()=>db.close()});
+ function previewGovernance(revision,head,transitionText,receiptText,...sources){try{gate();return tx(()=>{
+ const {prior}=current(revision,head),m=guarded(prior,sources);permittedTransition(prior,transitionText);
+ const j=openThresholdRecoveryGovernance(sources[0],ctx.c.governanceConfig,false,true);
+ try{
+ const r=j.previewSignedTransition(m.left.epoch,m.left.head,transitionText,receiptText);
+ if(r.state!=='VERIFIED_SIGNED_TRANSITION_EVIDENCE_ONLY')return deny('TRANSITION_UNVERIFIED');
+ return {...r,state:'VERIFIED_GATED_TRANSITION_INTENT_EVIDENCE_ONLY',custodyIdentity:ctx.identity,custodyRevision:revision,custodyHead:head,authorization:'DENY'};
+ }finally{j.close();}
+ });}catch{return deny('GOVERNANCE_PREVIEW_FAILURE');}}
+ return Object.freeze({identity:ctx.identity,genesis:ctx.genesis,prepare,commit,inspect,commitGovernance,verifyRecovery,previewGovernance,close:()=>db.close()});
 }
