@@ -128,3 +128,20 @@ test('journal replay can recover signed receipt without source databases',t=>{co
 test('missing journal not silently initialized',t=>{const f=journal(t);assert.throws(()=>openExternalAnchorJournal(f.path+'.missing',JSON.stringify(f.config)),/JOURNAL_MISSING/);});
 test('same file cannot be used as evidence source',t=>{const f=journal(t);assert.equal(f.advance(f.initial,f.signedRecord(f.j,f.initial),f.j,f.path,f.ledgerPath).reason,'SOURCE_ALIAS');});
 test('disabled CI gate blocks existing journal operations',t=>{const f=journal(t);delete process.env.CITADEL_EPHEMERAL_CI_ONLY;try{assert.equal(f.j.inspect(0,f.j.genesis).state,'DENY');assert.equal(f.advance().state,'DENY');}finally{process.env.CITADEL_EPHEMERAL_CI_ONLY='1';}});
+
+test('validly signed alternative snapshot history cannot replace retained prefix',t=>{
+ const f=journal(t),{first}=f.prefix();
+ const db=new DatabaseSync(f.ledgerPath);db.exec('DELETE FROM issuance_v25_snapshots');db.close();
+ const s=openSnapshotSuccession(f.ledgerPath,f.trust,f.pem,f.exp.snapshotReviewerPin);
+ let a,b;try{
+ a=s.issue(f.local,f.statusPath,f.trust,f.status,JSON.stringify({...f.exp,challenge:'1'.repeat(64)}),f.priv,0,s.genesis);
+ assert.equal(a.state,'COMMITTED_EVIDENCE_ONLY');
+ b=s.issue(f.local,f.statusPath,f.trust,f.status,JSON.stringify({...f.exp,challenge:'2'.repeat(64)}),f.priv,a.sequence,a.head);
+ assert.equal(b.state,'COMMITTED_EVIDENCE_ONLY');
+ }finally{s.close();}
+ const p=f.signedRecord(f.j,first,{sequence:b.sequence,head:b.head,epoch:f.exp.epoch,statusHead:f.exp.head});
+ const standalone=inspectStatusEpochAncestry(f.ledgerPath,f.statusPath,f.trust,f.pem,f.exp.snapshotReviewerPin,f.witnessPem,f.witnessPin,JSON.stringify(p.checkpoint),b.sequence,b.head,JSON.stringify(p.anchor),f.config.anchorPem,f.config.anchorPin,first.epoch,first.statusHead);
+ assert.equal(standalone.state,'VERIFIED_STATUS_ANCESTRY_EVIDENCE_ONLY');
+ assert.equal(f.advance(first,p).reason,'ANCESTRY_UNVERIFIED');
+ assert.equal(f.j.inspect(first.revision,first.head).state,'VERIFIED_EXTERNAL_JOURNAL_EVIDENCE_ONLY');
+});
