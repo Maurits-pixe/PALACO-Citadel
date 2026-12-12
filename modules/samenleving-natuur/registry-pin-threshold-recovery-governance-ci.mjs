@@ -157,5 +157,11 @@ export function openThresholdRecoveryGovernance(path,configText,initialize=false
  const s=current(epoch,head),i=transition(s.prior,s.used,transitionText),expectedHead=authenticate(s.prior,i,receiptText);
  return {state:'VERIFIED_SIGNED_TRANSITION_EVIDENCE_ONLY',...describe(i),expectedHead,receiptDigest:hash(receiptText),authorization:'DENY'};
  });}catch{return deny('TRANSITION_PREVIEW_FAILURE');}}
- return Object.freeze({identity,genesis,prepare,commit,inspect,verifyRecovery,exportVerifiedHistory,previewSignedTransition,close:()=>db.close()});
+ function recoverWriterPermit(epoch,head){try{gate();return tx(()=>{
+ const s=current(epoch,head);
+ if(policy===null||epoch<1)return deny('WRITER_POLICY_REQUIRED');
+ const permit=db.prepare('SELECT permit FROM governance_v44_permits WHERE epoch=?').get(epoch).permit;
+ return {state:'VERIFIED_WRITER_PERMIT_EVIDENCE_ONLY',epoch,head,identity,permitText:permit,permitDigest:hash(permit),authorization:'DENY'};
+ });}catch{return deny('PERMIT_RECOVERY_FAILURE');}}
+ return Object.freeze({identity,genesis,prepare,commit,inspect,verifyRecovery,exportVerifiedHistory,previewSignedTransition,recoverWriterPermit,close:()=>db.close()});
 }
