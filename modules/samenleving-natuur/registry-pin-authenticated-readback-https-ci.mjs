@@ -27,6 +27,9 @@ function decode(body){
  for(const [x,max] of [[r.bundle,9*1024*1024],[r.checkpoint,262144],[r.receiptText,262144]])if(x!==null&&(typeof x!=='string'||Buffer.byteLength(x)>max))throw Error('COMPONENT_LIMIT');
  return r;
 }
+export function verifyReadbackWire(wireText,wireDigest){
+ try{gate();if(typeof wireText!=='string'||Buffer.byteLength(wireText)>MAX_WIRE||!hex(wireDigest)||hash(wireText)!==wireDigest)throw Error('WIRE_DIGEST');const raw=Buffer.from(wireText,'utf8');if(raw.toString('utf8')!==wireText)throw Error('WIRE_ENCODING');return {state:'VERIFIED_READBACK_WIRE_EVIDENCE_ONLY',...decode(raw),wireDigest,authorization:'DENY'};}catch{return deny('WIRE_UNVERIFIED');}
+}
 export async function retrieveAuthenticatedReadback(configText,challenge){
  try{
  gate();const {c,u}=context(configText),body=requestBody(challenge);
@@ -40,17 +43,17 @@ export async function retrieveAuthenticatedReadback(configText,challenge){
  try{const actual=hash(new X509Certificate(cert.raw).publicKey.export({type:'spki',format:'der'}));if(actual!==c.spkiPin)return Error('SPKI_PIN_CONFLICT');}
  catch{return Error('SPKI_VERIFICATION_FAILURE');}
  }},res=>{
- if(res.statusCode!==200){res.destroy();return fail('HTTP_STATUS');}
+ if(res.statusCode!==200){return fail('HTTP_STATUS');}
  const type=res.headers['content-type'],encoding=res.headers['content-encoding'],length=res.headers['content-length'];
- if(typeof type!=='string'||!/^application\/json(?:;\s*charset=utf-8)?$/i.test(type)||encoding!==undefined&&encoding!=='identity'){res.destroy();return fail('HTTP_CONTENT_POLICY');}
- if(length!==undefined&&(!/^\d+$/.test(length)||Number(length)>MAX_WIRE)){res.destroy();return fail('WIRE_LIMIT');}
+ if(typeof type!=='string'||!/^application\/json(?:;\s*charset=utf-8)?$/i.test(type)||encoding!==undefined&&encoding!=='identity'){return fail('HTTP_CONTENT_POLICY');}
+ if(length!==undefined&&(!/^\d+$/.test(length)||Number(length)>MAX_WIRE)){return fail('WIRE_LIMIT');}
  let size=0;const chunks=[];
- res.on('data',chunk=>{if(settled)return;size+=chunk.length;if(size>MAX_WIRE){res.destroy();fail('WIRE_LIMIT');return;}chunks.push(chunk);});
+ res.on('data',chunk=>{if(settled)return;size+=chunk.length;if(size>MAX_WIRE){fail('WIRE_LIMIT');return;}chunks.push(chunk);});
  res.on('aborted',()=>fail('TRUNCATED_RESPONSE'));
  res.on('error',()=>fail('RESPONSE_FAILURE'));
  res.on('end',()=>{if(settled)return;try{
  if(!res.complete||length!==undefined&&size!==Number(length))return fail('TRUNCATED_RESPONSE');
- const r=decode(Buffer.concat(chunks,size));finish({state:'AUTHENTICATED_READBACK_TRANSPORT_EVIDENCE_ONLY',...r,wireDigest:hash(Buffer.concat(chunks,size)),authorization:'DENY'});
+ const raw=Buffer.concat(chunks,size),r=decode(raw);finish({state:'AUTHENTICATED_READBACK_TRANSPORT_EVIDENCE_ONLY',...r,wireText:raw.toString('utf8'),wireDigest:hash(raw),authorization:'DENY'});
  }catch{fail('RESPONSE_SCHEMA');}});
  });
  req.on('error',err=>fail(err.message==='SPKI_PIN_CONFLICT'?'SPKI_PIN_CONFLICT':'HTTPS_FAILURE'));
