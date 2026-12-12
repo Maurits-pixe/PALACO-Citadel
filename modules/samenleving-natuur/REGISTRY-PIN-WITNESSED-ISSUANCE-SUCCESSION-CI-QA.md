@@ -1,0 +1,4 @@
+# Witnessed issuance checkpoint succession v5 — CI only / HOLD
+Two distinct pinned P-256 witnesses sign each domain-separated checkpoint claim, including journal identity, issuer and witness pins, sequence, predecessor digest, count and snapshot root. Verify contiguous bounded suffix against caller-supplied base hash/count/sequence and exact expected head; then run v4 read-only live snapshot verification. Head hashes canonical claims rather than malleable signature encodings.
+Limitations: base and head must come from independently trusted fresh sources; these are CI fixtures, not a deployed witness service. A signed fork is rejected relative to the configured head, not globally detected. Historical snapshot contents and append-only record membership are not proven by count alone. Simultaneous rollback of external anchors and storage is not prevented. No mandatory write gate, HMAC verification, PostgreSQL binding or production authorization.
+GO-13 HOLD / DENY.

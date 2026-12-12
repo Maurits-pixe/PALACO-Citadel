@@ -1,0 +1,469 @@
+name: Citadel Samenleving & Natuur browser QA
+
+on:
+  pull_request:
+    paths:
+      - 'modules/samenleving-natuur/**'
+      - '.github/workflows/citadel-nature-qa.yml'
+      - 'package.json'
+      - 'package-lock.json'
+  push:
+    branches: [main]
+    paths:
+      - 'modules/samenleving-natuur/**'
+      - '.github/workflows/citadel-nature-qa.yml'
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+
+  ephemeral-postgresql-hold-qa:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    services:
+      postgres:
+        image: postgres:16
+        env:
+          POSTGRES_USER: postgres
+          POSTGRES_PASSWORD: citadel_ephemeral_ci_only
+          POSTGRES_DB: postgres
+        ports:
+          - 5432:5432
+        options: >-
+          --health-cmd "pg_isready -U postgres -d postgres"
+          --health-interval 5s
+          --health-timeout 5s
+          --health-retries 10
+    env:
+      PGHOST: 127.0.0.1
+      PGPORT: "5432"
+      PGUSER: postgres
+      PGPASSWORD: citadel_ephemeral_ci_only
+      PGDATABASE: postgres
+    steps:
+      - name: Checkout draft source
+        uses: actions/checkout@v4
+      - name: Install PostgreSQL client
+        run: sudo apt-get update -qq && sudo apt-get install -y -qq postgresql-client
+      - name: Execute DRAFT HOLD denial tests on ephemeral PostgreSQL only
+        run: psql -X -v ON_ERROR_STOP=1 -f modules/samenleving-natuur/registry-pin-cas-ephemeral.test.sql
+      - name: Populated tables UPDATE DELETE and transaction rollback QA
+        run: psql -X -v ON_ERROR_STOP=1 -f modules/samenleving-natuur/registry-pin-cas-populated.test.sql
+      - name: Two-session row locking and stale CAS integration test
+        env:
+          CITADEL_EPHEMERAL_CI_ONLY: '1'
+        run: bash modules/samenleving-natuur/registry-pin-cas-concurrency-ci.sh
+      - name: Two-session reviewer storage receipt CAS race (disposable PostgreSQL only)
+        env:
+          CITADEL_EPHEMERAL_CI_ONLY: '1'
+        run: bash modules/samenleving-natuur/reviewer-roster-storage-race-ci.sh
+      - name: Reviewer checkpoint audit append transaction rollback (disposable PostgreSQL only)
+        env:
+          CITADEL_EPHEMERAL_CI_ONLY: '1'
+        run: bash modules/samenleving-natuur/reviewer-roster-storage-atomicity-ci.sh
+      - name: Reviewer checkpoint duplicate audit disconnect and stale retry QA (disposable PostgreSQL)
+        env:
+          CITADEL_EPHEMERAL_CI_ONLY: '1'
+        run: bash modules/samenleving-natuur/reviewer-roster-storage-recovery-ci.sh
+      - name: Reviewer checkpoint idempotent recovery retries (disposable PostgreSQL only)
+        env:
+          CITADEL_EPHEMERAL_CI_ONLY: '1'
+        run: bash modules/samenleving-natuur/reviewer-roster-storage-idempotency-ci.sh
+      - name: Two-session reviewer recovery idempotency race (disposable PostgreSQL)
+        env:
+          CITADEL_EPHEMERAL_CI_ONLY: '1'
+        run: bash modules/samenleving-natuur/reviewer-roster-storage-idempotency-race-ci.sh
+      - name: Reviewer recovery disconnect and concurrent retry (disposable PostgreSQL)
+        env:
+          CITADEL_EPHEMERAL_CI_ONLY: '1'
+        run: bash modules/samenleving-natuur/reviewer-roster-storage-disconnect-race-ci.sh
+      - name: Reviewer unknown COMMIT outcome and lost acknowledgement recovery (disposable PostgreSQL)
+        env:
+          CITADEL_EPHEMERAL_CI_ONLY: '1'
+        run: bash modules/samenleving-natuur/reviewer-roster-commit-outcome-ci.sh
+      - name: Reviewer backend termination rollback and exactly-once retry (disposable PostgreSQL)
+        env:
+          CITADEL_EPHEMERAL_CI_ONLY: '1'
+        run: bash modules/samenleving-natuur/reviewer-roster-backend-termination-ci.sh
+      - name: Reviewer failover fencing epoch and stale leader regression (disposable PostgreSQL)
+        env:
+          CITADEL_EPHEMERAL_CI_ONLY: '1'
+        run: bash modules/samenleving-natuur/reviewer-roster-fencing-epoch-ci.sh
+      - name: Rival failover leader split-brain epoch race (disposable PostgreSQL)
+        env:
+          CITADEL_EPHEMERAL_CI_ONLY: '1'
+        run: bash modules/samenleving-natuur/reviewer-roster-split-brain-race-ci.sh
+      - name: Stale leader reconnect fencing after failover (disposable PostgreSQL)
+        env:
+          CITADEL_EPHEMERAL_CI_ONLY: '1'
+        run: bash modules/samenleving-natuur/reviewer-roster-reconnect-fencing-ci.sh
+      - name: Fencing anchor CAS race and fork rollback (disposable PostgreSQL)
+        env:
+          CITADEL_EPHEMERAL_CI_ONLY: '1'
+        run: bash modules/samenleving-natuur/reviewer-roster-fencing-anchor-register-ci.sh
+      - name: One-time anchor nonce consumption concurrency and rollback (disposable PostgreSQL)
+        env:
+          CITADEL_EPHEMERAL_CI_ONLY: '1'
+        run: bash modules/samenleving-natuur/reviewer-roster-anchor-nonce-register-ci.sh
+      - name: Verified signed observation and atomic nonce boundary (disposable PostgreSQL)
+        env:
+          CITADEL_EPHEMERAL_CI_ONLY: '1'
+        run: node modules/samenleving-natuur/registry-pin-verified-nonce-boundary-ci.mjs
+      - name: Database-issued nonce challenge and replay recovery (disposable PostgreSQL)
+        env:
+          CITADEL_EPHEMERAL_CI_ONLY: '1'
+        run: bash modules/samenleving-natuur/reviewer-roster-nonce-issuance-recovery-ci.sh
+      - name: Nonce receipt atomic commit and lost ACK recovery (disposable PostgreSQL)
+        env:
+          CITADEL_EPHEMERAL_CI_ONLY: '1'
+        run: bash modules/samenleving-natuur/reviewer-roster-nonce-receipt-recovery-ci.sh
+      - name: Committed nonce receipt readback and contradiction QA (disposable PostgreSQL)
+        env:
+          CITADEL_EPHEMERAL_CI_ONLY: '1'
+        run: bash modules/samenleving-natuur/reviewer-roster-nonce-committed-readback-ci.sh
+      - name: Signed storage attestation after committed receipt readback (disposable PostgreSQL)
+        env:
+          CITADEL_EPHEMERAL_CI_ONLY: '1'
+        run: node modules/samenleving-natuur/registry-pin-postcommit-signed-readback-ci.mjs
+      - name: Reduced-role committed receipt readback and write denial (disposable PostgreSQL)
+        env:
+          CITADEL_EPHEMERAL_CI_ONLY: '1'
+        run: bash modules/samenleving-natuur/reviewer-roster-storage-reader-role-ci.sh
+      - name: Authenticated PostgreSQL reader LOGIN and least privilege QA
+        env:
+          CITADEL_EPHEMERAL_CI_ONLY: '1'
+        run: bash modules/samenleving-natuur/reviewer-roster-authenticated-reader-ci.sh
+      - name: Monotonic witnessed roster checkpoint floor CAS and concurrency QA
+        env:
+          CITADEL_EPHEMERAL_CI_ONLY: '1'
+        run: bash modules/samenleving-natuur/reviewer-roster-checkpoint-floor-cas-ci.sh
+      - name: Committed PostgreSQL checkpoint floor and signed witness binding QA
+        env:
+          CITADEL_EPHEMERAL_CI_ONLY: '1'
+        run: node --test modules/samenleving-natuur/registry-pin-checkpoint-floor-binding.test.mjs
+      - name: Atomic challenge nonce consumption and replay denial QA
+        env:
+          CITADEL_EPHEMERAL_CI_ONLY: '1'
+        run: bash modules/samenleving-natuur/registry-pin-floor-reader-nonce-consumption-ci.sh
+      - name: Verified challenge to atomic PostgreSQL nonce consumer integration
+        env:
+          CITADEL_EPHEMERAL_CI_ONLY: '1'
+        run: node --test modules/samenleving-natuur/registry-pin-verified-nonce-consumption.test.mjs
+      - name: Authenticated EXECUTE-only nonce writer privileges and commit evidence QA
+        env:
+          CITADEL_EPHEMERAL_CI_ONLY: '1'
+        run: bash modules/samenleving-natuur/registry-pin-nonce-execute-only-writer-ci.sh
+      - name: Issuer HMAC proof and EXECUTE-only writer authorization boundary QA
+        env:
+          CITADEL_EPHEMERAL_CI_ONLY: '1'
+        run: bash modules/samenleving-natuur/registry-pin-nonce-mac-authority-boundary-ci.sh
+      - name: Committed PostgreSQL nonce receipt readback integration QA
+        env:
+          CITADEL_EPHEMERAL_CI_ONLY: '1'
+        run: node --test modules/samenleving-natuur/registry-pin-nonce-commit-readback.test.mjs
+      - name: Signed attestor claim versus committed PostgreSQL receipt readback
+        env:
+          CITADEL_EPHEMERAL_CI_ONLY: '1'
+        run: node --test modules/samenleving-natuur/registry-pin-signed-nonce-commit-attestation.test.mjs
+      - name: Monotonic nonce commit attestation floor and fork-denial QA
+        env:
+          CITADEL_EPHEMERAL_CI_ONLY: '1'
+        run: bash modules/samenleving-natuur/registry-pin-attestation-monotonic-floor-ci.sh
+      - name: Verified P-256 attestation to atomic PostgreSQL floor CAS integration
+        env:
+          CITADEL_EPHEMERAL_CI_ONLY: '1'
+        run: node --test modules/samenleving-natuur/registry-pin-verified-attestation-floor-advance.test.mjs
+      - name: Authenticated EXECUTE-only attestation floor CAS writer QA
+        env:
+          CITADEL_EPHEMERAL_CI_ONLY: '1'
+        run: bash modules/samenleving-natuur/registry-pin-attestation-execute-only-cas-writer-ci.sh
+      - name: Issuer HMAC proof before EXECUTE-only attestation floor CAS QA
+        env:
+          CITADEL_EPHEMERAL_CI_ONLY: '1'
+        run: bash modules/samenleving-natuur/registry-pin-attestation-cas-mac-proof-ci.sh
+      - name: Durable PostgreSQL isolated capsule replay and signer sequence fencing QA
+        env:
+          CITADEL_EPHEMERAL_CI_ONLY: '1'
+        run: bash modules/samenleving-natuur/registry-pin-durable-capsule-replay-ci.sh
+      - name: Verified isolated capsule to authenticated PostgreSQL replay writer QA
+        env:
+          CITADEL_EPHEMERAL_CI_ONLY: '1'
+        run: node --test modules/samenleving-natuur/registry-pin-verified-capsule-postgres-record.test.mjs
+      - name: Independent issuer trust pin floor, rotation and irreversible revocation QA
+        env:
+          CITADEL_EPHEMERAL_CI_ONLY: '1'
+        run: bash modules/samenleving-natuur/registry-pin-issuer-trust-floor-ci.sh
+      - name: Monotonic governance-signed checkpoint storage CAS and anti-rollback QA
+        env:
+          CITADEL_EPHEMERAL_CI_ONLY: '1'
+        run: bash modules/samenleving-natuur/registry-pin-governance-checkpoint-floor-ci.sh
+      - name: Verified governance checkpoint P-256 to authenticated PostgreSQL CAS integration
+        env:
+          CITADEL_EPHEMERAL_CI_ONLY: '1'
+        run: node --test modules/samenleving-natuur/registry-pin-verified-governance-checkpoint-postgres-cas.test.mjs
+      - name: HMAC-gated governance checkpoint CAS issuer-writer role isolation QA
+        env:
+          CITADEL_EPHEMERAL_CI_ONLY: '1'
+        run: bash modules/samenleving-natuur/registry-pin-governance-checkpoint-mac-gated-cas-ci.sh
+      - name: Ephemeral issuer rotation atomicity and stale replay QA
+        env:
+          CITADEL_EPHEMERAL_CI_ONLY: '1'
+        run: bash modules/samenleving-natuur/issuer-rotation-atomicity-ci.sh
+      - name: Ephemeral issuer rotation read-only ACL denial checks
+        env:
+          CITADEL_EPHEMERAL_CI_ONLY: '1'
+        run: bash modules/samenleving-natuur/issuer-rotation-acl-ci.sh
+      - name: Disabled issuer rotation writer and unauthorized calls QA
+        env:
+          CITADEL_EPHEMERAL_CI_ONLY: '1'
+        run: bash modules/samenleving-natuur/issuer-rotation-writer-hold-ci.sh
+  isolated-postmaster-crash-qa:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    services:
+      postgres:
+        image: postgres:16
+        env:
+          POSTGRES_USER: postgres
+          POSTGRES_PASSWORD: citadel_ephemeral_ci_only
+          POSTGRES_DB: postgres
+        ports:
+          - 5432:5432
+        options: >-
+          --health-cmd "pg_isready -U postgres -d postgres"
+          --health-interval 5s
+          --health-timeout 5s
+          --health-retries 10
+    env:
+      PGHOST: 127.0.0.1
+      PGPORT: "5432"
+      PGUSER: postgres
+      PGPASSWORD: citadel_ephemeral_ci_only
+      PGDATABASE: postgres
+      CITADEL_EPHEMERAL_CI_ONLY: '1'
+      CITADEL_POSTGRES_CRASH_JOB_ONLY: '1'
+    steps:
+      - name: Checkout draft source
+        uses: actions/checkout@v4
+      - name: Install PostgreSQL client
+        run: sudo apt-get update -qq && sudo apt-get install -y -qq postgresql-client
+      - name: Kill isolated postmaster and verify committed versus pending checkpoint recovery
+        run: bash modules/samenleving-natuur/reviewer-roster-postmaster-crash-ci.sh
+  offline-browser-qa:
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+      - name: Setup Node.js
+        uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+          cache: npm
+      - name: Local receipt trust gate negative regression tests
+        run: node --test modules/samenleving-natuur/receipt-review-gate.test.mjs
+      - name: Cryptographic receipt verification negative regression tests
+        run: node --test modules/samenleving-natuur/receipt-crypto-verifier.test.mjs
+      - name: Signed receipt evidence bridge regression tests
+        run: node --test modules/samenleving-natuur/receipt-evidence-bridge.test.mjs
+      - name: Signed receipt evidence bridge repeatability gate
+        run: |
+          for attempt in 1 2 3; do
+            echo "Receipt bridge regression repeat ${attempt}/3"
+            node --test modules/samenleving-natuur/receipt-evidence-bridge.test.mjs
+          done
+      - name: Signed reviewer registry negative regression tests
+        run: node --test modules/samenleving-natuur/reviewer-registry-check.test.mjs
+      - name: Signed receipt and reviewer registry composite regressions
+        run: node --test modules/samenleving-natuur/receipt-registry-composite.test.mjs
+      - name: Pinned registry snapshot rollback and substitution regressions
+        run: node --test modules/samenleving-natuur/registry-snapshot-pin.test.mjs
+      - name: Monotone registry pin transition regressions
+        run: node --test modules/samenleving-natuur/registry-pin-transition.test.mjs
+      - name: Registry pin ledger tamper and rollback regressions
+        run: node --test modules/samenleving-natuur/registry-pin-ledger.test.mjs
+      - name: Dual reviewer signatures and CAS preflight regressions
+        run: node --test modules/samenleving-natuur/registry-pin-dual-review.test.mjs
+      - name: Registry pin CAS simulation conflict regressions
+        run: node --test modules/samenleving-natuur/registry-pin-cas-simulation.test.mjs
+      - name: Disabled PostgreSQL CAS contract static checks
+        run: node --test modules/samenleving-natuur/registry-pin-cas-draft.test.mjs
+      - name: Signed audit anchor rollback and substitution regressions
+        run: node --test modules/samenleving-natuur/registry-pin-audit-anchor.test.mjs
+      - name: Audit anchor continuity tests
+        run: node --test modules/samenleving-natuur/registry-pin-anchor-continuity.test.mjs
+      - name: Protected audit anchor register CAS preflight regressions
+        run: node --test modules/samenleving-natuur/registry-pin-anchor-register.test.mjs
+      - name: Signed independent audit witness negative regressions
+        run: node --test modules/samenleving-natuur/registry-pin-anchor-witness.test.mjs
+      - name: Witness enrollment revocation and epoch rollback regressions
+        run: node --test modules/samenleving-natuur/registry-pin-witness-registry.test.mjs
+      - name: Signed witness registry issuer and epoch security regressions
+        run: node --test modules/samenleving-natuur/registry-pin-signed-witness-registry.test.mjs
+      - name: Signed witness registry transition and revocation rollback regressions
+        run: node --test modules/samenleving-natuur/registry-pin-witness-transition.test.mjs
+      - name: Dual-signed issuer rotation and anti-rollback regressions
+        run: node --test modules/samenleving-natuur/registry-pin-witness-issuer-rotation.test.mjs
+      - name: Issuer rotation pin ledger conflict and replay tests
+        run: node --test modules/samenleving-natuur/registry-pin-issuer-ledger.test.mjs
+      - name: Issuer rotation dual reviewer signature and revocation regressions
+        run: node --test modules/samenleving-natuur/registry-pin-issuer-review-approvals.test.mjs
+      - name: Signed reviewer roster issuer revocation and rollback regressions
+        run: node --test modules/samenleving-natuur/registry-pin-signed-reviewer-roster.test.mjs
+      - name: Signed reviewer roster transition and revocation rollback regressions
+        run: node --test modules/samenleving-natuur/registry-pin-reviewer-roster-transition.test.mjs
+      - name: Reviewer roster checkpoint hash chain CAS and rollback regressions
+        run: node --test modules/samenleving-natuur/registry-pin-reviewer-roster-checkpoint.test.mjs
+      - name: Independently signed reviewer roster checkpoint attestation regressions
+        run: node --test modules/samenleving-natuur/registry-pin-reviewer-roster-attestation.test.mjs
+      - name: Reviewer checkpoint witness continuity rollback and forgery regressions
+        run: node --test modules/samenleving-natuur/registry-pin-reviewer-roster-witness-continuity.test.mjs
+      - name: Multi-witness reviewer checkpoint quorum regressions
+        run: node --test modules/samenleving-natuur/registry-pin-reviewer-roster-witness-quorum.test.mjs
+      - name: Reviewer roster quorum continuity and anti-rollback regressions
+        run: node --test modules/samenleving-natuur/registry-pin-reviewer-roster-quorum-continuity.test.mjs
+      - name: Signed checkpoint storage receipt and rollback regressions
+        run: node --test modules/samenleving-natuur/registry-pin-reviewer-roster-storage-receipt.test.mjs
+      - name: Signed reviewer roster storage continuity and version rollback regressions
+        run: node --test modules/samenleving-natuur/registry-pin-reviewer-roster-storage-continuity.test.mjs
+      - name: Reviewer roster storage optimistic CAS preflight regressions
+        run: node --test modules/samenleving-natuur/registry-pin-reviewer-roster-storage-cas-preflight.test.mjs
+      - name: Reviewer roster signed failover reconciliation and split-view regressions
+        run: node --test modules/samenleving-natuur/registry-pin-reviewer-roster-failover-reconciliation.test.mjs
+      - name: Signed failover fencing witness reconciliation regressions
+        run: node --test modules/samenleving-natuur/registry-pin-fencing-witness-reconciliation.test.mjs
+      - name: Fencing epoch anchored hash-chain and rollback regressions
+        run: node --test modules/samenleving-natuur/registry-pin-fencing-epoch-anchor-chain.test.mjs
+      - name: Signed fencing transition anchor-chain witness regressions
+        run: node --test modules/samenleving-natuur/registry-pin-signed-fencing-transition-chain.test.mjs
+      - name: Signed fencing anchor CAS preflight and rollback regression
+        run: node --test modules/samenleving-natuur/registry-pin-signed-anchor-cas-preflight.test.mjs
+      - name: Signed anchor observation nonce and freshness regressions
+        run: node --test modules/samenleving-natuur/registry-pin-signed-anchor-observation.test.mjs
+      - name: Verified signed anchor observation to inert nonce intent regressions
+        run: node --test modules/samenleving-natuur/registry-pin-verified-anchor-nonce-intent.test.mjs
+      - name: Signed nonce recovery receipt and signer pin regressions
+        run: node --test modules/samenleving-natuur/registry-pin-signed-nonce-recovery-receipt.test.mjs
+      - name: Signed nonce recovery against storage commit attestation regressions
+        run: node --test modules/samenleving-natuur/registry-pin-nonce-commit-reconciliation.test.mjs
+      - name: Pinned detached attestor roster rotation and revocation regressions
+        run: node --test modules/samenleving-natuur/registry-pin-detached-key-roster.test.mjs
+      - name: Roster-bound signed nonce commit and revoked signer regressions
+        run: node --test modules/samenleving-natuur/registry-pin-roster-bound-nonce-commit.test.mjs
+      - name: Witnessed key roster checkpoint anti-rollback regressions
+        run: node --test modules/samenleving-natuur/registry-pin-witnessed-roster-checkpoint.test.mjs
+      - name: Witness-to-committed-floor binding read-only regressions
+        run: node --test modules/samenleving-natuur/registry-pin-checkpoint-floor-binding.test.mjs
+      - name: Signed checkpoint floor reader identity and witness binding regressions
+        run: node --test modules/samenleving-natuur/registry-pin-signed-checkpoint-floor-reader.test.mjs
+      - name: Challenge-bound checkpoint reader replay and signature regressions
+        run: node --test modules/samenleving-natuur/registry-pin-floor-reader-challenge.test.mjs
+      - name: Verified challenge nonce consumption fail-closed unit tests
+        run: node --test modules/samenleving-natuur/registry-pin-verified-nonce-consumption.test.mjs
+      - name: Signature-first challenge issuance and writer denial regressions
+        run: node --test modules/samenleving-natuur/registry-pin-verified-issuance-gate.test.mjs
+      - name: Nonce commit receipt versus authenticated challenge readback regressions
+        run: node --test modules/samenleving-natuur/registry-pin-nonce-commit-readback.test.mjs
+      - name: Separately signed nonce commit attestation and tamper regressions
+        run: node --test modules/samenleving-natuur/registry-pin-signed-nonce-commit-attestation.test.mjs
+      - name: Verify signed commit attestation before monotonic CAS regressions
+        run: node --test modules/samenleving-natuur/registry-pin-verified-attestation-floor-advance.test.mjs
+      - name: Verify P-256 attestation before CAS MAC issuer and writer
+        run: node --test modules/samenleving-natuur/registry-pin-verified-attestation-cas-proof-issuance.test.mjs
+      - name: Issuer-side P-256 re-verification before CAS proof mint and TOCTOU regressions
+        run: node --test modules/samenleving-natuur/registry-pin-issuer-reverified-cas-proof.test.mjs
+      - name: Isolated issuer child-process P-256 re-verification and signed capsule QA
+        run: node --test modules/samenleving-natuur/registry-pin-isolated-cas-issuer-ci.test.mjs
+      - name: Pinned isolated CAS capsule signature and replay-denial regressions
+        run: node --test modules/samenleving-natuur/registry-pin-pinned-isolated-cas-capsule.test.mjs
+      - name: Independently signed issuer trust checkpoint and pinned capsule regressions
+        run: node --test modules/samenleving-natuur/registry-pin-signed-issuer-trust-checkpoint.test.mjs
+      - name: Verify signed governance and capsule before issuing CAS HMAC
+        run: node --test modules/samenleving-natuur/registry-pin-verified-governance-cas-mac-issuance.test.mjs
+      - name: Isolated governance P-256 issuer MAC and trust-configuration boundary regressions
+        run: node --test modules/samenleving-natuur/registry-pin-isolated-governance-mac-issuer-ci.test.mjs
+      - name: Durable issuance reservation journal QA
+        run: node --test modules/samenleving-natuur/registry-pin-durable-issuance-journal-ci.test.mjs
+      - name: Authenticated issuance journal QA
+        run: node --test modules/samenleving-natuur/registry-pin-authenticated-issuance-journal-ci.test.mjs
+      - name: Persistent pinned issuance journal QA
+        run: node --test modules/samenleving-natuur/registry-pin-pinned-issuance-journal-ci.test.mjs
+      - name: Externally anchored issuance snapshot QA
+        run: node --test modules/samenleving-natuur/registry-pin-anchored-issuance-journal-ci.test.mjs
+      - name: Dual witnessed issuance checkpoint succession QA
+        run: node --test modules/samenleving-natuur/registry-pin-witnessed-issuance-succession-ci.test.mjs
+      - name: Historical issuance membership continuity QA
+        run: node --test modules/samenleving-natuur/registry-pin-historical-issuance-membership-ci.test.mjs
+      - name: Sparse issuance transition proof QA
+        run: node --test modules/samenleving-natuur/registry-pin-sparse-issuance-transition-ci.test.mjs
+      - name: Dual index sparse issuance transition QA
+        run: node --test modules/samenleving-natuur/registry-pin-dual-index-issuance-ci.test.mjs
+      - name: Transactional dual-root issuance CAS QA
+        run: node --test modules/samenleving-natuur/registry-pin-dual-root-cas-ci.test.mjs
+      - name: Durable root transition evidence QA
+        run: node --test modules/samenleving-natuur/registry-pin-evidence-root-cas-ci.test.mjs
+      - name: Signed commit readback attestation QA
+        run: node --test modules/samenleving-natuur/registry-pin-signed-commit-attestation-ci.test.mjs
+      - name: Durable populated attestation challenge QA
+        run: node --test modules/samenleving-natuur/registry-pin-durable-attestation-challenge-ci.test.mjs
+      - name: Authenticated attestation challenge authority QA
+        run: node --test modules/samenleving-natuur/registry-pin-authorized-attestation-challenge-ci.test.mjs
+      - name: Transactional challenge authority QA
+        run: node --test modules/samenleving-natuur/registry-pin-transactional-authority-ci.test.mjs
+      - name: Sealed issuance receipt chain QA
+        run: node --test modules/samenleving-natuur/registry-pin-sealed-authority-ci.test.mjs
+      - name: Witnessed temporal receipt chain QA
+        run: node --test modules/samenleving-natuur/registry-pin-witnessed-authority-ci.test.mjs
+      - name: Durable witness equivocation quarantine QA
+        run: node --test modules/samenleving-natuur/registry-pin-quarantined-authority-ci.test.mjs
+      - name: Detached external incident anchor QA
+        run: node --test modules/samenleving-natuur/registry-pin-external-incident-anchor-ci.test.mjs
+      - name: Constitutional incident status enforcement QA
+        run: node --test modules/samenleving-natuur/registry-pin-incident-enforcement-ci.test.mjs
+      - name: Monotonic constitutional status ledger QA
+        run: node --test modules/samenleving-natuur/registry-pin-monotonic-status-ledger-ci.test.mjs
+      - name: Unified constitutional review boundary QA
+        run: node --test modules/samenleving-natuur/registry-pin-unified-boundary-ci.test.mjs
+      - name: Read-only constitutional boundary QA
+        run: node --test modules/samenleving-natuur/registry-pin-read-only-boundary-ci.test.mjs
+      - name: Constitutional snapshot observation QA
+        run: node --test modules/samenleving-natuur/registry-pin-snapshot-observation-ci.test.mjs
+      - name: Detached signed snapshot manifest QA
+        run: node --test modules/samenleving-natuur/registry-pin-signed-snapshot-ci.test.mjs
+      - name: Durable signed snapshot succession QA
+        run: node --test modules/samenleving-natuur/registry-pin-snapshot-succession-ci.test.mjs
+      - name: Witnessed snapshot succession QA
+        run: node --test modules/samenleving-natuur/registry-pin-witnessed-snapshot-succession-ci.test.mjs
+      - name: Independent status epoch ancestry QA
+        run: node --test modules/samenleving-natuur/registry-pin-status-epoch-ancestry-ci.test.mjs
+      - name: Durable external anchor journal QA
+        run: node --test modules/samenleving-natuur/registry-pin-external-anchor-journal-ci.test.mjs
+      - name: Independent conflict custody journal QA
+        run: node --test modules/samenleving-natuur/registry-pin-conflict-custody-journal-ci.test.mjs
+      - name: Independent portable quarantine witness QA
+        run: node --test modules/samenleving-natuur/registry-pin-portable-quarantine-evidence-ci.test.mjs
+      - name: Durable publication receipt journal QA
+        run: node --test modules/samenleving-natuur/registry-pin-publication-receipt-journal-ci.test.mjs
+      - name: Independent publication availability QA
+        run: node --test modules/samenleving-natuur/registry-pin-publication-availability-journal-ci.test.mjs
+      - name: Authenticated HTTPS readback QA
+        run: node --test modules/samenleving-natuur/registry-pin-authenticated-readback-https-ci.test.mjs
+      - name: Durable transport incident journal QA
+        run: node --test modules/samenleving-natuur/registry-pin-transport-incident-journal-ci.test.mjs
+      - name: Install dependencies
+        run: npm ci --ignore-scripts
+      - name: Install Chromium
+        run: npx playwright install --with-deps chromium
+      - name: Browser regression tests (desktop and mobile)
+        run: npx playwright test --config modules/samenleving-natuur/playwright.config.mjs
+      - name: Retain QA evidence
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: citadel-nature-playwright-evidence
+          path: |
+            modules/samenleving-natuur/test-results/
+          if-no-files-found: warn
+          retention-days: 14
