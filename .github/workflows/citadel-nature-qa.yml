@@ -470,6 +470,8 @@ jobs:
         run: node --test modules/samenleving-natuur/registry-pin-witness-succession-custody-ci.test.mjs
       - name: Durable governance intent reconciliation QA
         run: node --test modules/samenleving-natuur/registry-pin-durable-governance-intent-ci.test.mjs
+      - name: Independent writer and execution attestation QA
+        run: node --test modules/samenleving-natuur/registry-pin-independent-execution-attestation-ci.test.mjs
       - name: Install dependencies
         run: npm ci --ignore-scripts
       - name: Install Chromium
