@@ -438,6 +438,8 @@ jobs:
         run: node --test modules/samenleving-natuur/registry-pin-witnessed-snapshot-succession-ci.test.mjs
       - name: Independent status epoch ancestry QA
         run: node --test modules/samenleving-natuur/registry-pin-status-epoch-ancestry-ci.test.mjs
+      - name: Durable external anchor journal QA
+        run: node --test modules/samenleving-natuur/registry-pin-external-anchor-journal-ci.test.mjs
       - name: Install dependencies
         run: npm ci --ignore-scripts
       - name: Install Chromium
