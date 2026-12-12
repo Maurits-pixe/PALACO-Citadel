@@ -10,7 +10,8 @@ function gate(){if(process.env.CITADEL_EPHEMERAL_CI_ONLY!=='1')throw Error('CI_O
 function parse(s,max=262144){if(typeof s!=='string'||Buffer.byteLength(s)>max)throw Error('TRANSPORT_LIMIT');return JSON.parse(s);}
 function publicKey(pem,pin){const k=createPublicKey(pem);if(k.asymmetricKeyType!=='ec'||k.asymmetricKeyDetails?.namedCurve!=='prime256v1'||hash(k.export({type:'spki',format:'der'}))!==pin)throw Error('KEY_PIN');return k;}
 function sigCheck(k,p,s){if(typeof s!=='string'||!/^[A-Za-z0-9_-]{86}$/.test(s))throw Error('SIGNATURE');const b=Buffer.from(s,'base64url');if(b.length!==64||b.toString('base64url')!==s||!verify('sha256',Buffer.from(p),{key:k,dsaEncoding:'ieee-p1363'},b))throw Error('SIGNATURE');}
-export function openThresholdRecoveryGovernance(path,configText,initialize=false){
+export function openThresholdRecoveryGovernance(path,configText,initialize=false,readOnly=false){
+ if(typeof readOnly!=='boolean'||initialize&&readOnly)throw Error('READ_ONLY_MODE');
  gate();if(typeof path!=='string'||!path||path===':memory:')throw Error('DURABLE_PATH_REQUIRED');
  const c=parse(configText),initial=parse(c.initialConfig),q=parse(initial.archiveConfig),u=parse(q.custodyConfig),h=parse(u.handoffConfig),a=parse(h.availabilityConfig),p=parse(a.publicationConfig),v=parse(p.portableConfig),t=parse(v.trustText);
  const fixed=[t.issuerPin,t.authorityPin,t.attestorPin,t.sealPin,t.witnessPin,t.reviewerPin,v.reviewerPin,v.witnessPin,v.anchorPin,v.journalPin,v.custodyPin,v.quarantineWitnessPin,p.publisherPin,a.readerPin,h.observerPin,u.custodianPin,q.archivistPin];
@@ -45,10 +46,10 @@ export function openThresholdRecoveryGovernance(path,configText,initialize=false
  const identity=hash(JSON.stringify(['PALACO-CITADEL-RECOVERY-GOVERNANCE-IDENTITY-V40',hash(c.initialConfig),...fixed,rosterDigest(initialRoster),THRESHOLD,ROSTER_SIZE,c.custodyRevision,c.custodyHead,c.floorRevision,c.floorHead,c.archiveDigest,c.initialEnvelopeDigest]));
  const genesis=hash(JSON.stringify(['PALACO-CITADEL-RECOVERY-GOVERNANCE-GENESIS-V40',identity]));
  if(!initialize&&!existsSync(path))throw Error('JOURNAL_MISSING');if(initialize&&existsSync(path))throw Error('JOURNAL_EXISTS');
- const db=new DatabaseSync(path);
+ const db=new DatabaseSync(path,{readOnly});
  function tx(fn,write=false){db.exec(write?'BEGIN IMMEDIATE':'BEGIN');try{const r=fn();db.exec('COMMIT');return r;}catch(e){try{db.exec('ROLLBACK');}catch{}throw e;}}
  try{
- db.exec('PRAGMA busy_timeout=5000; PRAGMA synchronous=FULL;');
+ if(!readOnly)db.exec('PRAGMA busy_timeout=5000; PRAGMA synchronous=FULL;');
  if(initialize)tx(()=>{db.exec('CREATE TABLE governance_v40_identity(singleton INTEGER PRIMARY KEY CHECK(singleton=1),identity TEXT NOT NULL); CREATE TABLE governance_v40_records(epoch INTEGER PRIMARY KEY,transition TEXT NOT NULL,receipt TEXT NOT NULL,head TEXT NOT NULL);');db.prepare('INSERT INTO governance_v40_identity VALUES(1,?)').run(identity);},true);
  if(db.prepare('SELECT identity FROM governance_v40_identity WHERE singleton=1').get()?.identity!==identity)throw Error('IDENTITY_CONFLICT');
  }catch(e){db.close();throw e;}
@@ -94,11 +95,12 @@ export function openThresholdRecoveryGovernance(path,configText,initialize=false
  }
  function scan(){
  const ids=db.prepare('SELECT * FROM governance_v40_identity LIMIT 2').all();if(ids.length!==1||ids[0].singleton!==1||ids[0].identity!==identity)throw Error('IDENTITY_CONFLICT');
- let prior={epoch:0,head:genesis,active:root,roster:initialRoster,envelopeDigest:c.initialEnvelopeDigest},bytes=0;const used=new Set([...fixed,...initialRoster.keys(),root.pin,root.commitment]),retired=[],retiredGovernors=[];
+ let prior={epoch:0,head:genesis,active:root,roster:initialRoster,envelopeDigest:c.initialEnvelopeDigest},bytes=0;const used=new Set([...fixed,...initialRoster.keys(),root.pin,root.commitment]),retired=[],retiredGovernors=[],entries=[];
  for(const r of db.prepare('SELECT * FROM governance_v40_records ORDER BY epoch').iterate()){
  if((bytes+=Buffer.byteLength(r.transition)+Buffer.byteLength(r.receipt))>16*1024*1024)throw Error('LEDGER_LIMIT');
  const i=transition(prior,used,r.transition),head=authenticate(prior,i,r.receipt);
  if(r.epoch!==i.epoch||r.head!==head)throw Error('LEDGER_CONFLICT');
+ entries.push({epoch:i.epoch,previous:i.previous,head,decisionDigest:hash(JSON.stringify(JSON.parse(i.payload).slice(0,-1))),transitionDigest:i.transitionDigest,currentSigners:parse(r.receipt,16384).currentQuorum.map(x=>x.pin),action:i.action});
  if(i.action==='ROSTER'){
  for(const pin of prior.roster.keys())if(!i.nextRoster.has(pin))retiredGovernors.push(pin);
  for(const pin of i.nextRoster.keys())used.add(pin);
@@ -108,12 +110,12 @@ export function openThresholdRecoveryGovernance(path,configText,initialize=false
  if(i.next){used.add(i.next.pin);used.add(i.next.commitment);}
  prior={...prior,epoch:i.epoch,head,active:i.next,envelopeDigest:i.envelopeDigest};
  }
- }return {prior,used,retired,retiredGovernors,bytes};
+ }return {prior,used,retired,retiredGovernors,bytes,entries};
  }
  function current(epoch,head){const s=scan();if(s.prior.epoch!==epoch||s.prior.head!==head)throw Error('EXTERNAL_FLOOR');return s;}
  function describe(i){return {epoch:i.epoch,previous:i.previous,action:i.action,transitionDigest:i.transitionDigest,receiptPayload:i.payload,currentQuorumPayload:i.currentQuorumPayload,successorQuorumPayload:i.successorQuorumPayload,nextRosterPins:i.nextRoster?[...i.nextRoster.keys()]:null,nextRecoveryPin:i.next?.pin??null,envelopeDigest:i.envelopeDigest,identity,authorization:'DENY'};}
  function prepare(epoch,head,transitionText){try{gate();return tx(()=>{const s=current(epoch,head),i=transition(s.prior,s.used,transitionText);return {state:'PREPARED_RECOVERY_GOVERNANCE_EVIDENCE_ONLY',...describe(i)};});}catch{return deny('PREPARE_FAILURE');}}
- function commit(epoch,head,transitionText,receiptText,envelopeText=null,keyHex=null){try{gate();return tx(()=>{
+ function commit(epoch,head,transitionText,receiptText,envelopeText=null,keyHex=null){if(readOnly)return deny('READ_ONLY_MODE');try{gate();return tx(()=>{
  const s=current(epoch,head),i=transition(s.prior,s.used,transitionText),nextHead=authenticate(s.prior,i,receiptText);
  if(i.next)proof(i.next,envelopeText,keyHex,i.envelopeDigest);else if(envelopeText!==null||keyHex!==null)throw Error('REVOCATION_INPUT');
  if(s.bytes+Buffer.byteLength(transitionText)+Buffer.byteLength(receiptText)>16*1024*1024)throw Error('LEDGER_LIMIT');
@@ -126,5 +128,9 @@ export function openThresholdRecoveryGovernance(path,configText,initialize=false
  const r=proof(prior.active,envelopeText,keyHex,prior.envelopeDigest);
  return {...r,state:'VERIFIED_GOVERNED_RECOVERY_EVIDENCE_ONLY',epoch:prior.epoch,governanceHead:prior.head,governanceIdentity:identity,authorization:'DENY'};
  });}catch{return deny('RECOVERY_FAILURE');}}
- return Object.freeze({identity,genesis,prepare,commit,inspect,verifyRecovery,close:()=>db.close()});
+ function exportVerifiedHistory(epoch,head){try{gate();return tx(()=>{
+ const s=current(epoch,head);
+ return {state:'VERIFIED_GOVERNANCE_SIGNATURE_HISTORY_EVIDENCE_ONLY',identity,genesis,epoch,head,entries:s.entries,usedPins:[...s.used].sort(),authorization:'DENY'};
+ });}catch{return deny('HISTORY_EXPORT_FAILURE');}}
+ return Object.freeze({identity,genesis,prepare,commit,inspect,verifyRecovery,exportVerifiedHistory,close:()=>db.close()});
 }
