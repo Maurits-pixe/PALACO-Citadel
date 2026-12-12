@@ -57,7 +57,7 @@ export function openThresholdRecoveryGovernance(path,configText,initialize=false
  function tx(fn,write=false){db.exec(write?'BEGIN IMMEDIATE':'BEGIN');try{const r=fn();db.exec('COMMIT');return r;}catch(e){try{db.exec('ROLLBACK');}catch{}throw e;}}
  try{
  if(!readOnly)db.exec('PRAGMA busy_timeout=5000; PRAGMA synchronous=FULL;');
- if(initialize)tx(()=>{db.exec('CREATE TABLE governance_v40_identity(singleton INTEGER PRIMARY KEY CHECK(singleton=1),identity TEXT NOT NULL); CREATE TABLE governance_v40_records(epoch INTEGER PRIMARY KEY,transition TEXT NOT NULL,receipt TEXT NOT NULL,head TEXT NOT NULL);');db.prepare('INSERT INTO governance_v40_identity VALUES(1,?)').run(identity);},true);
+ if(initialize)tx(()=>{db.exec('CREATE TABLE governance_v40_identity(singleton INTEGER PRIMARY KEY CHECK(singleton=1),identity TEXT NOT NULL); CREATE TABLE governance_v40_records(epoch INTEGER PRIMARY KEY,transition TEXT NOT NULL,receipt TEXT NOT NULL,head TEXT NOT NULL);');db.prepare('INSERT INTO governance_v40_identity VALUES(1,?)').run(identity);if(policy!==null)db.exec('CREATE TABLE governance_v44_permits(epoch INTEGER PRIMARY KEY,permit TEXT NOT NULL)');},true);
  if(db.prepare('SELECT identity FROM governance_v40_identity WHERE singleton=1').get()?.identity!==identity)throw Error('IDENTITY_CONFLICT');
  }catch(e){db.close();throw e;}
  function proof(desc,text,keyHex,expectedDigest){
@@ -100,6 +100,15 @@ export function openThresholdRecoveryGovernance(path,configText,initialize=false
  }
  return hash(JSON.stringify([i.payload,r.currentQuorum,r.successorQuorum,r.oldSignature,r.newSignature]));
  }
+ function verifyWriterPermit(i,nextHead,receiptText,writerPermit){
+ if(policy!==null){
+ const permit=parse(writerPermit,4096);
+ if(!permit||Object.keys(permit).sort().join(',')!=='custodyHead,custodyIdentity,custodyRevision,intentToken,signature'||![permit.custodyHead,permit.custodyIdentity,permit.intentToken].every(hex)||!Number.isSafeInteger(permit.custodyRevision)||permit.custodyRevision<1||permit.custodyRevision>100)throw Error('WRITER_PERMIT');
+ const payload=JSON.stringify(['PALACO-CITADEL-EXCLUSIVE-WRITER-PERMIT-V44',identity,policy.writerPin,i.epoch,i.previous,nextHead,i.transitionDigest,hash(receiptText),permit.custodyIdentity,permit.custodyRevision,permit.custodyHead,permit.intentToken]);
+ sigCheck(writer,payload,permit.signature);
+ }else if(writerPermit!==null)throw Error('UNEXPECTED_WRITER_PERMIT');
+ }
+
  function scan(){
  const ids=db.prepare('SELECT * FROM governance_v40_identity LIMIT 2').all();if(ids.length!==1||ids[0].singleton!==1||ids[0].identity!==identity)throw Error('IDENTITY_CONFLICT');
  let prior={epoch:0,head:genesis,active:root,roster:initialRoster,envelopeDigest:c.initialEnvelopeDigest},bytes=0;const used=new Set([...fixed,...initialRoster.keys(),root.pin,root.commitment]),retired=[],retiredGovernors=[],entries=[];
@@ -107,6 +116,7 @@ export function openThresholdRecoveryGovernance(path,configText,initialize=false
  if((bytes+=Buffer.byteLength(r.transition)+Buffer.byteLength(r.receipt))>16*1024*1024)throw Error('LEDGER_LIMIT');
  const i=transition(prior,used,r.transition),head=authenticate(prior,i,r.receipt);
  if(r.epoch!==i.epoch||r.head!==head)throw Error('LEDGER_CONFLICT');
+ if(policy!==null){const permit=db.prepare('SELECT permit FROM governance_v44_permits WHERE epoch=?').get(r.epoch);verifyWriterPermit(i,head,r.receipt,permit?.permit);bytes+=Buffer.byteLength(permit.permit);if(bytes>16*1024*1024)throw Error('LEDGER_LIMIT');}
  entries.push({epoch:i.epoch,previous:i.previous,head,decisionDigest:hash(JSON.stringify(JSON.parse(i.payload).slice(0,-1))),transitionDigest:i.transitionDigest,currentSigners:parse(r.receipt,16384).currentQuorum.map(x=>x.pin),action:i.action});
  if(i.action==='ROSTER'){
  for(const pin of prior.roster.keys())if(!i.nextRoster.has(pin))retiredGovernors.push(pin);
@@ -117,22 +127,20 @@ export function openThresholdRecoveryGovernance(path,configText,initialize=false
  if(i.next){used.add(i.next.pin);used.add(i.next.commitment);}
  prior={...prior,epoch:i.epoch,head,active:i.next,envelopeDigest:i.envelopeDigest};
  }
- }return {prior,used,retired,retiredGovernors,bytes,entries};
+ }
+ if(policy!==null&&db.prepare('SELECT count(*) AS n FROM governance_v44_permits').get().n!==prior.epoch)throw Error('PERMIT_CARDINALITY');
+ return {prior,used,retired,retiredGovernors,bytes,entries};
  }
  function current(epoch,head){const s=scan();if(s.prior.epoch!==epoch||s.prior.head!==head)throw Error('EXTERNAL_FLOOR');return s;}
  function describe(i){return {epoch:i.epoch,previous:i.previous,action:i.action,transitionDigest:i.transitionDigest,receiptPayload:i.payload,currentQuorumPayload:i.currentQuorumPayload,successorQuorumPayload:i.successorQuorumPayload,nextRosterPins:i.nextRoster?[...i.nextRoster.keys()]:null,nextRecoveryPin:i.next?.pin??null,envelopeDigest:i.envelopeDigest,identity,authorization:'DENY'};}
  function prepare(epoch,head,transitionText){try{gate();return tx(()=>{const s=current(epoch,head),i=transition(s.prior,s.used,transitionText);return {state:'PREPARED_RECOVERY_GOVERNANCE_EVIDENCE_ONLY',...describe(i)};});}catch{return deny('PREPARE_FAILURE');}}
  function commit(epoch,head,transitionText,receiptText,envelopeText=null,keyHex=null,writerPermit=null){if(readOnly)return deny('READ_ONLY_MODE');try{gate();return tx(()=>{
  const s=current(epoch,head),i=transition(s.prior,s.used,transitionText),nextHead=authenticate(s.prior,i,receiptText);
- if(policy!==null){
- const permit=parse(writerPermit,4096);
- if(!permit||Object.keys(permit).sort().join(',')!=='custodyHead,custodyIdentity,custodyRevision,intentToken,signature'||![permit.custodyHead,permit.custodyIdentity,permit.intentToken].every(hex)||!Number.isSafeInteger(permit.custodyRevision)||permit.custodyRevision<1||permit.custodyRevision>100)throw Error('WRITER_PERMIT');
- const payload=JSON.stringify(['PALACO-CITADEL-EXCLUSIVE-WRITER-PERMIT-V44',identity,policy.writerPin,i.epoch,i.previous,nextHead,i.transitionDigest,hash(receiptText),permit.custodyIdentity,permit.custodyRevision,permit.custodyHead,permit.intentToken]);
- sigCheck(writer,payload,permit.signature);
- }else if(writerPermit!==null)throw Error('UNEXPECTED_WRITER_PERMIT');
+ verifyWriterPermit(i,nextHead,receiptText,writerPermit);
  if(i.next)proof(i.next,envelopeText,keyHex,i.envelopeDigest);else if(envelopeText!==null||keyHex!==null)throw Error('REVOCATION_INPUT');
- if(s.bytes+Buffer.byteLength(transitionText)+Buffer.byteLength(receiptText)>16*1024*1024)throw Error('LEDGER_LIMIT');
+ if(s.bytes+Buffer.byteLength(transitionText)+Buffer.byteLength(receiptText)+(writerPermit===null?0:Buffer.byteLength(writerPermit))>16*1024*1024)throw Error('LEDGER_LIMIT');
  db.prepare('INSERT INTO governance_v40_records VALUES(?,?,?,?)').run(i.epoch,transitionText,receiptText,nextHead);
+ if(policy!==null)db.prepare('INSERT INTO governance_v44_permits VALUES(?,?)').run(i.epoch,writerPermit);
  return {state:i.action==='ROSTER'?'COMMITTED_GOVERNANCE_ROSTER_EVIDENCE_ONLY':i.next?'COMMITTED_KEY_ROTATION_EVIDENCE_ONLY':'COMMITTED_TERMINAL_REVOCATION_EVIDENCE_ONLY',...describe(i),head:nextHead};
  },true);}catch{return deny('COMMIT_FAILURE');}}
  function inspect(epoch,head){try{gate();return tx(()=>{const {prior,retired,retiredGovernors}=current(epoch,head);return {state:'VERIFIED_RECOVERY_GOVERNANCE_EVIDENCE_ONLY',epoch:prior.epoch,head:prior.head,activeRecoveryPin:prior.active?.pin??null,activeEncryptionCommitment:prior.active?.commitment??null,envelopeDigest:prior.envelopeDigest,retired,retiredGovernors,rosterPins:[...prior.roster.keys()],threshold:THRESHOLD,identity,authorization:'DENY'};});}catch{return deny('INSPECT_FAILURE');}}
