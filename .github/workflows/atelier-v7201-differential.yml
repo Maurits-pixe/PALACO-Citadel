@@ -1,0 +1,29 @@
+name: Atelier v7.201 differential verification DRAFT
+on:
+  pull_request:
+    paths:
+      - 'atelier/github-differential-*-v7201.cjs'
+      - '.github/workflows/atelier-v7201-differential.yml'
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  differential:
+    runs-on: ubuntu-latest
+    timeout-minutes: 35
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/checkout@v4
+        with:
+          ref: '2d922880c3068f43aee78ae170a7b07beaa6643c'
+          path: .palaco-differential-baseline
+          persist-credentials: false
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+      - name: Compare original and consolidated evidence under identical inputs
+        env:
+          PALACO_DIFFERENTIAL_BASELINE: ${{ github.workspace }}/.palaco-differential-baseline
+        run: node --test atelier/github-differential-verification-v7201.cjs
