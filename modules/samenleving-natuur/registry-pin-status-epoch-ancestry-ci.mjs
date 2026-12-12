@@ -52,7 +52,7 @@ function replayStatus(path,trustText,epoch,head){
  }catch{return deny('READ_ONLY_LEDGER_FAILURE');}finally{if(db)db.close();}
 }
 
-export function inspectStatusEpochAncestry(path,statusPath,trustText,reviewerPem,reviewerPin,witnessPem,witnessPin,checkpointText,expectedSequence,expectedHead,anchorText,anchorPem,anchorPin,floorEpoch,floorHead){
+export function inspectStatusEpochAncestry(path,statusPath,trustText,reviewerPem,reviewerPin,witnessPem,witnessPin,checkpointText,expectedSequence,expectedHead,anchorText,anchorPem,anchorPin,floorEpoch,floorHead,requiredPredecessorText=null){
  let db;
  try{
  if(process.env.CITADEL_EPHEMERAL_CI_ONLY!=='1')throw Error('CI_ONLY');
@@ -72,6 +72,8 @@ export function inspectStatusEpochAncestry(path,statusPath,trustText,reviewerPem
  if(!Number.isSafeInteger(c0.epoch)||c0.epoch<floorEpoch||!hex(c0.statusHead))return deny('FLOOR_CONFLICT');
  const history=replayStatus(statusPath,trustText,c0.epoch,c0.statusHead);
  if(history.state!=='VERIFIED_CLEAR_EVIDENCE_ONLY'||history.members.get(floorEpoch)?.head!==floorHead)return deny('STATUS_ANCESTRY_CONFLICT');
+ const required=requiredPredecessorText===null?null:parse(requiredPredecessorText);
+ if(required!==null&&(!required||Object.keys(required).sort().join(',')!=='head,sequence'||!Number.isSafeInteger(required.sequence)||required.sequence<1||!hex(required.head)))return deny('INVALID_REQUIRED_PREDECESSOR');
  db.exec('BEGIN');
  function trustMatches(text){const c=parse(text);return c.identity===t.identity&&['issuerPin','authorityPin','attestorPin','sealPin','witnessPin','reviewerPin'].every(k=>c[k]===t[k]);}
  function payload(r){return ['PALACO-CITADEL-SNAPSHOT-SUCCESSION-V25',identity,r.sequence,r.previous,r.challenge,hash(r.trust),hash(r.status),hash(r.expectation),hash(r.bundle)];}
@@ -94,10 +96,12 @@ export function inspectStatusEpochAncestry(path,statusPath,trustText,reviewerPem
  for(const r of db.prepare('SELECT * FROM issuance_v25_snapshots ORDER BY sequence').iterate()){
  if(prior.sequence>=1000||(bytes+=size(r))>32*1024*1024||seen.has(r.challenge))throw Error('LEDGER_LIMIT_OR_REPLAY');
  prior=validate(r,prior);seen.add(r.challenge);
+ if(required&&prior.sequence===required.sequence&&prior.head!==required.head)throw Error('REQUIRED_PREDECESSOR_CONFLICT');
  }return {prior,bytes,seen};
  }
 
  const {prior}=scan();
+ if(required&&required.sequence>prior.sequence)return deny('REQUIRED_PREDECESSOR_MISSING');
  if(!Number.isSafeInteger(expectedSequence)||expectedSequence<1||prior.sequence!==expectedSequence||prior.head!==expectedHead)return deny('ANCHOR_CONFLICT');
  const c=parse(checkpointText);
  if(c.sequence!==prior.sequence||c.head!==prior.head||c.epoch!==prior.epoch||c.statusHead!==prior.statusHead)return deny('CHECKPOINT_CONFLICT');
