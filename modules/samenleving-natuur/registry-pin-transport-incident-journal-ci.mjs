@@ -2,7 +2,7 @@
 import {createHash,createPublicKey,verify,randomBytes} from 'node:crypto';
 import {DatabaseSync} from 'node:sqlite';
 import {existsSync} from 'node:fs';
-import {retrieveAuthenticatedReadback} from './registry-pin-authenticated-readback-https-ci.mjs';
+import {retrieveAuthenticatedReadback,verifyReadbackWire} from './registry-pin-authenticated-readback-https-ci.mjs';
 const hash=x=>createHash('sha256').update(x).digest('hex');
 const hex=x=>typeof x==='string'&&/^[a-f0-9]{64}$/.test(x);
 const deny=reason=>({state:'DENY',reason,authorization:'DENY'});
@@ -16,12 +16,12 @@ function validateResult(text){
  if(r?.kind==='FAILURE'){
  if(Object.keys(r).sort().join(',')!=='kind,reason'||!failures.has(r.reason))throw Error('FAILURE_CONTEXT');
  }else if(r?.kind==='RESPONSE'){
- if(Object.keys(r).sort().join(',')!=='bundle,checkpoint,kind,receiptText,responseText,wireDigest'||!hex(r.wireDigest)||typeof r.responseText!=='string'||Buffer.byteLength(r.responseText)>4096)throw Error('RESPONSE_CONTEXT');
- for(const [x,max] of [[r.bundle,9*1024*1024],[r.checkpoint,262144],[r.receiptText,262144]])if(x!==null&&(typeof x!=='string'||Buffer.byteLength(x)>max))throw Error('COMPONENT_LIMIT');
+ if(Object.keys(r).sort().join(',')!=='kind,wireDigest,wireText'||verifyReadbackWire(r.wireText,r.wireDigest).state!=='VERIFIED_READBACK_WIRE_EVIDENCE_ONLY')throw Error('RESPONSE_CONTEXT');
  }else throw Error('RESULT_CONTEXT');
  return r;
 }
-export function openTransportIncidentJournal(path,configText,initialize=false){
+export function openTransportIncidentJournal(path,configText,initialize=false,readOnly=false){
+ if(typeof readOnly!=='boolean'||initialize&&readOnly)throw Error('READ_ONLY_MODE');
  gate();
  if(typeof path!=='string'||!path||path===':memory:')throw Error('DURABLE_PATH_REQUIRED');
  const c=parse(configText),a=parse(c.availabilityConfig),p=parse(a.publicationConfig),v=parse(p.portableConfig),t=parse(v.trustText),i=parse(c.challengeText);
@@ -34,10 +34,10 @@ export function openTransportIncidentJournal(path,configText,initialize=false){
  const genesis=hash(JSON.stringify(['PALACO-CITADEL-TRANSPORT-INCIDENT-GENESIS-V34',identity]));
  if(!initialize&&!existsSync(path))throw Error('JOURNAL_MISSING');
  if(initialize&&existsSync(path))throw Error('JOURNAL_ALREADY_EXISTS');
- const db=new DatabaseSync(path);
+ const db=new DatabaseSync(path,{readOnly});
  function tx(fn,write=false){db.exec(write?'BEGIN IMMEDIATE':'BEGIN');try{const r=fn();db.exec('COMMIT');return r;}catch(e){try{db.exec('ROLLBACK');}catch{}throw e;}}
  try{
- db.exec('PRAGMA busy_timeout=5000; PRAGMA synchronous=FULL;');
+ if(!readOnly)db.exec('PRAGMA busy_timeout=5000; PRAGMA synchronous=FULL;');
  if(initialize)tx(()=>{db.exec('CREATE TABLE transport_v34_identity(singleton INTEGER PRIMARY KEY CHECK(singleton=1),identity TEXT NOT NULL); CREATE TABLE transport_v34_records(sequence INTEGER PRIMARY KEY CHECK(sequence>0),nonce TEXT UNIQUE NOT NULL,result TEXT NOT NULL,receipt TEXT NOT NULL,head TEXT NOT NULL); CREATE TABLE transport_v34_pending(singleton INTEGER PRIMARY KEY CHECK(singleton=1),sequence INTEGER NOT NULL,previous TEXT NOT NULL,nonce TEXT NOT NULL,phase TEXT NOT NULL,result TEXT,token TEXT NOT NULL);');db.prepare('INSERT INTO transport_v34_identity VALUES(1,?)').run(identity);},true);
  if(db.prepare('SELECT identity FROM transport_v34_identity WHERE singleton=1').get()?.identity!==identity)throw Error('IDENTITY_CONFLICT');
  }catch(e){db.close();throw e;}
@@ -80,7 +80,7 @@ export function openTransportIncidentJournal(path,configText,initialize=false){
  function describe(a){return {sequence:a.sequence,previous:a.previous,attemptId:a.attemptId,phase:a.phase,token:a.token,resultText:a.resultText,resultDigest:a.resultDigest,receiptPayload:a.phase==='CAPTURED'?payload(a):null,identity,authorization:'DENY'};}
  function update(a){db.prepare('UPDATE transport_v34_pending SET phase=?,result=?,token=? WHERE singleton=1').run(a.phase,a.resultText,a.token);}
  function inspect(sequence,head,token){try{gate();return tx(()=>{const s=current(sequence,head,token);return {state:'VERIFIED_TRANSPORT_JOURNAL_EVIDENCE_ONLY',...s.prior,pending:s.pending?describe(s.pending):null,identity,authorization:'DENY'};});}catch{return deny('INSPECT_FAILURE');}}
- function prepare(sequence,head,token){try{gate();return tx(()=>{
+ function prepare(sequence,head,token){if(readOnly)return deny('READ_ONLY_MODE');try{gate();return tx(()=>{
  const s=current(sequence,head,token);
  if(s.pending)return {state:'PREPARED_TRANSPORT_EVIDENCE_ONLY',...describe(s.pending)};
  if(s.bytes+MAX_RESULT+4096>MAX_TOTAL)return deny('LEDGER_LIMIT');
@@ -90,6 +90,7 @@ export function openTransportIncidentJournal(path,configText,initialize=false){
  return {state:'PREPARED_TRANSPORT_EVIDENCE_ONLY',...describe(a)};
  },true);}catch{return deny('PREPARE_FAILURE');}}
  async function run(sequence,head,token,availabilityJournal){
+ if(readOnly)return deny('READ_ONLY_MODE');
  let running;
  try{
  gate();running=tx(()=>{
@@ -99,7 +100,7 @@ export function openTransportIncidentJournal(path,configText,initialize=false){
  const next=attempt(s.prior,a.nonce,'RUNNING',null);update(next);return next;
  },true);
  const r=await retrieveAuthenticatedReadback(c.transportConfig,i);
- let text=JSON.stringify(r.state==='AUTHENTICATED_READBACK_TRANSPORT_EVIDENCE_ONLY'?{kind:'RESPONSE',bundle:r.bundle,checkpoint:r.checkpoint,receiptText:r.receiptText,responseText:r.responseText,wireDigest:r.wireDigest}:{kind:'FAILURE',reason:failures.has(r.reason)?r.reason:'HTTPS_FAILURE'});
+ let text=JSON.stringify(r.state==='AUTHENTICATED_READBACK_TRANSPORT_EVIDENCE_ONLY'?{kind:'RESPONSE',wireText:r.wireText,wireDigest:r.wireDigest}:{kind:'FAILURE',reason:failures.has(r.reason)?r.reason:'HTTPS_FAILURE'});
  if(Buffer.byteLength(text)>MAX_RESULT)text=JSON.stringify({kind:'FAILURE',reason:'CAPTURE_LIMIT'});
  gate();return tx(()=>{
  const s=current(sequence,head,running.token),a=attempt(s.prior,running.nonce,'CAPTURED',text);update(a);
@@ -107,11 +108,11 @@ export function openTransportIncidentJournal(path,configText,initialize=false){
  },true);
  }catch{return deny('ATTEMPT_FAILURE');}
  }
- function interrupt(sequence,head,token){try{gate();return tx(()=>{
+ function interrupt(sequence,head,token){if(readOnly)return deny('READ_ONLY_MODE');try{gate();return tx(()=>{
  const s=current(sequence,head,token);if(s.pending?.phase!=='RUNNING')return deny('RUNNING_REQUIRED');
  const a=attempt(s.prior,s.pending.nonce,'CAPTURED',JSON.stringify({kind:'FAILURE',reason:'INTERRUPTED'}));update(a);return {state:'CAPTURED_TRANSPORT_EVIDENCE_ONLY',...describe(a)};
  },true);}catch{return deny('INTERRUPT_FAILURE');}}
- function seal(sequence,head,token,receiptText){try{gate();return tx(()=>{
+ function seal(sequence,head,token,receiptText){if(readOnly)return deny('READ_ONLY_MODE');try{gate();return tx(()=>{
  const s=current(sequence,head,token),a=s.pending;if(a?.phase!=='CAPTURED')return deny('CAPTURE_REQUIRED');
  const next=receipt(a,receiptText);
  db.prepare('INSERT INTO transport_v34_records VALUES(?,?,?,?,?)').run(a.sequence,a.nonce,a.resultText,receiptText,next);
@@ -126,5 +127,6 @@ export function openTransportIncidentJournal(path,configText,initialize=false){
  const a=s.records.get(attemptId);if(!a)return deny('ATTEMPT_UNKNOWN');
  return {state:'RECOVERED_TRANSPORT_RECEIPT_EVIDENCE_ONLY',...describe(a),head:a.head,receiptText:a.receiptText};
  });}catch{return deny('RECOVERY_FAILURE');}}
- return Object.freeze({identity,genesis,inspect,prepare,run,interrupt,seal,recover,close:()=>db.close()});
+ function readSealed(sequence,head,attemptId){try{gate();return tx(()=>{const s=current(sequence,head,null),a=s.records.get(attemptId);if(!a)return deny('ATTEMPT_UNKNOWN');return {state:'VERIFIED_SEALED_TRANSPORT_EVIDENCE_ONLY',...describe(a),head:a.head,receiptText:a.receiptText,challengeText:c.challengeText,transportDigest};});}catch{return deny('SEALED_READ_FAILURE');}}
+ return Object.freeze({identity,genesis,inspect,prepare,run,interrupt,seal,recover,readSealed,close:()=>db.close()});
 }
