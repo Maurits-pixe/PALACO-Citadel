@@ -56,7 +56,7 @@ function readDataset(path,kind,budget){
  if(size.n>max||size.bytes>MAX_ARCHIVE-budget.bytes)throw Error('TABLE_LIMIT');
  const rows=[];
  for(const r of db.prepare('SELECT '+names.join(',')+' FROM '+table+' ORDER BY '+names[0]+' LIMIT '+(max+1)).iterate()){
- const row=names.map(n=>r[n]);checkRow(row,cols,budget);rows.push(row);
+ const row=names.map(n=>r[n]);checkRow(row,cols,budget);if(row[0]!==rows.length+1)throw Error('ROW_ORDER');rows.push(row);
  }
  if(rows.length!==size.n||(table.endsWith('_identity')&&rows.length!==1))throw Error('TABLE_CONTEXT');
  data.push(rows);
@@ -73,7 +73,7 @@ function restoreDataset(path,kind,data,budget){
  if(!Array.isArray(rows)||rows.length>max||(table.endsWith('_identity')&&rows.length!==1))throw Error('TABLE_CONTEXT');
  db.exec('CREATE TABLE '+table+'('+cols.map(([name,type],i)=>name+' '+(type==='i'?'INTEGER':'TEXT')+(i===0?' PRIMARY KEY':' NOT NULL')).join(',')+')');
  const insert=db.prepare('INSERT INTO '+table+' VALUES('+cols.map(()=>'?').join(',')+')');
- for(const row of rows){checkRow(row,cols,budget);insert.run(...row);}
+ for(const [index,row] of rows.entries()){checkRow(row,cols,budget);if(row[0]!==index+1)throw Error('ROW_ORDER');insert.run(...row);}
  }
  db.exec('COMMIT');
  }finally{db.close();}
