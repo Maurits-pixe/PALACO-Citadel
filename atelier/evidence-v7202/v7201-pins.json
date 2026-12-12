@@ -1,0 +1,13 @@
+{
+  "repository": "Maurits-pixe/PALACO-Citadel",
+  "workflow_path": ".github/workflows/atelier-v7201-differential.yml",
+  "workflow_id": 450543957,
+  "run_id": 48906266581,
+  "run_attempt": 1,
+  "job_id": 150409855055,
+  "head_sha": "b9e234cf653373c8a0d7a49466549d188ded1c39",
+  "checkout_sha": "43326fc4ba13f7dbe82b662e161d4fd94efeb0cd",
+  "checkout_tree_sha": "33e5cce7d3acbba284442c510439537d768dfd16",
+  "baseline_sha": "2d922880c3068f43aee78ae170a7b07beaa6643c",
+  "excerpt_sha256": "fcf4a44ad841f8b73d0a19ffb56cfb1b819f820e47588c614edd220ac8fcfc25"
+}
