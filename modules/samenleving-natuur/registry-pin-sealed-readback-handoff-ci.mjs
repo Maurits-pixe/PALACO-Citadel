@@ -13,7 +13,8 @@ function gate(){if(process.env.CITADEL_EPHEMERAL_CI_ONLY!=='1')throw Error('CI_O
 function parse(t,max=262144){if(typeof t!=='string'||Buffer.byteLength(t)>max)throw Error('INVALID_TRANSPORT');return JSON.parse(t);}
 function pin(pem){const k=createPublicKey(pem);if(k.asymmetricKeyType!=='ec'||k.asymmetricKeyDetails?.namedCurve!=='prime256v1')throw Error('KEY_TYPE');return hash(k.export({type:'spki',format:'der'}));}
 function sameFile(a,b){const x=statSync(a),y=statSync(b);return x.dev===y.dev&&x.ino===y.ino;}
-export function openReadbackHandoffJournal(path,publicationPath,configText,initialize=false){
+export function openReadbackHandoffJournal(path,publicationPath,configText,initialize=false,readOnly=false){
+ if(typeof readOnly!=='boolean'||initialize&&readOnly)throw Error('READ_ONLY_MODE');
  gate();
  if([path,publicationPath].some(x=>typeof x!=='string'||!x||x===':memory:')||path===publicationPath)throw Error('DURABLE_PATH_REQUIRED');
  const policy=parse(configText),c=parse(policy.availabilityConfig),p=parse(c.publicationConfig),v=parse(p.portableConfig),t=parse(v.trustText);
@@ -37,10 +38,10 @@ export function openReadbackHandoffJournal(path,publicationPath,configText,initi
  function recheckTarget(){if(sameFile(path,publicationPath)||digestTarget(readTarget())!==targetDigest)throw Error('PUBLICATION_TARGET_CHANGED');}
  const identity=hash(JSON.stringify(['PALACO-CITADEL-AVAILABILITY-IDENTITY-V32',targetDigest,c.readerPin]));
  const genesis=hash(JSON.stringify(['PALACO-CITADEL-HANDOFF-GENESIS-V35',identity,policy.observerPin,transportDigest]));
- const db=new DatabaseSync(path);
+ const db=new DatabaseSync(path,{readOnly});
  function tx(fn,write=false){db.exec(write?'BEGIN IMMEDIATE':'BEGIN');try{const r=fn();db.exec('COMMIT');return r;}catch(e){try{db.exec('ROLLBACK');}catch{}throw e;}}
  try{
- db.exec('PRAGMA busy_timeout=5000; PRAGMA synchronous=FULL;');
+ if(!readOnly)db.exec('PRAGMA busy_timeout=5000; PRAGMA synchronous=FULL;');
  if(initialize)tx(()=>{db.exec('CREATE TABLE handoff_v35_identity(singleton INTEGER PRIMARY KEY CHECK(singleton=1),identity TEXT NOT NULL,genesis TEXT NOT NULL); CREATE TABLE handoff_v35_records(sequence INTEGER PRIMARY KEY CHECK(sequence>0),challenge TEXT UNIQUE NOT NULL,response TEXT NOT NULL,link TEXT NOT NULL,head TEXT NOT NULL); CREATE TABLE handoff_v35_pending(singleton INTEGER PRIMARY KEY CHECK(singleton=1),sequence INTEGER NOT NULL,previous TEXT NOT NULL,challenge TEXT NOT NULL,digest TEXT NOT NULL);');db.prepare('INSERT INTO handoff_v35_identity VALUES(1,?,?)').run(identity,genesis);},true);
  if(db.prepare('SELECT genesis FROM handoff_v35_identity WHERE singleton=1').get()?.genesis!==genesis)throw Error('IDENTITY_CONFLICT');
  }catch(e){db.close();throw e;}
@@ -80,31 +81,31 @@ export function openReadbackHandoffJournal(path,publicationPath,configText,initi
  function scan(){
  const ids=db.prepare('SELECT * FROM handoff_v35_identity LIMIT 2').all();
  if(ids.length!==1||ids[0].singleton!==1||ids[0].identity!==identity||ids[0].genesis!==genesis)throw Error('IDENTITY_CONFLICT');
- let prior={sequence:0,head:genesis,status:null},pending=null,bytes=0;const seen=new Set();
+ let prior={sequence:0,head:genesis,status:null},pending=null,bytes=0;const seen=new Set(),entries=[];
  for(const r of db.prepare('SELECT * FROM handoff_v35_records ORDER BY sequence').iterate()){
  if(prior.sequence>=MAX_RECORDS||seen.has(r.challenge)||(bytes+=Buffer.byteLength(r.link)+Buffer.byteLength(r.response))>64*1024*1024)throw Error('LEDGER_LIMIT_OR_REPLAY');
  const i=challenge(prior,r.challenge),next=verifiedLink(i,r.link,r.response);
  if(r.sequence!==i.sequence||r.head!==next.head)throw Error('LEDGER_CONFLICT');
- prior={sequence:i.sequence,...next};seen.add(i.nonce);
+ prior={sequence:i.sequence,...next};seen.add(i.nonce);entries.push({challengeText:JSON.stringify(describe(i)),linkText:r.link,head:r.head,status:next.status});
  }
  const rows=db.prepare('SELECT * FROM handoff_v35_pending LIMIT 2').all();
  if(rows.length>1)throw Error('PENDING_CARDINALITY');
  if(rows.length){const r=rows[0];pending=challenge(prior,r.challenge);if(r.singleton!==1||seen.has(r.challenge)||r.sequence!==pending.sequence||r.previous!==pending.previous||r.digest!==pending.digest)throw Error('PENDING_CONFLICT');}
- return {prior,pending,seen,bytes};
+ return {prior,pending,seen,bytes,entries};
  }
  function current(sequence,head,pendingDigest){
  const s=scan();if(s.prior.sequence!==sequence||s.prior.head!==head||pendingDigest!==(s.pending?.digest??null))throw Error('EXTERNAL_FLOOR_CONFLICT');return s;
  }
  function describe(i){return {sequence:i.sequence,previous:i.previous,challenge:i.nonce,pendingDigest:i.digest,targetDigest,identity,authorization:'DENY'};}
  function inspect(sequence,head,pendingDigest){try{gate();return tx(()=>{const s=current(sequence,head,pendingDigest);return {state:'VERIFIED_AVAILABILITY_JOURNAL_EVIDENCE_ONLY',...s.prior,pending:s.pending?describe(s.pending):null,identity,authorization:'DENY'};});}catch{return deny('INSPECT_FAILURE');}}
- function stage(sequence,head,pendingDigest){try{gate();return tx(()=>{
+ function stage(sequence,head,pendingDigest){if(readOnly)return deny('READ_ONLY_MODE');try{gate();return tx(()=>{
  recheckTarget();const s=current(sequence,head,pendingDigest);if(s.pending)return {state:'STAGED_READBACK_EVIDENCE_ONLY',...describe(s.pending)};
  const nonce=randomBytes(32).toString('hex');if(s.seen.has(nonce))throw Error('NONCE_REUSE');
  const i=challenge(s.prior,nonce);
  db.prepare('INSERT INTO handoff_v35_pending VALUES(1,?,?,?,?)').run(i.sequence,i.previous,i.nonce,i.digest);
  return {state:'STAGED_READBACK_EVIDENCE_ONLY',...describe(i)};
  },true);}catch{return deny('STAGE_FAILURE');}}
- function finalizeFromTransport(sequence,head,pendingDigest,transportPath,transportSequence,transportHead,attemptId){try{gate();return tx(()=>{
+ function finalizeFromTransport(sequence,head,pendingDigest,transportPath,transportSequence,transportHead,attemptId){if(readOnly)return deny('READ_ONLY_MODE');try{gate();return tx(()=>{
  recheckTarget();const s=current(sequence,head,pendingDigest),i=s.pending;if(!i)return deny('PENDING_REQUIRED');
  if(sameFile(path,transportPath)||sameFile(publicationPath,transportPath))return deny('SOURCE_ALIAS');
  const config=JSON.stringify({availabilityConfig:policy.availabilityConfig,challengeText:JSON.stringify(describe(i)),transportConfig:policy.transportConfig,observerPem:policy.observerPem,observerPin:policy.observerPin});
@@ -122,5 +123,9 @@ export function openReadbackHandoffJournal(path,publicationPath,configText,initi
  db.prepare('DELETE FROM handoff_v35_pending WHERE singleton=1').run();
  return {state:'COMMITTED_SEALED_HANDOFF_EVIDENCE_ONLY',sequence:i.sequence,...next,pendingDigest:null,identity,authorization:'DENY'};
  },true);}catch{return deny('HANDOFF_FAILURE');}}
- return Object.freeze({identity,genesis,inspect,stage,finalizeFromTransport,close:()=>db.close()});
+ function exportVerifiedHandoffs(sequence,head){try{gate();return tx(()=>{
+ recheckTarget();const s=current(sequence,head,null);
+ return {state:'VERIFIED_HANDOFF_HISTORY_EVIDENCE_ONLY',identity,genesis,sequence,head,entries:s.entries,authorization:'DENY'};
+ });}catch{return deny('HISTORY_EXPORT_FAILURE');}}
+ return Object.freeze({identity,genesis,inspect,stage,finalizeFromTransport,exportVerifiedHandoffs,close:()=>db.close()});
 }
