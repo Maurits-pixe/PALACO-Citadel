@@ -128,5 +128,11 @@ export function openTransportIncidentJournal(path,configText,initialize=false,re
  return {state:'RECOVERED_TRANSPORT_RECEIPT_EVIDENCE_ONLY',...describe(a),head:a.head,receiptText:a.receiptText};
  });}catch{return deny('RECOVERY_FAILURE');}}
  function readSealed(sequence,head,attemptId){try{gate();return tx(()=>{const s=current(sequence,head,null),a=s.records.get(attemptId);if(!a)return deny('ATTEMPT_UNKNOWN');return {state:'VERIFIED_SEALED_TRANSPORT_EVIDENCE_ONLY',...describe(a),head:a.head,receiptText:a.receiptText,challengeText:c.challengeText,transportDigest};});}catch{return deny('SEALED_READ_FAILURE');}}
- return Object.freeze({identity,genesis,inspect,prepare,run,interrupt,seal,recover,readSealed,close:()=>db.close()});
+ function exportVerifiedHistory(sequence,head){try{gate();return tx(()=>{
+ const s=current(sequence,head,null);
+ const entries=Array.from(s.records.values(),a=>({sequence:a.sequence,previous:a.previous,nonce:a.nonce,attemptId:a.attemptId,head:a.head,resultDigest:a.resultDigest,receiptDigest:hash(a.receiptText)}));
+ const terminal=Array.from(s.records.values()).at(-1);
+ return {state:'VERIFIED_TRANSPORT_HISTORY_EVIDENCE_ONLY',identity,genesis,sequence,head,entries,terminal:terminal?{...describe(terminal),head:terminal.head,receiptText:terminal.receiptText}:null,authorization:'DENY'};
+ });}catch{return deny('HISTORY_EXPORT_FAILURE');}}
+ return Object.freeze({identity,genesis,inspect,prepare,run,interrupt,seal,recover,readSealed,exportVerifiedHistory,close:()=>db.close()});
 }
