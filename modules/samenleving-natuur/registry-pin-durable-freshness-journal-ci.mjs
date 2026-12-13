@@ -108,13 +108,15 @@ export function openDurableFreshnessJournal(path,configText,initialFloorText,ini
  function inspect(sequence,head,token){try{gate();return tx(()=>{
  const s=current(sequence,head,token);return {state:'VERIFIED_DURABLE_FRESHNESS_JOURNAL_EVIDENCE_ONLY',sequence,head,floor:s.prior.floor,last:s.prior.last,pending:s.pending?describe(s.pending):null,identity,authorization:'DENY'};
  });}catch{return deny('INSPECT_FAILURE');}}
- function exportConsumedProof(sequence,head){try{gate();return tx(()=>{
- const s=current(sequence,head,null);if(sequence<1||s.prior.last?.disposition!=='CONSUMED')throw Error('CONSUMED_REQUIRED');
+ function exportTerminalProof(sequence,head,disposition){try{gate();return tx(()=>{
+ const s=current(sequence,head,null);if(sequence<1||s.prior.last?.disposition!==disposition)throw Error('CONSUMED_REQUIRED');
  const row=db.prepare('SELECT * FROM freshness_v50_records WHERE sequence=?').get(sequence);
  const previous=sequence===1?genesis:db.prepare('SELECT head FROM freshness_v50_records WHERE sequence=?').get(sequence-1).head;
  const proofText=JSON.stringify({sequence,previous,head,registryIdentity:identity,initialFloorText,challengeText:row.challenge,historyText:row.history,rosterText:row.roster,receiptText:row.receipt});
  if(Buffer.byteLength(proofText)>4*1024*1024)throw Error('EXECUTION_PROOF_LIMIT');
- return {state:'EXPORTED_CONSUMED_FRESHNESS_PROOF_EVIDENCE_ONLY',sequence,head,identity,proofText,proofDigest:hash(proofText),authorization:'DENY'};
+ return {state:disposition==='CONSUMED'?'EXPORTED_CONSUMED_FRESHNESS_PROOF_EVIDENCE_ONLY':'EXPORTED_ABANDONED_FRESHNESS_PROOF_EVIDENCE_ONLY',sequence,head,identity,proofText,proofDigest:hash(proofText),authorization:'DENY'};
  });}catch{return deny('PROOF_EXPORT_FAILURE');}}
- return Object.freeze({identity,genesis,issue,consume,prepareAbandonment,abandon,inspect,exportConsumedProof,close:()=>db.close()});
+ function exportConsumedProof(sequence,head){return exportTerminalProof(sequence,head,'CONSUMED');}
+ function exportAbandonedProof(sequence,head){return exportTerminalProof(sequence,head,'ABANDONED');}
+ return Object.freeze({identity,genesis,issue,consume,prepareAbandonment,abandon,inspect,exportConsumedProof,exportAbandonedProof,close:()=>db.close()});
 }
