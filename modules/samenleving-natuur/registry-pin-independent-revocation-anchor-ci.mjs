@@ -114,5 +114,17 @@ export function openRevocationAnchorJournal(path,intentPath,custodyPath,leftPath
  const previous=revision===1?genesis:db.prepare('SELECT head FROM anchor_v47_records WHERE revision=?').get(revision-1).head;
  return {state:'EXPORTED_PORTABLE_REVOCATION_ANCHOR_EVIDENCE_ONLY',revision,head,identity,certificateText:JSON.stringify({revision,previous,head,manifestText:row.manifest,receiptText:row.receipt}),authorization:'DENY'};
  });}catch{return deny('CERTIFICATE_EXPORT_FAILURE');}}
- return Object.freeze({identity,genesis,prepare,commit,inspect,reconcile,exportPortableCertificate,close:()=>db.close()});
+ function exportPortableHistory(revision,head){try{gate();return tx(()=>{
+ const {prior}=current(revision,head);if(revision<1||!prior.manifest)throw Error('CHECKPOINT_REQUIRED');
+ let previous=genesis,bytes=0;const certificates=[];
+ for(const row of db.prepare('SELECT revision,manifest,receipt,head FROM anchor_v47_records ORDER BY revision').iterate()){
+ const certificate=JSON.stringify({revision:row.revision,previous,head:row.head,manifestText:row.manifest,receiptText:row.receipt});
+ if((bytes+=Buffer.byteLength(certificate))>64*1024*1024)throw Error('PORTABLE_HISTORY_LIMIT');
+ certificates.push(certificate);previous=row.head;
+ }
+ const historyText=JSON.stringify({schema:'palaco-citadel-revocation-history-v49',certificates});
+ if(Buffer.byteLength(historyText)>64*1024*1024)throw Error('PORTABLE_HISTORY_LIMIT');
+ return {state:'EXPORTED_PORTABLE_REVOCATION_HISTORY_EVIDENCE_ONLY',revision,head,identity,historyText,historyDigest:hash(historyText),authorization:'DENY'};
+ });}catch{return deny('HISTORY_EXPORT_FAILURE');}}
+ return Object.freeze({identity,genesis,prepare,commit,inspect,reconcile,exportPortableCertificate,exportPortableHistory,close:()=>db.close()});
 }
