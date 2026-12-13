@@ -7,6 +7,7 @@ import sys
 import tempfile
 import threading
 import unittest
+from unittest.mock import patch
 
 sys.path.insert(0,str(Path(__file__).resolve().parents[1]))
 from visitcard_audit_journal import ZERO_HASH
@@ -16,6 +17,7 @@ from visitcard_witness_outbox import initialize_outbox,enqueue,outbox_status
 from visitcard_recovery_claims import initialize_recovery_claims,claim_recovery,release_recovery
 from visitcard_witness_receipt import WitnessTrust
 from visitcard_witness_recovery_v18 import recover_once_verified,VerifiedRecoveryState
+from visitcard_witness_client import DeliveryResult, DeliveryState
 from cryptography.hazmat.primitives.asymmetric.ed25519 import Ed25519PrivateKey
 from cryptography.hazmat.primitives.serialization import Encoding,PublicFormat
 
@@ -52,10 +54,11 @@ class VerifiedRecoveryIntegrationTests(unittest.TestCase):
         signature=self.producer.sign(PROPOSAL_DOMAIN+_canonical(payload))
         return {"payload":payload,"signature":base64.urlsafe_b64encode(signature).rstrip(b"=").decode()}
 
-    def recovery(self,seq=2,approved=True,trust=None,port=None):
+    def recovery(self,seq=2,approved=True,trust=None,port=None,timeout_seconds=2.0):
         return recover_once_verified(self.outbox,"issuer.example",seq,
              self.trust if trust is None else trust,operator_approved=approved,
-             port=self.server.server_port if port is None else port)
+             port=self.server.server_port if port is None else port,
+             timeout_seconds=timeout_seconds)
 
     def test_valid_next_publication(self):
         self.assertTrue(enqueue(self.outbox,self.claim()))
@@ -112,8 +115,46 @@ class VerifiedRecoveryIntegrationTests(unittest.TestCase):
 
     def test_existing_ack_is_idempotent(self):
         self.assertTrue(enqueue(self.outbox,self.claim()))
-        self.assertEqual(self.recovery(),VerifiedRecoveryState.ACKNOWLEDGED)
-        self.assertEqual(self.recovery(),VerifiedRecoveryState.ACKNOWLEDGED)
+        # Only the setup publication gets the already-supported maximum
+        # transport timeout. Slow CI must not conflate first delivery with
+        # the local idempotence contract. No retry is performed.
+        self.assertEqual(self.recovery(timeout_seconds=10.0),
+                         VerifiedRecoveryState.ACKNOWLEDGED,
+                         "initial loopback publication did not complete")
+        self.assertEqual(outbox_status(self.outbox,"issuer.example",2),"ACKNOWLEDGED")
+        with patch("visitcard_witness_recovery_v18.read_current_head") as read, \
+             patch("visitcard_witness_recovery_v18.submit_local_witness") as submit:
+            self.assertEqual(self.recovery(),VerifiedRecoveryState.ACKNOWLEDGED,
+                             "existing acknowledgement must be returned locally")
+            read.assert_not_called()
+            submit.assert_not_called()
+        self.assertEqual(outbox_status(self.outbox,"issuer.example",2),"ACKNOWLEDGED")
+
+    def test_indeterminate_head_does_not_publish(self):
+        self.assertTrue(enqueue(self.outbox,self.claim()))
+        with patch("visitcard_witness_recovery_v18.read_current_head",return_value=None) as read, \
+             patch("visitcard_witness_recovery_v18.submit_local_witness") as submit:
+            self.assertEqual(self.recovery(),VerifiedRecoveryState.PENDING)
+            read.assert_called_once()
+            submit.assert_not_called()
+        self.assertEqual(outbox_status(self.outbox,"issuer.example",2),"PENDING")
+        token=claim_recovery(self.outbox,"issuer.example",2)
+        self.assertIsNotNone(token)
+        self.assertTrue(release_recovery(self.outbox,"issuer.example",2,token))
+
+    def test_indeterminate_delivery_never_retries_or_acknowledges(self):
+        self.assertTrue(enqueue(self.outbox,self.claim()))
+        with patch("visitcard_witness_recovery_v18.read_current_head",
+                   return_value=(1,"a"*64)) as read, \
+             patch("visitcard_witness_recovery_v18.submit_local_witness",
+                   return_value=DeliveryResult(DeliveryState.PENDING)) as submit:
+            self.assertEqual(self.recovery(),VerifiedRecoveryState.PENDING)
+            read.assert_called_once()
+            submit.assert_called_once()
+        self.assertEqual(outbox_status(self.outbox,"issuer.example",2),"PENDING")
+        token=claim_recovery(self.outbox,"issuer.example",2)
+        self.assertIsNotNone(token)
+        self.assertTrue(release_recovery(self.outbox,"issuer.example",2,token))
 
     def test_outbox_remains_immutable_after_conflict(self):
         proposal=self.claim(previous="f"*64)
