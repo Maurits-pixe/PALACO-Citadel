@@ -353,7 +353,7 @@ async function dualWriterFixture(t){
  const p=a.prepare(seq,head,r.sequence,r.head);assert.equal(p.state,'PREPARED_EXECUTION_ATTESTATION_EVIDENCE_ONLY');
  const receiptText=JSON.stringify({evidenceDigest:p.evidenceDigest,signature:attestor.sign(JSON.parse(p.receiptPayload))});
  const sealed=a.commit(seq,head,r.sequence,r.head,receiptText);assert.equal(sealed.state,'COMMITTED_EXECUTION_ATTESTATION_EVIDENCE_ONLY');
- return {sealed,text:JSON.stringify({evidenceText:p.evidenceText,head:sealed.head,previous:p.previous,receiptText})};
+ const cert=a.recoverFinalityCertificate(sealed.sequence,sealed.head);assert.equal(cert.state,'VERIFIED_EXECUTION_FINALITY_CERTIFICATE_EVIDENCE_ONLY');return {sealed,text:cert.certificateText};
  };
  function replicate(epoch){
  const l=new DatabaseSync(f.leftPath,{readOnly:true}),r=new DatabaseSync(f.rightPath);
