@@ -36,9 +36,16 @@ export function openDurableFreshnessJournal(path,configText,initialFloorText,ini
  const token=hash(JSON.stringify(['PALACO-CITADEL-FRESHNESS-CHALLENGE-V50',identity,sequence,prior.head,hash(text)]));
  return {c,text,token,sequence,previous:prior.head};
  }
- function verifyEvidence(prior,i,historyText,rosterText,receiptText){
- const h=parse(historyText,64*1024*1024),list=parse(rosterText,2*1024*1024);parse(receiptText,4096);
- const v=verifyExternalFreshness(configText,historyText,rosterText,i.c.expected,receiptText);
+ function abandonmentExpected(i,reason){
+ if(!['SUPERSEDED','INTENT_CANCELLED','OPERATOR_ABORT'].includes(reason))throw Error('ABANDONMENT_REASON');
+ return {...i.c.expected,nonce:hash(JSON.stringify(['PALACO-CITADEL-ABANDON-FRESHNESS-V53',identity,i.sequence,i.previous,i.token,i.c.scope,i.c.expected.nonce,reason]))};
+ }
+ function verifyEvidence(prior,i,historyText,rosterText,receiptText,allowAbandonment=false){
+ const h=parse(historyText,64*1024*1024),list=parse(rosterText,2*1024*1024),receipt=parse(receiptText,4096);
+ const abandoned=receipt&&Object.hasOwn(receipt,'abandonmentReceipt');
+ if(abandoned&&(!allowAbandonment||Object.keys(receipt).sort().join(',')!=='abandonmentReceipt,reason'))throw Error('ABANDONMENT_CONTEXT');
+ const expected=abandoned?abandonmentExpected(i,receipt.reason):i.c.expected;
+ const v=verifyExternalFreshness(configText,historyText,rosterText,expected,abandoned?receipt.abandonmentReceipt:receiptText);
  if(v.state!=='VERIFIED_EXTERNAL_FRESHNESS_EVIDENCE_ONLY')throw Error('FRESHNESS_UNVERIFIED');
  // The caller may raise the requested floor, but the previously retained floors must also occur in the supplied histories.
  if(prior.floor.minimumRevision>0&&parse(h.certificates[prior.floor.minimumRevision-1],3*1024*1024).head!==prior.floor.minimumHead)throw Error('ANCHOR_FORK');
@@ -46,17 +53,17 @@ export function openDurableFreshnessJournal(path,configText,initialFloorText,ini
  const old=inspectFreshnessRoster(configText,historyText,JSON.stringify(list.slice(0,prior.floor.rosterEpoch)));
  if(old.state!=='VERIFIED_FRESHNESS_ROSTER_EVIDENCE_ONLY'||old.epoch!==prior.floor.rosterEpoch||old.head!==prior.floor.rosterHead)throw Error('ROSTER_FORK');
  const next={minimumRevision:v.revision,minimumHead:v.head,rosterEpoch:v.rosterEpoch,rosterHead:v.rosterHead};
- const head=hash(JSON.stringify(['PALACO-CITADEL-CONSUMED-FRESHNESS-V50',identity,i.token,hash(historyText),hash(rosterText),hash(receiptText),next]));
- return {head,next,proofIdentity:v.identity,historyDigest:v.historyDigest};
+ const head=hash(JSON.stringify([abandoned?'PALACO-CITADEL-ABANDONED-FRESHNESS-V53':'PALACO-CITADEL-CONSUMED-FRESHNESS-V50',identity,i.token,hash(historyText),hash(rosterText),hash(receiptText),next]));
+ return {head,next,proofIdentity:v.identity,historyDigest:v.historyDigest,disposition:abandoned?'ABANDONED':'CONSUMED',reason:abandoned?receipt.reason:null};
  }
  function scan(){
  const rows=db.prepare('SELECT * FROM freshness_v50_identity LIMIT 2').all();if(rows.length!==1||rows[0].singleton!==1||rows[0].identity!==identity)throw Error('IDENTITY_CONFLICT');
  let prior={sequence:0,head:genesis,floor:root,last:null},bytes=0;const nonces=new Set();
  for(const r of db.prepare('SELECT * FROM freshness_v50_records ORDER BY sequence').iterate()){
  if((bytes+=Buffer.byteLength(r.challenge)+Buffer.byteLength(r.history)+Buffer.byteLength(r.roster)+Buffer.byteLength(r.receipt))>MAX)throw Error('LEDGER_LIMIT');
- const i=challenge(prior,r.challenge),v=verifyEvidence(prior,i,r.history,r.roster,r.receipt);
+ const i=challenge(prior,r.challenge),v=verifyEvidence(prior,i,r.history,r.roster,r.receipt,true);
  if(r.sequence!==i.sequence||r.head!==v.head||nonces.has(i.c.expected.nonce))throw Error('LEDGER_CONFLICT');
- nonces.add(i.c.expected.nonce);prior={sequence:i.sequence,head:v.head,floor:v.next,last:{scope:i.c.scope,token:i.token,historyDigest:v.historyDigest,proofIdentity:v.proofIdentity}};
+ nonces.add(i.c.expected.nonce);prior={sequence:i.sequence,head:v.head,floor:v.next,last:{scope:i.c.scope,token:i.token,historyDigest:v.historyDigest,proofIdentity:v.proofIdentity,disposition:v.disposition,reason:v.reason}};
  }
  const ps=db.prepare('SELECT * FROM freshness_v50_pending LIMIT 2').all();if(ps.length>1)throw Error('PENDING_CARDINALITY');
  let pending=null;
@@ -82,16 +89,32 @@ export function openDurableFreshnessJournal(path,configText,initialFloorText,ini
  db.prepare('DELETE FROM freshness_v50_pending WHERE singleton=1').run();
  return {state:'CONSUMED_DURABLE_FRESHNESS_CHALLENGE_EVIDENCE_ONLY',...describe(i),head:v.head,floor:v.next,historyDigest:v.historyDigest,proofIdentity:v.proofIdentity,pendingToken:null};
  },true);}catch{return deny('CONSUMPTION_FAILURE');}}
+ function prepareAbandonment(sequence,head,token,scope,reason){try{gate();return tx(()=>{
+ const s=current(sequence,head,token),i=s.pending;if(!i||scope!==i.c.scope)throw Error('PENDING_REQUIRED');
+ return {state:'PREPARED_FRESHNESS_ABANDONMENT_EVIDENCE_ONLY',...describe(i),reason,expected:abandonmentExpected(i,reason)};
+ });}catch{return deny('ABANDONMENT_PREPARE_FAILURE');}}
+ function abandon(sequence,head,token,scope,reason,historyText,rosterText,receiptText){if(readOnly)return deny('READ_ONLY_MODE');try{gate();return tx(()=>{
+ const s=current(sequence,head,token),i=s.pending;if(!i||scope!==i.c.scope)throw Error('PENDING_REQUIRED');
+ abandonmentExpected(i,reason);
+ if(typeof historyText!=='string'||typeof rosterText!=='string'||typeof receiptText!=='string'||Buffer.byteLength(receiptText)>2048)throw Error('INPUT_LIMIT');
+ const stored=JSON.stringify({abandonmentReceipt:receiptText,reason});
+ if(s.bytes+Buffer.byteLength(i.text)+Buffer.byteLength(historyText)+Buffer.byteLength(rosterText)+Buffer.byteLength(stored)>MAX)throw Error('LEDGER_LIMIT');
+ const v=verifyEvidence(s.prior,i,historyText,rosterText,stored,true);
+ if(v.disposition!=='ABANDONED')throw Error('ABANDONMENT_REQUIRED');
+ db.prepare('INSERT INTO freshness_v50_records VALUES(?,?,?,?,?,?)').run(i.sequence,i.text,historyText,rosterText,stored,v.head);
+ db.prepare('DELETE FROM freshness_v50_pending WHERE singleton=1').run();
+ return {state:'ABANDONED_DURABLE_FRESHNESS_CHALLENGE_EVIDENCE_ONLY',...describe(i),head:v.head,floor:v.next,reason,historyDigest:v.historyDigest,proofIdentity:v.proofIdentity,pendingToken:null};
+ },true);}catch{return deny('ABANDONMENT_FAILURE');}}
  function inspect(sequence,head,token){try{gate();return tx(()=>{
  const s=current(sequence,head,token);return {state:'VERIFIED_DURABLE_FRESHNESS_JOURNAL_EVIDENCE_ONLY',sequence,head,floor:s.prior.floor,last:s.prior.last,pending:s.pending?describe(s.pending):null,identity,authorization:'DENY'};
  });}catch{return deny('INSPECT_FAILURE');}}
  function exportConsumedProof(sequence,head){try{gate();return tx(()=>{
- const s=current(sequence,head,null);if(sequence<1||!s.prior.last)throw Error('CONSUMED_REQUIRED');
+ const s=current(sequence,head,null);if(sequence<1||s.prior.last?.disposition!=='CONSUMED')throw Error('CONSUMED_REQUIRED');
  const row=db.prepare('SELECT * FROM freshness_v50_records WHERE sequence=?').get(sequence);
  const previous=sequence===1?genesis:db.prepare('SELECT head FROM freshness_v50_records WHERE sequence=?').get(sequence-1).head;
  const proofText=JSON.stringify({sequence,previous,head,registryIdentity:identity,initialFloorText,challengeText:row.challenge,historyText:row.history,rosterText:row.roster,receiptText:row.receipt});
  if(Buffer.byteLength(proofText)>4*1024*1024)throw Error('EXECUTION_PROOF_LIMIT');
  return {state:'EXPORTED_CONSUMED_FRESHNESS_PROOF_EVIDENCE_ONLY',sequence,head,identity,proofText,proofDigest:hash(proofText),authorization:'DENY'};
  });}catch{return deny('PROOF_EXPORT_FAILURE');}}
- return Object.freeze({identity,genesis,issue,consume,inspect,exportConsumedProof,close:()=>db.close()});
+ return Object.freeze({identity,genesis,issue,consume,prepareAbandonment,abandon,inspect,exportConsumedProof,close:()=>db.close()});
 }
