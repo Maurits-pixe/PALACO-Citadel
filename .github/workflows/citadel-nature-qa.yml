@@ -478,6 +478,8 @@ jobs:
         run: node --test modules/samenleving-natuur/registry-pin-constitutional-cancellation-ci.test.mjs
       - name: Independent revocation anchor and anti-rollback QA
         run: node --test modules/samenleving-natuur/registry-pin-independent-revocation-anchor-ci.test.mjs
+      - name: Mandatory revocation anchor and portable certificate QA
+        run: node --test modules/samenleving-natuur/registry-pin-mandatory-revocation-anchor-ci.test.mjs
       - name: Install dependencies
         run: npm ci --ignore-scripts
       - name: Install Chromium
