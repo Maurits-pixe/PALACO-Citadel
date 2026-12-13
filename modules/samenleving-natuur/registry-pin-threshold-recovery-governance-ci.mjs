@@ -42,15 +42,19 @@ export function openThresholdRecoveryGovernance(path,configText,initialize=false
  return {text,pin:x.recoveryPin,commitment:x.encryptionCommitment,key:publicKey(x.recoveryPem,x.recoveryPin)};
  }
  const policy=c.writerPolicy??null;
- let writer=null;
+ let writer=null,coWriter=null;
+ const dual=policy!==null&&Object.hasOwn(policy,'coWriterPin');
  if(policy!==null){
- if(Object.keys(policy).sort().join(',')!=='attestorPem,attestorPin,writerPem,writerPin'||![policy.writerPin,policy.attestorPin].every(hex)||policy.writerPin===policy.attestorPin||[policy.writerPin,policy.attestorPin].some(p=>fixed.includes(p)||initialRoster.has(p)))throw Error('WRITER_POLICY');
+ const schema=dual?'attestorPem,attestorPin,coWriterPem,coWriterPin,writerPem,writerPin':'attestorPem,attestorPin,writerPem,writerPin';
+ const pins=[policy.writerPin,policy.attestorPin,...(dual?[policy.coWriterPin]:[])];
+ if(Object.keys(policy).sort().join(',')!==schema||!pins.every(hex)||new Set(pins).size!==pins.length||pins.some(p=>fixed.includes(p)||initialRoster.has(p)))throw Error('WRITER_POLICY');
  writer=publicKey(policy.writerPem,policy.writerPin);publicKey(policy.attestorPem,policy.attestorPin);
- fixed.push(policy.writerPin,policy.attestorPin);
+ if(dual)coWriter=publicKey(policy.coWriterPem,policy.coWriterPin);
+ fixed.push(...pins);
  }
  const root=descriptor(c.initialConfig);
  if(initialRoster.has(root.pin)||initialRoster.has(root.commitment))throw Error('ROLE_CONFLICT');
- const identity=hash(JSON.stringify(['PALACO-CITADEL-RECOVERY-GOVERNANCE-IDENTITY-V40',hash(c.initialConfig),...fixed,rosterDigest(initialRoster),THRESHOLD,ROSTER_SIZE,c.custodyRevision,c.custodyHead,c.floorRevision,c.floorHead,c.archiveDigest,c.initialEnvelopeDigest,...(policy===null?[]:['PALACO-CITADEL-WRITER-POLICY-V44',policy.writerPin,policy.attestorPin])]));
+ const identity=hash(JSON.stringify(['PALACO-CITADEL-RECOVERY-GOVERNANCE-IDENTITY-V40',hash(c.initialConfig),...fixed,rosterDigest(initialRoster),THRESHOLD,ROSTER_SIZE,c.custodyRevision,c.custodyHead,c.floorRevision,c.floorHead,c.archiveDigest,c.initialEnvelopeDigest,...(policy===null?[]:(dual?['PALACO-CITADEL-DUAL-WRITER-POLICY-V45',policy.writerPin,policy.coWriterPin,policy.attestorPin]:['PALACO-CITADEL-WRITER-POLICY-V44',policy.writerPin,policy.attestorPin]))]));
  const genesis=hash(JSON.stringify(['PALACO-CITADEL-RECOVERY-GOVERNANCE-GENESIS-V40',identity]));
  if(!initialize&&!existsSync(path))throw Error('JOURNAL_MISSING');if(initialize&&existsSync(path))throw Error('JOURNAL_EXISTS');
  const db=new DatabaseSync(path,{readOnly});
@@ -103,9 +107,13 @@ export function openThresholdRecoveryGovernance(path,configText,initialize=false
  function verifyWriterPermit(i,nextHead,receiptText,writerPermit){
  if(policy!==null){
  const permit=parse(writerPermit,4096);
- if(!permit||Object.keys(permit).sort().join(',')!=='custodyHead,custodyIdentity,custodyRevision,intentToken,signature'||![permit.custodyHead,permit.custodyIdentity,permit.intentToken].every(hex)||!Number.isSafeInteger(permit.custodyRevision)||permit.custodyRevision<1||permit.custodyRevision>100)throw Error('WRITER_PERMIT');
+ if(!permit||Object.keys(permit).sort().join(',')!==(dual?'coSignature,custodyHead,custodyIdentity,custodyRevision,intentToken,signature':'custodyHead,custodyIdentity,custodyRevision,intentToken,signature')||![permit.custodyHead,permit.custodyIdentity,permit.intentToken].every(hex)||!Number.isSafeInteger(permit.custodyRevision)||permit.custodyRevision<1||permit.custodyRevision>100)throw Error('WRITER_PERMIT');
  const payload=JSON.stringify(['PALACO-CITADEL-EXCLUSIVE-WRITER-PERMIT-V44',identity,policy.writerPin,i.epoch,i.previous,nextHead,i.transitionDigest,hash(receiptText),permit.custodyIdentity,permit.custodyRevision,permit.custodyHead,permit.intentToken]);
- sigCheck(writer,payload,permit.signature);
+ if(dual){
+ const joint=JSON.stringify(['PALACO-CITADEL-DUAL-WRITER-PERMIT-V45',policy.coWriterPin,payload]);
+ sigCheck(writer,JSON.stringify(['PALACO-CITADEL-PRIMARY-WRITER-V45',joint]),permit.signature);
+ sigCheck(coWriter,JSON.stringify(['PALACO-CITADEL-SECONDARY-WRITER-V45',joint]),permit.coSignature);
+ }else sigCheck(writer,payload,permit.signature);
  }else if(writerPermit!==null)throw Error('UNEXPECTED_WRITER_PERMIT');
  }
 
