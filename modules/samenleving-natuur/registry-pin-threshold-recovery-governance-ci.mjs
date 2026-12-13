@@ -1,7 +1,7 @@
 // v40 CI-only 9-of-12 quorum governance for one pinned archive checkpoint.
 import {createHash,createPublicKey,verify} from 'node:crypto';
 import {DatabaseSync} from 'node:sqlite';
-import {executionFreshnessScope,readExecutionFreshness,MAX_FRESH_PERMIT} from './registry-pin-execution-freshness-proof-ci.mjs';
+import {executionFreshnessScope,readExecutionFreshness,readAbandonedFreshness,MAX_FRESH_PERMIT} from './registry-pin-execution-freshness-proof-ci.mjs';
 import {readPortableRevocationAnchor,MAX_ANCHORED_PERMIT} from './registry-pin-portable-revocation-anchor-ci.mjs';
 import {existsSync} from 'node:fs';
 import {verifyEncryptedArchive} from './registry-pin-encrypted-historical-archive-ci.mjs';
@@ -52,11 +52,12 @@ export function openThresholdRecoveryGovernance(path,configText,initialize=false
  const fresh=anchored&&Object.hasOwn(policy,'freshnessKeys');
  const freshPins=fresh?policy.freshnessKeys.map(a=>a.pin):[];
  const rotating=fresh&&policy.rotateFreshness===true;
+ const fenced=fresh&&policy.abandonmentFence===true;
  const permitLimit=fresh?MAX_FRESH_PERMIT:anchored?MAX_ANCHORED_PERMIT:4096;
  if(policy!==null){
  const schema=dual?(cancellable?(anchored?(fresh?(rotating?'anchorKeys,attestorPem,attestorPin,cancellation,coWriterPem,coWriterPin,freshnessKeys,rotateFreshness,writerPem,writerPin':'anchorKeys,attestorPem,attestorPin,cancellation,coWriterPem,coWriterPin,freshnessKeys,writerPem,writerPin'):'anchorKeys,attestorPem,attestorPin,cancellation,coWriterPem,coWriterPin,writerPem,writerPin'):'attestorPem,attestorPin,cancellation,coWriterPem,coWriterPin,writerPem,writerPin'):'attestorPem,attestorPin,coWriterPem,coWriterPin,writerPem,writerPin'):'attestorPem,attestorPin,writerPem,writerPin';
  const pins=[policy.writerPin,policy.attestorPin,...(dual?[policy.coWriterPin]:[]),...anchorPins,...freshPins];
- if(Object.keys(policy).sort().join(',')!==schema||!pins.every(hex)||new Set(pins).size!==pins.length||pins.some(p=>fixed.includes(p)||initialRoster.has(p)))throw Error('WRITER_POLICY');
+ if(Object.keys(policy).sort().join(',')!==(fenced?'abandonmentFence,'+schema:schema)||!pins.every(hex)||new Set(pins).size!==pins.length||pins.some(p=>fixed.includes(p)||initialRoster.has(p)))throw Error('WRITER_POLICY');
  writer=publicKey(policy.writerPem,policy.writerPin);publicKey(policy.attestorPem,policy.attestorPin);
  if(dual)coWriter=publicKey(policy.coWriterPem,policy.coWriterPin);
  if(cancellable)cancellationAttestor=publicKey(policy.attestorPem,policy.attestorPin);
@@ -66,14 +67,14 @@ export function openThresholdRecoveryGovernance(path,configText,initialize=false
  }
  const root=descriptor(c.initialConfig);
  if(initialRoster.has(root.pin)||initialRoster.has(root.commitment))throw Error('ROLE_CONFLICT');
- const identity=hash(JSON.stringify(['PALACO-CITADEL-RECOVERY-GOVERNANCE-IDENTITY-V40',hash(c.initialConfig),...fixed,rosterDigest(initialRoster),THRESHOLD,ROSTER_SIZE,c.custodyRevision,c.custodyHead,c.floorRevision,c.floorHead,c.archiveDigest,c.initialEnvelopeDigest,...(policy===null?[]:(dual?['PALACO-CITADEL-DUAL-WRITER-POLICY-V45',policy.writerPin,policy.coWriterPin,policy.attestorPin,...(cancellable?['PALACO-CITADEL-CANCELLATION-POLICY-V46']:[]),...(anchored?['PALACO-CITADEL-ANCHOR-GATE-POLICY-V48',...anchorPins]:[]),...(fresh?['PALACO-CITADEL-FRESHNESS-GATE-POLICY-V51',...freshPins]:[]),...(rotating?['PALACO-CITADEL-ROTATING-FRESHNESS-POLICY-V52']:[])]:['PALACO-CITADEL-WRITER-POLICY-V44',policy.writerPin,policy.attestorPin]))]));
+ const identity=hash(JSON.stringify(['PALACO-CITADEL-RECOVERY-GOVERNANCE-IDENTITY-V40',hash(c.initialConfig),...fixed,rosterDigest(initialRoster),THRESHOLD,ROSTER_SIZE,c.custodyRevision,c.custodyHead,c.floorRevision,c.floorHead,c.archiveDigest,c.initialEnvelopeDigest,...(policy===null?[]:(dual?['PALACO-CITADEL-DUAL-WRITER-POLICY-V45',policy.writerPin,policy.coWriterPin,policy.attestorPin,...(cancellable?['PALACO-CITADEL-CANCELLATION-POLICY-V46']:[]),...(anchored?['PALACO-CITADEL-ANCHOR-GATE-POLICY-V48',...anchorPins]:[]),...(fresh?['PALACO-CITADEL-FRESHNESS-GATE-POLICY-V51',...freshPins]:[]),...(rotating?['PALACO-CITADEL-ROTATING-FRESHNESS-POLICY-V52']:[]),...(fenced?['PALACO-CITADEL-ABANDONMENT-FENCE-POLICY-V54']:[])]:['PALACO-CITADEL-WRITER-POLICY-V44',policy.writerPin,policy.attestorPin]))]));
  const genesis=hash(JSON.stringify(['PALACO-CITADEL-RECOVERY-GOVERNANCE-GENESIS-V40',identity]));
  if(!initialize&&!existsSync(path))throw Error('JOURNAL_MISSING');if(initialize&&existsSync(path))throw Error('JOURNAL_EXISTS');
  const db=new DatabaseSync(path,{readOnly});
  function tx(fn,write=false){db.exec(write?'BEGIN IMMEDIATE':'BEGIN');try{const r=fn();db.exec('COMMIT');return r;}catch(e){try{db.exec('ROLLBACK');}catch{}throw e;}}
  try{
  if(!readOnly)db.exec('PRAGMA busy_timeout=5000; PRAGMA synchronous=FULL;');
- if(initialize)tx(()=>{db.exec('CREATE TABLE governance_v40_identity(singleton INTEGER PRIMARY KEY CHECK(singleton=1),identity TEXT NOT NULL); CREATE TABLE governance_v40_records(epoch INTEGER PRIMARY KEY,transition TEXT NOT NULL,receipt TEXT NOT NULL,head TEXT NOT NULL);');db.prepare('INSERT INTO governance_v40_identity VALUES(1,?)').run(identity);if(policy!==null)db.exec('CREATE TABLE governance_v44_permits(epoch INTEGER PRIMARY KEY,permit TEXT NOT NULL)');if(cancellable)db.exec('CREATE TABLE governance_v46_revocations(token TEXT PRIMARY KEY,receipt TEXT NOT NULL)');},true);
+ if(initialize)tx(()=>{db.exec('CREATE TABLE governance_v40_identity(singleton INTEGER PRIMARY KEY CHECK(singleton=1),identity TEXT NOT NULL); CREATE TABLE governance_v40_records(epoch INTEGER PRIMARY KEY,transition TEXT NOT NULL,receipt TEXT NOT NULL,head TEXT NOT NULL);');db.prepare('INSERT INTO governance_v40_identity VALUES(1,?)').run(identity);if(policy!==null)db.exec('CREATE TABLE governance_v44_permits(epoch INTEGER PRIMARY KEY,permit TEXT NOT NULL)');if(cancellable)db.exec('CREATE TABLE governance_v46_revocations(token TEXT PRIMARY KEY,receipt TEXT NOT NULL)');if(fenced)db.exec('CREATE TABLE governance_v54_abandonments(nonce TEXT PRIMARY KEY,epoch INTEGER NOT NULL,scope TEXT NOT NULL,certificate TEXT NOT NULL,proof TEXT NOT NULL)');},true);
  if(db.prepare('SELECT identity FROM governance_v40_identity WHERE singleton=1').get()?.identity!==identity)throw Error('IDENTITY_CONFLICT');
  }catch(e){db.close();throw e;}
  function proof(desc,text,keyHex,expectedDigest){
@@ -173,12 +174,23 @@ export function openThresholdRecoveryGovernance(path,configText,initialize=false
  nonces.add(v.nonce);
  return v;
  }
+ function abandonmentAt(row,snapshot,entries,revoked){
+ if(!hex(row.scope)||!Number.isSafeInteger(row.epoch)||row.epoch!==snapshot.prior.epoch)throw Error('ABANDONMENT_SCOPE');
+ const cert=anchorCheck(row.certificate,snapshot.prior,entries.slice(0,row.epoch),snapshot.used,revoked,snapshot.lastAnchor,false,snapshot.reserved);
+ const v=readAbandonedFreshness(row.proof,policy,identity,row.certificate,row.scope,snapshot.lastAnchor,snapshot.lastFreshness);
+ if(v.anchor.head!==cert.head||v.rosterEpoch!==(snapshot.lastFreshness?.rosterEpoch??0))throw Error('ABANDONMENT_ROSTER');
+ return v;
+ }
+ function abandonmentDigest(records){return hash(JSON.stringify(['PALACO-CITADEL-SOURCE-ABANDONMENTS-V54',identity,records]));}
  function scan(){
  const ids=db.prepare('SELECT * FROM governance_v40_identity LIMIT 2').all();if(ids.length!==1||ids[0].singleton!==1||ids[0].identity!==identity)throw Error('IDENTITY_CONFLICT');
  const revoked=scanRevocations(),ancestry=[genesis];let lastAnchor=null,lastFreshness=null;const freshNonces=new Set();
  const reserved=()=>lastFreshness?[...lastFreshness.activePins,...lastFreshness.retiredPins]:freshPins;
+ const snapshots=[];
  let prior={epoch:0,head:genesis,active:root,roster:initialRoster,envelopeDigest:c.initialEnvelopeDigest},bytes=0;const used=new Set([...fixed,...initialRoster.keys(),root.pin,root.commitment]),retired=[],retiredGovernors=[],entries=[];
+ const snapshot=()=>({prior,used:new Set(used),lastAnchor,lastFreshness,reserved:reserved()});
  for(const r of db.prepare('SELECT * FROM governance_v40_records ORDER BY epoch').iterate()){
+ if(fenced)snapshots.push(snapshot());
  if((bytes+=Buffer.byteLength(r.transition)+Buffer.byteLength(r.receipt))>16*1024*1024)throw Error('LEDGER_LIMIT');
  const i=transition(prior,used,r.transition),head=authenticate(prior,i,r.receipt);
  if(r.epoch!==i.epoch||r.head!==head)throw Error('LEDGER_CONFLICT');
@@ -197,7 +209,17 @@ export function openThresholdRecoveryGovernance(path,configText,initialize=false
  }
  if(policy!==null&&db.prepare('SELECT count(*) AS n FROM governance_v44_permits').get().n!==prior.epoch)throw Error('PERMIT_CARDINALITY');
  for(const r of revoked.values())if(ancestry[r.epoch]!==r.governanceHead)throw Error('REVOCATION_ANCESTRY');
- return {prior,used,retired,retiredGovernors,bytes,entries,revoked,lastAnchor,freshNonces,lastFreshness,freshReserved:reserved()};
+ const abandoned=new Map();let abandonmentBytes=0;
+ if(fenced){
+ snapshots.push(snapshot());
+ for(const row of db.prepare('SELECT * FROM governance_v54_abandonments ORDER BY nonce LIMIT 101').iterate()){
+ if(abandoned.size>=100||(abandonmentBytes+=Buffer.byteLength(row.certificate)+Buffer.byteLength(row.proof))>16*1024*1024||!snapshots[row.epoch])throw Error('ABANDONMENT_LIMIT');
+ const v=abandonmentAt(row,snapshots[row.epoch],entries,revoked);
+ if(v.nonce!==row.nonce||freshNonces.has(v.nonce)||abandoned.has(v.nonce))throw Error('ABANDONMENT_CONFLICT');
+ abandoned.set(v.nonce,{nonce:v.nonce,epoch:row.epoch,scope:row.scope,proofDigest:v.proofDigest,certificateDigest:hash(row.certificate),reason:v.reason});
+ }
+ }
+ return {prior,used,retired,retiredGovernors,bytes,entries,revoked,lastAnchor,freshNonces,lastFreshness,freshReserved:reserved(),abandoned,abandonmentBytes};
  }
  function current(epoch,head){const s=scan();if(s.prior.epoch!==epoch||s.prior.head!==head)throw Error('EXTERNAL_FLOOR');return s;}
  function describe(i){return {epoch:i.epoch,previous:i.previous,action:i.action,transitionDigest:i.transitionDigest,receiptPayload:i.payload,currentQuorumPayload:i.currentQuorumPayload,successorQuorumPayload:i.successorQuorumPayload,nextRosterPins:i.nextRoster?[...i.nextRoster.keys()]:null,nextRecoveryPin:i.next?.pin??null,envelopeDigest:i.envelopeDigest,identity,authorization:'DENY'};}
@@ -207,7 +229,7 @@ export function openThresholdRecoveryGovernance(path,configText,initialize=false
  verifyWriterPermit(i,nextHead,receiptText,writerPermit);
  if(cancellable&&s.revoked.has(parse(writerPermit,permitLimit).intentToken))throw Error('PERMIT_REVOKED');
  if(anchored)permitAnchor(writerPermit,s.prior,s.entries,s.used,s.revoked,s.lastAnchor,true,s.freshReserved);
- if(fresh)verifyFreshPermit(writerPermit,i,nextHead,receiptText,s.lastAnchor,s.freshNonces,s.lastFreshness);
+ if(fresh){const v=verifyFreshPermit(writerPermit,i,nextHead,receiptText,s.lastAnchor,s.freshNonces,s.lastFreshness);if(s.abandoned.has(v.nonce))throw Error('ABANDONED_CHALLENGE');}
  if(i.next)proof(i.next,envelopeText,keyHex,i.envelopeDigest);else if(envelopeText!==null||keyHex!==null)throw Error('REVOCATION_INPUT');
  if(s.bytes+Buffer.byteLength(transitionText)+Buffer.byteLength(receiptText)+(writerPermit===null?0:Buffer.byteLength(writerPermit))>16*1024*1024)throw Error('LEDGER_LIMIT');
  db.prepare('INSERT INTO governance_v40_records VALUES(?,?,?,?)').run(i.epoch,transitionText,receiptText,nextHead);
@@ -263,5 +285,26 @@ export function openThresholdRecoveryGovernance(path,configText,initialize=false
  const s=current(epoch,head);if(!fresh)throw Error('FRESHNESS_POLICY_REQUIRED');
  const v=s.lastFreshness;return {state:'VERIFIED_SOURCE_FRESHNESS_FLOOR_EVIDENCE_ONLY',epoch,head,identity,rosterEpoch:v?.rosterEpoch??0,rosterHead:v?.rosterHead??null,activePins:v?.activePins??freshPins,retiredPins:v?.retiredPins??[],authorization:'DENY'};
  });}catch{return deny('FRESHNESS_FLOOR_FAILURE');}}
- return Object.freeze({identity,genesis,prepare,commit,inspect,verifyRecovery,exportVerifiedHistory,previewSignedTransition,recoverWriterPermit,revokePermit,recoverPermitRevocation,exportRevocationHistory,verifyAnchorForWrite,inspectFreshnessFloor,close:()=>db.close()});
+ function registerAbandonedFreshness(epoch,head,certificate,scope,proofText){if(readOnly)return deny('READ_ONLY_MODE');try{gate();return tx(()=>{
+ const s=current(epoch,head);if(!fenced)throw Error('ABANDONMENT_POLICY_REQUIRED');
+ const row={epoch,scope,certificate,proof:proofText};
+ const v=abandonmentAt(row,{prior:s.prior,used:s.used,lastAnchor:s.lastAnchor,lastFreshness:s.lastFreshness,reserved:s.freshReserved},s.entries,s.revoked);
+ anchorCheck(certificate,s.prior,s.entries,s.used,s.revoked,s.lastAnchor,true,s.freshReserved);
+ if(s.freshNonces.has(v.nonce))throw Error('ALREADY_EXECUTED');
+ const existing=s.abandoned.get(v.nonce);
+ const entry={nonce:v.nonce,epoch,scope,proofDigest:v.proofDigest,certificateDigest:hash(certificate),reason:v.reason};
+ if(existing){if(JSON.stringify(existing)!==JSON.stringify(entry))throw Error('ABANDONMENT_CONFLICT');}
+ else{
+ if(s.abandoned.size>=100||s.abandonmentBytes+Buffer.byteLength(certificate)+Buffer.byteLength(proofText)>16*1024*1024)throw Error('ABANDONMENT_LIMIT');
+ db.prepare('INSERT INTO governance_v54_abandonments VALUES(?,?,?,?,?)').run(v.nonce,epoch,scope,certificate,proofText);
+ }
+ const entries=[...new Map([...s.abandoned,[v.nonce,entry]]).values()].sort((a,b)=>a.nonce<b.nonce?-1:a.nonce>b.nonce?1:0);
+ return {state:'COMMITTED_SOURCE_ABANDONMENT_EVIDENCE_ONLY',identity,epoch,head,nonce:v.nonce,digest:abandonmentDigest(entries),authorization:'DENY'};
+ },true);}catch{return deny('ABANDONMENT_REGISTRATION_FAILURE');}}
+ function exportAbandonmentFence(epoch,head){try{gate();return tx(()=>{
+ const s=current(epoch,head);if(!fenced)throw Error('ABANDONMENT_POLICY_REQUIRED');
+ const entries=[...s.abandoned.values()];
+ return {state:'VERIFIED_SOURCE_ABANDONMENT_FENCE_EVIDENCE_ONLY',identity,epoch,head,entries,digest:abandonmentDigest(entries),authorization:'DENY'};
+ });}catch{return deny('ABANDONMENT_EXPORT_FAILURE');}}
+ return Object.freeze({identity,genesis,prepare,commit,inspect,verifyRecovery,exportVerifiedHistory,previewSignedTransition,recoverWriterPermit,revokePermit,recoverPermitRevocation,exportRevocationHistory,verifyAnchorForWrite,inspectFreshnessFloor,registerAbandonedFreshness,exportAbandonmentFence,close:()=>db.close()});
 }
