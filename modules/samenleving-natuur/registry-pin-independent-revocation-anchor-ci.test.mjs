@@ -420,3 +420,16 @@ test('detached signed checkpoint retains evidence after original source loss',as
 test('external anchor head detects deleted or modified checkpoint',async t=>{const f=await revocationAnchorFixture(t),r=f.seal(f.anchorPrepare()),db=new DatabaseSync(f.anchorPath);db.exec("UPDATE anchor_v47_records SET receipt='{}'");assert.equal(f.anchor.inspect(1,r.head).state,'DENY');db.exec('DELETE FROM anchor_v47_records');db.close();assert.equal(f.anchor.inspect(1,r.head).state,'DENY');});
 test('atomic checkpoint append failure permits same signed retry',async t=>{const f=await revocationAnchorFixture(t),p=f.anchorPrepare(),rt=f.anchorSign(p),db=new DatabaseSync(f.anchorPath);db.exec("CREATE TRIGGER fail_anchor BEFORE INSERT ON anchor_v47_records BEGIN SELECT RAISE(ABORT,'test failure'); END;");assert.equal(f.seal(p,f.args(),rt).state,'DENY');assert.equal(f.anchor.inspect(0,f.anchor.genesis).manifest,null);db.exec('DROP TRIGGER fail_anchor');db.close();assert.equal(f.seal(p,f.args(),rt).state,'COMMITTED_REVOCATION_ANCHOR_EVIDENCE_ONLY');});
 test('read-only observation leaves sources unchanged and CI gate fails closed',async t=>{const f=await revocationAnchorFixture(t),paths=[f.path,f.custodyPath,f.leftPath,f.rightPath],before=paths.map(p=>readFileSync(p)),r=f.seal(f.anchorPrepare());for(const [n,p] of paths.entries())assert.deepEqual(readFileSync(p),before[n]);delete process.env.CITADEL_EPHEMERAL_CI_ONLY;try{assert.equal(f.anchor.inspect(1,r.head).state,'DENY');assert.equal(f.anchor.reconcile(1,r.head,...f.args()).state,'DENY');}finally{process.env.CITADEL_EPHEMERAL_CI_ONLY='1';}});
+
+test('anchor succession binds replacement execution permit digest without losing cancelled token',async t=>{
+ const f=await revocationAnchorFixture(t),c=f.cancelled(),args=f.args(c.r.cancellationHead),a=f.seal(f.anchorPrepare(args),args);
+ const i=f.stage(c.r.cancellationHead),pt=f.permit(i),r=f.execute(i,pt);assert.equal(r.state,'RECONCILED_GOVERNANCE_INTENT_EVIDENCE_ONLY');
+ f.replicate(1);const sources=f.sources({epoch:1,head:i.expectedHead},{epoch:1,head:i.expectedHead});
+ const p=f.custodyJournal.prepare(1,f.cp.head,'COMPARE',null,...sources);assert.equal(p.comparison.kind,'EQUAL');
+ const rt=JSON.stringify({recordDigest:p.recordDigest,current:votes(f.witnesses,p.currentPayload,2),successor:null});
+ const cp=f.custodyJournal.commit(1,f.cp.head,'COMPARE',null,rt,...sources);assert.equal(cp.state,'COMMITTED_WITNESS_COMPARISON_EVIDENCE_ONLY');
+ const next=[1,i.expectedHead,1,r.head,c.r.cancellationHead,2,cp.head],b=f.seal(f.anchorPrepare(next,1,a.head),next);
+ assert.equal(b.state,'COMMITTED_REVOCATION_ANCHOR_EVIDENCE_ONLY');const m=f.anchor.inspect(2,b.head).manifest;
+ assert.equal(m.entries[0].permitDigest,hash(pt));assert.equal(m.revocations[0].token,c.i.token);
+ assert.equal(f.anchor.reconcile(2,b.head,...next).state,'RECONCILED_REVOCATION_ANCHOR_EVIDENCE_ONLY');
+});
