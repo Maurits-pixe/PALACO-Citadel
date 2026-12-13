@@ -501,3 +501,31 @@ test('source abandonment append failure leaves no partial record and allows retr
  assert.equal(install(f,p).state,'DENY');assert.equal(f.left.exportAbandonmentFence(0,f.left.genesis).entries.length,0);
  db.exec('DROP TRIGGER fail_abandon');db.close();assert.equal(install(f,p).state,'COMMITTED_SOURCE_ABANDONMENT_EVIDENCE_ONLY');
 });
+
+import {prepareAbandonmentCustody,verifyAbandonmentCustody,reconcileAbandonmentCustody} from './registry-pin-independent-abandonment-custody-ci.mjs';
+function custody(f){
+ const config=f.cfg.governanceConfig,p=prepareAbandonmentCustody(config,f.leftPath,f.rightPath,0,f.left.genesis);
+ assert.equal(p.state,'PREPARED_ABANDONMENT_CUSTODY_EVIDENCE_ONLY');
+ const receipt=JSON.stringify({manifestDigest:p.manifestDigest,signature:f.attestor.sign(JSON.parse(p.payload))}),expected={identity:p.identity,epoch:p.epoch,head:p.head,digest:p.digest};
+ return {config,p,receipt,expected};
+}
+test('independent custody requires equal source fences and verifies exact retained digest',async t=>{
+ const f=await executionFreshnessFixture(t),p=abandoned(f,f.stage());install(f,p);
+ assert.equal(prepareAbandonmentCustody(f.cfg.governanceConfig,f.leftPath,f.rightPath,0,f.left.genesis).state,'DENY');
+ install(f,p,f.right);const c=custody(f);
+ assert.equal(verifyAbandonmentCustody(c.config,c.p.manifestText,c.receipt,c.expected).state,'VERIFIED_ABANDONMENT_CUSTODY_EVIDENCE_ONLY');
+ assert.equal(reconcileAbandonmentCustody(c.config,f.leftPath,f.rightPath,c.p.manifestText,c.receipt,c.expected).state,'RECONCILED_ABANDONMENT_CUSTODY_EVIDENCE_ONLY');
+ assert.equal(verifyAbandonmentCustody(c.config,c.p.manifestText,c.receipt,{...c.expected,digest:hash('wrong')}).state,'DENY');
+});
+test('retained signed custody detects jointly deleted source fences',async t=>{
+ const f=await executionFreshnessFixture(t),p=abandoned(f,f.stage());install(f,p);install(f,p,f.right);const c=custody(f);
+ for(const path of [f.leftPath,f.rightPath]){const db=new DatabaseSync(path);db.exec('DELETE FROM governance_v54_abandonments');db.close();}
+ assert.equal(reconcileAbandonmentCustody(c.config,f.leftPath,f.rightPath,c.p.manifestText,c.receipt,c.expected).state,'DENY');
+ assert.equal(verifyAbandonmentCustody(c.config,c.p.manifestText,c.receipt,c.expected).state,'VERIFIED_ABANDONMENT_CUSTODY_EVIDENCE_ONLY');
+});
+test('custody refuses aliased sources and substituted attestor signature',async t=>{
+ const f=await executionFreshnessFixture(t),p=abandoned(f,f.stage());install(f,p);install(f,p,f.right);const c=custody(f);
+ assert.equal(prepareAbandonmentCustody(c.config,f.leftPath,f.leftPath,0,f.left.genesis).state,'DENY');
+ const bad=JSON.stringify({manifestDigest:c.p.manifestDigest,signature:f.writer.sign(JSON.parse(c.p.payload))});
+ assert.equal(verifyAbandonmentCustody(c.config,c.p.manifestText,bad,c.expected).state,'DENY');
+});
