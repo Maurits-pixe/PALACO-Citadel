@@ -243,5 +243,10 @@ export function openGovernanceIntentJournal(path,custodyPath,leftPath,rightPath,
  return {state:'VERIFIED_RECONCILED_EXECUTION_EVIDENCE_ONLY',...describe(i),head,governanceIdentity:r.governanceIdentity,custodyIdentity:r.custodyIdentity,transitionDigest:hash(r.transitionText),receiptDigest:hash(r.receiptText),permitDigest:p.permitDigest,writerPin:policy.writerPin,attestorPin:policy.attestorPin,authorization:'DENY'};
  }finally{j.close();}
  });}catch{return deny('EXECUTION_EXPORT_FAILURE');}}
- return Object.freeze({identity,genesis,...(cancellable?{cancellationGenesis:cancelGenesis}:{}),stage,execute,reconcile,inspect,prepareWriterPermit,exportReconciledExecution,prepareCancellation,cancel,close:()=>db.close()});
+ function exportCancellationHistory(sequence,head,cancellationHead){try{gate();return tx(()=>{
+ const s=current(sequence,head,null);
+ if(!cancellable||s.prior.cancellationHead!==cancellationHead)throw Error('CANCELLATION_FLOOR');
+ return {state:'VERIFIED_CANCELLATION_HISTORY_EVIDENCE_ONLY',identity,sequence,head,cancellationHead,cancellationRevision:s.cancelled.length,cancellations:s.cancelled.map(r=>({...r})).sort((a,b)=>a.token<b.token?-1:a.token>b.token?1:0),authorization:'DENY'};
+ });}catch{return deny('CANCELLATION_EXPORT_FAILURE');}}
+ return Object.freeze({identity,genesis,...(cancellable?{cancellationGenesis:cancelGenesis}:{}),stage,execute,reconcile,inspect,prepareWriterPermit,exportReconciledExecution,prepareCancellation,cancel,exportCancellationHistory,close:()=>db.close()});
 }
