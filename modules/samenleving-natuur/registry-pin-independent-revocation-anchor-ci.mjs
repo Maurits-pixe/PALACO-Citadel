@@ -18,6 +18,7 @@ const bounded=(n,max=100)=>Number.isSafeInteger(n)&&n>=0&&n<=max;
 export function openRevocationAnchorJournal(path,intentPath,custodyPath,leftPath,rightPath,configText,initialize=false){
  gate();const c=parse(configText),custody=parse(c.custodyConfig),g=parse(custody.governanceConfig),p=g.writerPolicy;
  if(!p||p.cancellation!==true||!Array.isArray(c.anchors)||c.anchors.length!==2)throw Error('ANCHOR_POLICY');
+ if(p.anchorKeys!==undefined&&!exact(c.anchors,p.anchorKeys))throw Error('ANCHOR_POLICY_CONFLICT');
  const writer=key(p.writerPem,p.writerPin),coWriter=key(p.coWriterPem,p.coWriterPin),attestor=key(p.attestorPem,p.attestorPin);
  const anchors=new Map();let previous='';
  for(const a of c.anchors){if(!a||Object.keys(a).sort().join(',')!=='pem,pin'||!hex(a.pin)||a.pin<=previous)throw Error('ANCHOR_ROSTER');anchors.set(a.pin,key(a.pem,a.pin));previous=a.pin;}
@@ -107,5 +108,11 @@ export function openRevocationAnchorJournal(path,intentPath,custodyPath,leftPath
  const {prior}=current(revision,head);if(!prior.manifest||!exact(prior.manifest,observe(...args)))throw Error('LIVE_ANCHOR_CONFLICT');
  return {state:'RECONCILED_REVOCATION_ANCHOR_EVIDENCE_ONLY',revision,head,revocationDigest:prior.manifest.revocationDigest,cancellationHead:prior.manifest.cancellationHead,identity,authorization:'DENY'};
  });}catch{return deny('RECONCILIATION_FAILURE');}}
- return Object.freeze({identity,genesis,prepare,commit,inspect,reconcile,close:()=>db.close()});
+ function exportPortableCertificate(revision,head){try{gate();return tx(()=>{
+ const {prior}=current(revision,head);if(revision<1||!prior.manifest)throw Error('CHECKPOINT_REQUIRED');
+ const row=db.prepare('SELECT manifest,receipt FROM anchor_v47_records WHERE revision=?').get(revision);
+ const previous=revision===1?genesis:db.prepare('SELECT head FROM anchor_v47_records WHERE revision=?').get(revision-1).head;
+ return {state:'EXPORTED_PORTABLE_REVOCATION_ANCHOR_EVIDENCE_ONLY',revision,head,identity,certificateText:JSON.stringify({revision,previous,head,manifestText:row.manifest,receiptText:row.receipt}),authorization:'DENY'};
+ });}catch{return deny('CERTIFICATE_EXPORT_FAILURE');}}
+ return Object.freeze({identity,genesis,prepare,commit,inspect,reconcile,exportPortableCertificate,close:()=>db.close()});
 }
