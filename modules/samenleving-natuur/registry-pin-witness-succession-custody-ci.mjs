@@ -86,14 +86,15 @@ function observe(ctx,leftPath,leftEpoch,leftHead,rightPath,rightEpoch,rightHead)
  const left=side(a),right=side(b);
  return {governanceIdentity:a.identity,genesis:a.genesis,left,right,comparison:classify(left,right)};
 }
-export function openWitnessSuccessionCustody(path,configText,initialize=false){
+export function openWitnessSuccessionCustody(path,configText,initialize=false,readOnly=false){
+ if(typeof readOnly!=='boolean'||initialize&&readOnly)throw Error('READ_ONLY_MODE');
  gate();const ctx=context(configText);
  if(typeof path!=='string'||!path||path===':memory:')throw Error('DURABLE_PATH_REQUIRED');
  if(!initialize&&!existsSync(path))throw Error('JOURNAL_MISSING');if(initialize&&existsSync(path))throw Error('JOURNAL_EXISTS');
- const db=new DatabaseSync(path);
+ const db=new DatabaseSync(path,{readOnly});
  function tx(fn,write=false){db.exec(write?'BEGIN IMMEDIATE':'BEGIN');try{const r=fn();db.exec('COMMIT');return r;}catch(e){try{db.exec('ROLLBACK');}catch{}throw e;}}
  try{
- db.exec('PRAGMA busy_timeout=5000; PRAGMA synchronous=FULL;');
+ if(!readOnly)db.exec('PRAGMA busy_timeout=5000; PRAGMA synchronous=FULL;');
  if(initialize)tx(()=>{db.exec('CREATE TABLE custody_v42_identity(singleton INTEGER PRIMARY KEY CHECK(singleton=1),identity TEXT NOT NULL); CREATE TABLE custody_v42_records(revision INTEGER PRIMARY KEY,record TEXT NOT NULL,receipt TEXT NOT NULL,head TEXT NOT NULL);');db.prepare('INSERT INTO custody_v42_identity VALUES(1,?)').run(ctx.identity);},true);
  if(db.prepare('SELECT identity FROM custody_v42_identity WHERE singleton=1').get()?.identity!==ctx.identity)throw Error('IDENTITY_CONFLICT');
  }catch(e){db.close();throw e;}
@@ -147,7 +148,7 @@ export function openWitnessSuccessionCustody(path,configText,initialize=false){
  function live(prior,kind,nextWitnesses,sources){return describe(prior,{kind,manifest:sourceManifest(sources),nextWitnesses});}
  function view(i){const {next,manifest,payload,...r}=i;return {...r,identity:ctx.identity};}
  function prepare(revision,head,kind,nextWitnesses,...sources){try{gate();return tx(()=>({state:'PREPARED_WITNESS_CUSTODY_EVIDENCE_ONLY',...view(live(current(revision,head).prior,kind,nextWitnesses,sources))}));}catch{return deny('PREPARE_FAILURE');}}
- function commit(revision,head,kind,nextWitnesses,receiptText,...sources){try{gate();return tx(()=>{
+ function commit(revision,head,kind,nextWitnesses,receiptText,...sources){if(readOnly)return deny('READ_ONLY_MODE');try{gate();return tx(()=>{
  const s=current(revision,head),i=live(s.prior,kind,nextWitnesses,sources),next=authenticate(s.prior,i,receiptText);
  if(Buffer.byteLength(i.recordText)>2*1024*1024||s.bytes+Buffer.byteLength(i.recordText)+Buffer.byteLength(receiptText)>64*1024*1024)throw Error('LEDGER_LIMIT');
  db.prepare('INSERT INTO custody_v42_records VALUES(?,?,?,?)').run(i.revision,i.recordText,receiptText,next);
@@ -172,7 +173,7 @@ export function openWitnessSuccessionCustody(path,configText,initialize=false){
  }
  // This gate serializes its own callers. v40 source writes are separate transactions.
  // A successful left advance makes the old equal checkpoint unusable until reconciled.
- function commitGovernanceWithPermit(revision,head,transitionText,receiptText,envelopeText,keyHex,permit,...sources){try{gate();return tx(()=>{
+ function commitGovernanceWithPermit(revision,head,transitionText,receiptText,envelopeText,keyHex,permit,...sources){if(readOnly)return deny('READ_ONLY_MODE');try{gate();return tx(()=>{
  const {prior}=current(revision,head),m=guarded(prior,sources);permittedTransition(prior,transitionText);
  const j=openThresholdRecoveryGovernance(sources[0],ctx.c.governanceConfig);
  try{
