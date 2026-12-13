@@ -91,7 +91,7 @@ export function openRevocationAnchorJournal(path,intentPath,custodyPath,leftPath
  if(!exact(l,r))throw Error('SOURCE_DIVERGENCE');
  const j=openGovernanceIntentJournal(intentPath,custodyPath,leftPath,rightPath,c.custodyConfig,false,true);let i;
  try{i=j.exportCancellationHistory(sequence,intentHead,cancellationHead);if(i.state!=='VERIFIED_CANCELLATION_HISTORY_EVIDENCE_ONLY'||i.identity!==intentIdentity||i.cancellations.some(x=>x.governanceIdentity!==l.identity)||!exact(i.cancellations.map(x=>({token:x.token,receiptText:x.receiptText})),l.revocations))throw Error('CANCELLATION_DIVERGENCE');}finally{j.close();}
- const w=openWitnessSuccessionCustody(custodyPath,c.custodyConfig);let q;
+ const w=openWitnessSuccessionCustody(custodyPath,c.custodyConfig,false,true);let q;
  try{q=w.inspect(custodyRevision,custodyHead);if(q.state!=='VERIFIED_WITNESS_CUSTODY_EVIDENCE_ONLY'||q.manifest?.comparison?.kind!=='EQUAL'||q.manifest.governanceIdentity!==l.identity||q.manifest.left.epoch!==epoch||q.manifest.left.head!==governanceHead||q.manifest.right.epoch!==epoch||q.manifest.right.head!==governanceHead)throw Error('CUSTODY_CONFLICT');}finally{w.close();}
  return {cancellationHead,cancellationRevision:i.cancellationRevision,custodyHead,custodyIdentity:q.identity,custodyRevision,entries:l.entries,epoch,governanceGenesis:l.genesis,governanceHead,governanceIdentity:l.identity,intentHead,intentIdentity:i.identity,intentSequence:sequence,revocationDigest:l.revocationDigest,revocations:l.revocations,usedPins:l.usedPins,witnessPins:[...q.activeWitnessPins,...q.retiredWitnessPins].sort()};
  }
