@@ -71,5 +71,11 @@ export function openExecutionAttestationJournal(path,intentPath,custodyPath,left
  return {state:'COMMITTED_EXECUTION_ATTESTATION_EVIDENCE_ONLY',...i,head:next,identity};
  },true);}catch{return deny('COMMIT_FAILURE');}}
  function inspect(sequence,head){try{gate();return tx(()=>({state:'VERIFIED_EXECUTION_ATTESTATION_EVIDENCE_ONLY',...current(sequence,head).prior,identity,authorization:'DENY'}));}catch{return deny('INSPECT_FAILURE');}}
- return Object.freeze({identity,genesis,prepare,commit,inspect,close:()=>db.close()});
+ function recoverFinalityCertificate(sequence,head){try{gate();return tx(()=>{
+ const {prior}=current(sequence,head);if(sequence<1||!prior.evidence)throw Error('ATTESTATION_REQUIRED');
+ const row=db.prepare('SELECT evidence,receipt FROM attestation_v44_records WHERE sequence=?').get(sequence);
+ const previous=sequence===1?genesis:db.prepare('SELECT head FROM attestation_v44_records WHERE sequence=?').get(sequence-1).head;
+ return {state:'VERIFIED_EXECUTION_FINALITY_CERTIFICATE_EVIDENCE_ONLY',sequence,head,identity,certificateText:JSON.stringify({evidenceText:row.evidence,head,previous,receiptText:row.receipt}),authorization:'DENY'};
+ });}catch{return deny('CERTIFICATE_RECOVERY_FAILURE');}}
+ return Object.freeze({identity,genesis,prepare,commit,inspect,recoverFinalityCertificate,close:()=>db.close()});
 }
