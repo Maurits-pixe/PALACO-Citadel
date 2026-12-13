@@ -208,5 +208,12 @@ export function openThresholdRecoveryGovernance(path,configText,initialize=false
  const s=current(epoch,head),r=s.revoked.get(token);if(!r)throw Error('REVOCATION_MISSING');
  return {state:'VERIFIED_PERMIT_REVOCATION_EVIDENCE_ONLY',intentToken:token,receiptText:r.receiptText,receiptDigest:hash(r.receiptText),identity,authorization:'DENY'};
  });}catch{return deny('REVOCATION_RECOVERY_FAILURE');}}
- return Object.freeze({identity,genesis,prepare,commit,inspect,verifyRecovery,exportVerifiedHistory,previewSignedTransition,recoverWriterPermit,revokePermit,recoverPermitRevocation,close:()=>db.close()});
+ function exportRevocationHistory(epoch,head){try{gate();return tx(()=>{
+ const s=current(epoch,head);if(!cancellable)throw Error('CANCELLATION_POLICY_REQUIRED');
+ const entries=s.entries.map(e=>({...e,permitDigest:hash(db.prepare('SELECT permit FROM governance_v44_permits WHERE epoch=?').get(e.epoch).permit)}));
+ const revocations=[...s.revoked.values()].map(r=>({token:r.intentToken,receiptText:r.receiptText}));
+ const revocationDigest=hash(JSON.stringify(['PALACO-CITADEL-REVOCATION-SET-V47',identity,revocations]));
+ return {state:'VERIFIED_REVOCATION_HISTORY_EVIDENCE_ONLY',identity,genesis,epoch,head,entries,revocations,revocationDigest,usedPins:[...s.used].sort(),authorization:'DENY'};
+ });}catch{return deny('REVOCATION_EXPORT_FAILURE');}}
+ return Object.freeze({identity,genesis,prepare,commit,inspect,verifyRecovery,exportVerifiedHistory,previewSignedTransition,recoverWriterPermit,revokePermit,recoverPermitRevocation,exportRevocationHistory,close:()=>db.close()});
 }
