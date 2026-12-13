@@ -256,7 +256,7 @@ export function openThresholdRecoveryGovernance(path,configText,initialize=false
  });}catch{return deny('REVOCATION_EXPORT_FAILURE');}}
  function verifyAnchorForWrite(epoch,head,certificateText){try{gate();return tx(()=>{
  const s=current(epoch,head);if(!anchored)throw Error('ANCHOR_POLICY_REQUIRED');
- const cert=anchorCheck(certificateText,s.prior,s.entries,s.used,s.revoked,s.lastAnchor,true);
+ const cert=anchorCheck(certificateText,s.prior,s.entries,s.used,s.revoked,s.lastAnchor,true,s.freshReserved);
  return {state:'VERIFIED_SOURCE_ANCHOR_EVIDENCE_ONLY',...cert,authorization:'DENY'};
  });}catch{return deny('ANCHOR_VERIFICATION_FAILURE');}}
  function inspectFreshnessFloor(epoch,head){try{gate();return tx(()=>{
