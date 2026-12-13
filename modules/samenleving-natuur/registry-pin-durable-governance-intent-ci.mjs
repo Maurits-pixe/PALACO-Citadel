@@ -18,6 +18,8 @@ export function openGovernanceIntentJournal(path,custodyPath,leftPath,rightPath,
  const identity=hash(JSON.stringify(['PALACO-CITADEL-GOVERNANCE-INTENT-IDENTITY-V43',hash(custodyConfig)]));
  const genesis=hash(JSON.stringify(['PALACO-CITADEL-GOVERNANCE-INTENT-GENESIS-V43',identity]));
  const dual=policy!==null&&Object.hasOwn(policy,'coWriterPin');
+ const cancellable=dual&&policy.cancellation===true;
+ const cancelGenesis=hash(JSON.stringify(['PALACO-CITADEL-INTENT-CANCELLATION-GENESIS-V46',identity]));
  const attestationIdentity=dual?hash(JSON.stringify(['PALACO-CITADEL-EXECUTION-ATTESTATION-IDENTITY-V44',identity,policy.writerPin,policy.attestorPin])):null;
  const attestationGenesis=dual?hash(JSON.stringify(['PALACO-CITADEL-EXECUTION-ATTESTATION-GENESIS-V44',attestationIdentity])):null;
  const attestor=dual?createPublicKey(policy.attestorPem):null;
@@ -27,7 +29,7 @@ export function openGovernanceIntentJournal(path,custodyPath,leftPath,rightPath,
  function tx(fn,write=false){db.exec(write?'BEGIN IMMEDIATE':'BEGIN');try{const r=fn();db.exec('COMMIT');return r;}catch(e){try{db.exec('ROLLBACK');}catch{}throw e;}}
  try{
  if(!readOnly)db.exec('PRAGMA busy_timeout=5000; PRAGMA synchronous=FULL;');
- if(initialize)tx(()=>{db.exec('CREATE TABLE intent_v43_identity(singleton INTEGER PRIMARY KEY CHECK(singleton=1),identity TEXT NOT NULL); CREATE TABLE intent_v43_records(sequence INTEGER PRIMARY KEY,intent TEXT NOT NULL,head TEXT NOT NULL); CREATE TABLE intent_v43_pending(singleton INTEGER PRIMARY KEY CHECK(singleton=1),intent TEXT NOT NULL,token TEXT NOT NULL);');db.prepare('INSERT INTO intent_v43_identity VALUES(1,?)').run(identity);},true);
+ if(initialize)tx(()=>{db.exec('CREATE TABLE intent_v43_identity(singleton INTEGER PRIMARY KEY CHECK(singleton=1),identity TEXT NOT NULL); CREATE TABLE intent_v43_records(sequence INTEGER PRIMARY KEY,intent TEXT NOT NULL,head TEXT NOT NULL); CREATE TABLE intent_v43_pending(singleton INTEGER PRIMARY KEY CHECK(singleton=1),intent TEXT NOT NULL,token TEXT NOT NULL);');db.prepare('INSERT INTO intent_v43_identity VALUES(1,?)').run(identity);if(cancellable)db.exec('CREATE TABLE intent_v46_cancellations(revision INTEGER PRIMARY KEY,sequence INTEGER NOT NULL,intent TEXT NOT NULL,receipt TEXT NOT NULL,head TEXT NOT NULL)');},true);
  if(db.prepare('SELECT identity FROM intent_v43_identity WHERE singleton=1').get()?.identity!==identity)throw Error('IDENTITY_CONFLICT');
  }catch(e){db.close();throw e;}
  const journalId=fileId(path);
@@ -59,25 +61,55 @@ export function openGovernanceIntentJournal(path,custodyPath,leftPath,rightPath,
  }
  function intent(prior,text){
  const r=parse(text,512*1024);
- if(!r||Object.keys(r).sort().join(',')!==(dual?'custodyHead,custodyIdentity,custodyRevision,epoch,expectedHead,finalityText,governanceIdentity,previous,receiptText,transitionText':'custodyHead,custodyIdentity,custodyRevision,epoch,expectedHead,governanceIdentity,previous,receiptText,transitionText')||!Number.isSafeInteger(r.custodyRevision)||r.custodyRevision<1||r.custodyRevision>100||!Number.isSafeInteger(r.epoch)||r.epoch<1||r.epoch>100||![r.custodyHead,r.custodyIdentity,r.expectedHead,r.governanceIdentity,r.previous].every(hex)||r.expectedHead===r.previous||prior.sequence>=100)throw Error('INTENT_CONTEXT');
+ if(!r||Object.keys(r).sort().join(',')!==(dual?(cancellable?'cancellationHead,custodyHead,custodyIdentity,custodyRevision,epoch,expectedHead,finalityText,governanceIdentity,previous,receiptText,transitionText':'custodyHead,custodyIdentity,custodyRevision,epoch,expectedHead,finalityText,governanceIdentity,previous,receiptText,transitionText'):'custodyHead,custodyIdentity,custodyRevision,epoch,expectedHead,governanceIdentity,previous,receiptText,transitionText')||!Number.isSafeInteger(r.custodyRevision)||r.custodyRevision<1||r.custodyRevision>100||!Number.isSafeInteger(r.epoch)||r.epoch<1||r.epoch>100||![r.custodyHead,r.custodyIdentity,r.expectedHead,r.governanceIdentity,r.previous].every(hex)||r.expectedHead===r.previous||prior.sequence>=100)throw Error('INTENT_CONTEXT');
  parse(r.transitionText);parse(r.receiptText,16384);
+ if(cancellable&&r.cancellationHead!==prior.cancellationHead)throw Error('CANCELLATION_FLOOR');
  if(prior.last&&(r.governanceIdentity!==prior.last.governanceIdentity||r.custodyIdentity!==prior.last.custodyIdentity||r.epoch!==prior.last.epoch+1||r.custodyRevision<=prior.last.custodyRevision||r.previous!==prior.last.expectedHead))throw Error('INTENT_CONTINUITY');
  const finalityHead=dual?verifyFinality(prior,r.finalityText).head:null;
  const sequence=prior.sequence+1,token=hash(JSON.stringify(['PALACO-CITADEL-GOVERNANCE-INTENT-V43',identity,sequence,prior.head,hash(text)]));
  const head=hash(JSON.stringify(['PALACO-CITADEL-GOVERNANCE-RECONCILED-V43',token,r.expectedHead]));
  return {r,sequence,token,head,text,previous:prior.head,finalityHead};
  }
+ function cancellationPayload(i){return JSON.stringify(['PALACO-CITADEL-PERMIT-CANCELLATION-V46',i.r.governanceIdentity,i.r.epoch-1,i.r.previous,i.token,policy.writerPin,policy.coWriterPin,policy.attestorPin]);}
+ function checkSignature(key,payload,s){
+ if(typeof s!=='string'||!/^[A-Za-z0-9_-]{86}$/.test(s))throw Error('CANCELLATION_SIGNATURE');
+ const b=Buffer.from(s,'base64url');
+ if(b.length!==64||b.toString('base64url')!==s||!verify('sha256',Buffer.from(payload),{key,dsaEncoding:'ieee-p1363'},b))throw Error('CANCELLATION_SIGNATURE');
+ }
+ function cancellation(i,text,previous,revision){
+ const r=parse(text,4096);
+ if(!r||Object.keys(r).sort().join(',')!=='attestorSignature,coSignature,epoch,governanceHead,governanceIdentity,intentToken,signature'||r.intentToken!==i.token||r.epoch!==i.r.epoch-1||r.governanceHead!==i.r.previous||r.governanceIdentity!==i.r.governanceIdentity)throw Error('CANCELLATION_CONTEXT');
+ const payload=cancellationPayload(i);
+ checkSignature(createPublicKey(policy.writerPem),JSON.stringify(['PALACO-CITADEL-CANCEL-PRIMARY-V46',payload]),r.signature);
+ checkSignature(createPublicKey(policy.coWriterPem),JSON.stringify(['PALACO-CITADEL-CANCEL-SECONDARY-V46',payload]),r.coSignature);
+ checkSignature(attestor,JSON.stringify(['PALACO-CITADEL-CANCEL-ATTESTOR-V46',payload]),r.attestorSignature);
+ return hash(JSON.stringify(['PALACO-CITADEL-CANCELLED-INTENT-V46',identity,revision,previous,i.token,hash(text)]));
+ }
  function scan(){
  const rows=db.prepare('SELECT * FROM intent_v43_identity LIMIT 2').all();if(rows.length!==1||rows[0].singleton!==1||rows[0].identity!==identity)throw Error('IDENTITY_CONFLICT');
- let prior={sequence:0,head:genesis,last:null,lastIntent:null,finalityHead:attestationGenesis},bytes=0,pending=null;
- for(const row of db.prepare('SELECT * FROM intent_v43_records ORDER BY sequence').iterate()){
- if((bytes+=Buffer.byteLength(row.intent))>32*1024*1024)throw Error('LEDGER_LIMIT');
- const i=intent(prior,row.intent);if(row.sequence!==i.sequence||row.head!==i.head)throw Error('LEDGER_CONFLICT');
- prior={sequence:i.sequence,head:i.head,last:i.r,lastIntent:i,finalityHead:i.finalityHead};
+ let prior={sequence:0,head:genesis,last:null,lastIntent:null,finalityHead:attestationGenesis,cancellationHead:cancelGenesis},bytes=0,pending=null;
+ const cancelled=[],revocations=cancellable?db.prepare('SELECT * FROM intent_v46_cancellations ORDER BY revision LIMIT 101').all():[];
+ if(revocations.length>100)throw Error('CANCELLATION_LIMIT');
+ let cursor=0;
+ function applyCancellations(){
+ while(cursor<revocations.length&&revocations[cursor].sequence===prior.sequence+1){
+ const row=revocations[cursor],i=intent(prior,row.intent),next=cancellation(i,row.receipt,prior.cancellationHead,cursor+1);
+ if(row.revision!==cursor+1||row.head!==next||cancelled.some(x=>x.token===i.token))throw Error('CANCELLATION_CHAIN');
+ if((bytes+=Buffer.byteLength(row.intent)+Buffer.byteLength(row.receipt))>32*1024*1024)throw Error('LEDGER_LIMIT');
+ cancelled.push({token:i.token,receiptText:row.receipt,governanceIdentity:i.r.governanceIdentity});
+ prior={...prior,cancellationHead:next};cursor++;
  }
+ }
+ for(const row of db.prepare('SELECT * FROM intent_v43_records ORDER BY sequence').iterate()){
+ applyCancellations();
+ if((bytes+=Buffer.byteLength(row.intent))>32*1024*1024)throw Error('LEDGER_LIMIT');
+ const i=intent(prior,row.intent);if(row.sequence!==i.sequence||row.head!==i.head||cancelled.some(x=>x.token===i.token))throw Error('LEDGER_CONFLICT');
+ prior={sequence:i.sequence,head:i.head,last:i.r,lastIntent:i,finalityHead:i.finalityHead,cancellationHead:prior.cancellationHead};
+ }
+ applyCancellations();if(cursor!==revocations.length)throw Error('CANCELLATION_ORDER');
  const ps=db.prepare('SELECT * FROM intent_v43_pending LIMIT 2').all();if(ps.length>1)throw Error('PENDING_CARDINALITY');
- if(ps.length){pending=intent(prior,ps[0].intent);if(ps[0].singleton!==1||ps[0].token!==pending.token||bytes+Buffer.byteLength(pending.text)>32*1024*1024)throw Error('PENDING_CONFLICT');}
- return {prior,pending,bytes};
+ if(ps.length){pending=intent(prior,ps[0].intent);if(ps[0].singleton!==1||ps[0].token!==pending.token||bytes+Buffer.byteLength(pending.text)>32*1024*1024||cancelled.some(x=>x.token===pending.token))throw Error('PENDING_CONFLICT');}
+ return {prior,pending,bytes,cancelled};
  }
  function current(sequence,head,token){const s=scan();if(s.prior.sequence!==sequence||s.prior.head!==head||(s.pending?.token??null)!==token)throw Error('EXTERNAL_FLOOR');return s;}
  function describe(i){return {sequence:i.sequence,previous:i.previous,token:i.token,expectedHead:i.r.expectedHead,epoch:i.r.epoch,custodyRevision:i.r.custodyRevision,custodyHead:i.r.custodyHead,identity,authorization:'DENY'};}
@@ -86,8 +118,9 @@ export function openGovernanceIntentJournal(path,custodyPath,leftPath,rightPath,
  try{const x=j.inspect(revision,head);if(x.state!=='VERIFIED_WITNESS_CUSTODY_EVIDENCE_ONLY'||x.manifest?.comparison?.kind!=='EQUAL')throw Error('EQUAL_CHECKPOINT_REQUIRED');return fn(j,x);}finally{j.close();}
  }
  function sourceArgs(x){return [leftPath,x.manifest.left.epoch,x.manifest.left.head,rightPath,x.manifest.right.epoch,x.manifest.right.head];}
- function stage(sequence,head,token,revision,custodyHead,transitionText,receiptText,finalityText=null){if(readOnly)return deny('READ_ONLY_MODE');try{gate();return tx(()=>{
+ function stage(sequence,head,token,revision,custodyHead,transitionText,receiptText,finalityText=null,cancellationHead=null){if(readOnly)return deny('READ_ONLY_MODE');try{gate();return tx(()=>{
  const s=current(sequence,head,token);
+ if(cancellable&&cancellationHead!==s.prior.cancellationHead||!cancellable&&cancellationHead!==null)throw Error('CANCELLATION_FLOOR');
  if(dual)liveFinality(s.prior,finalityText);else if(finalityText!==null)throw Error('UNEXPECTED_FINALITY');
  const r=checkpoint(revision,custodyHead,(j,x)=>{
  const p=j.previewGovernance(revision,custodyHead,transitionText,receiptText,...sourceArgs(x));
@@ -95,19 +128,52 @@ export function openGovernanceIntentJournal(path,custodyPath,leftPath,rightPath,
  return {custodyHead,custodyIdentity:p.custodyIdentity,custodyRevision:revision,epoch:p.epoch,expectedHead:p.expectedHead,governanceIdentity:p.identity,previous:p.previous,receiptText,transitionText};
  });
  if(dual)r.finalityText=finalityText;
+ if(cancellable){r.cancellationHead=cancellationHead;verifyCancelled(s.cancelled,r.epoch-1,r.previous);}
  const i=intent(s.prior,JSON.stringify(r));
  if(s.pending){if(s.pending.token!==i.token)throw Error('PENDING_CONFLICT');return {state:'STAGED_GOVERNANCE_INTENT_EVIDENCE_ONLY',...describe(s.pending)};}
  if(s.bytes+Buffer.byteLength(i.text)>32*1024*1024)throw Error('LEDGER_LIMIT');
  db.prepare('INSERT INTO intent_v43_pending VALUES(1,?,?)').run(i.text,i.token);
  return {state:'STAGED_GOVERNANCE_INTENT_EVIDENCE_ONLY',...describe(i)};
  },true);}catch{return deny('STAGE_FAILURE');}}
+ function verifyCancelled(list,epoch,head){
+ paths();
+ for(const path of [leftPath,rightPath]){
+ const j=openThresholdRecoveryGovernance(path,c.governanceConfig,false,true);
+ try{for(const r of list){const x=j.recoverPermitRevocation(epoch,head,r.token);
+ if(x.state!=='VERIFIED_PERMIT_REVOCATION_EVIDENCE_ONLY'||x.identity!==r.governanceIdentity||x.receiptText!==r.receiptText)throw Error('REVOCATION_SOURCE_CONFLICT');}
+ }finally{j.close();}
+ }
+ }
+ function prepareCancellation(sequence,head,token,cancellationHead){try{gate();return tx(()=>{
+ const s=current(sequence,head,token),i=s.pending;if(!cancellable||!i||cancellationHead!==s.prior.cancellationHead||observe(i)!=='UNAPPLIED'||s.cancelled.length>=100)throw Error('CANCELLATION_NOT_SAFE');
+ verifyCancelled(s.cancelled,i.r.epoch-1,i.r.previous);
+ const p=cancellationPayload(i);
+ return {state:'PREPARED_INTENT_CANCELLATION_EVIDENCE_ONLY',...describe(i),governanceIdentity:i.r.governanceIdentity,governanceHead:i.r.previous,governanceEpoch:i.r.epoch-1,cancellationHead,primaryPayload:JSON.stringify(['PALACO-CITADEL-CANCEL-PRIMARY-V46',p]),secondaryPayload:JSON.stringify(['PALACO-CITADEL-CANCEL-SECONDARY-V46',p]),attestorPayload:JSON.stringify(['PALACO-CITADEL-CANCEL-ATTESTOR-V46',p])};
+ });}catch{return deny('CANCELLATION_PREPARE_FAILURE');}}
+ function cancel(sequence,head,token,cancellationHead,receiptText){if(readOnly)return deny('READ_ONLY_MODE');try{gate();return tx(()=>{
+ const s=current(sequence,head,token),i=s.pending;
+ if(!cancellable||!i||cancellationHead!==s.prior.cancellationHead||observe(i)!=='UNAPPLIED'||s.cancelled.length>=100)throw Error('CANCELLATION_NOT_SAFE');
+ const revision=s.cancelled.length+1,next=cancellation(i,receiptText,cancellationHead,revision),epoch=i.r.epoch-1,previous=i.r.previous;
+ if(s.bytes+Buffer.byteLength(receiptText)>32*1024*1024)throw Error('LEDGER_LIMIT');
+ verifyCancelled(s.cancelled,epoch,previous);
+ for(const path of [leftPath,rightPath]){
+ const j=openThresholdRecoveryGovernance(path,c.governanceConfig);
+ try{const r=j.revokePermit(epoch,previous,receiptText);
+ if(r.state!=='COMMITTED_PERMIT_REVOCATION_EVIDENCE_ONLY'||r.identity!==i.r.governanceIdentity||r.intentToken!==i.token||r.receiptDigest!==hash(receiptText))throw Error('REVOCATION_UNVERIFIED');
+ }finally{j.close();}
+ }
+ verifyCancelled([...s.cancelled,{token:i.token,receiptText,governanceIdentity:i.r.governanceIdentity}],epoch,previous);
+ db.prepare('INSERT INTO intent_v46_cancellations VALUES(?,?,?,?,?)').run(revision,i.sequence,i.text,receiptText,next);
+ db.prepare('DELETE FROM intent_v43_pending WHERE singleton=1').run();
+ return {state:'COMMITTED_INTENT_CANCELLATION_EVIDENCE_ONLY',sequence,head,token:i.token,pendingToken:null,cancellationRevision:revision,cancellationHead:next,identity,authorization:'DENY'};
+ },true);}catch{return deny('CANCELLATION_FAILURE');}}
  function matchesPermit(i,text){try{
  const p=parse(text,4096);return p?.intentToken===i.token&&p.custodyIdentity===i.r.custodyIdentity&&p.custodyRevision===i.r.custodyRevision&&p.custodyHead===i.r.custodyHead;
  }catch{return false;}}
  function permitPayload(i){const r=i.r;return JSON.stringify(['PALACO-CITADEL-EXCLUSIVE-WRITER-PERMIT-V44',r.governanceIdentity,policy.writerPin,r.epoch,r.previous,r.expectedHead,hash(r.transitionText),hash(r.receiptText),r.custodyIdentity,r.custodyRevision,r.custodyHead,i.token]);}
  function prepareWriterPermit(sequence,head,token){try{gate();return tx(()=>{
  const s=current(sequence,head,token),i=s.pending;if(policy===null||!i||observe(i)!=='UNAPPLIED')throw Error('PENDING_REQUIRED');
- const r=i.r;checkpoint(r.custodyRevision,r.custodyHead,(j,x)=>{
+ const r=i.r;if(cancellable)verifyCancelled(s.cancelled,r.epoch-1,r.previous);checkpoint(r.custodyRevision,r.custodyHead,(j,x)=>{
  const p=j.previewGovernance(r.custodyRevision,r.custodyHead,r.transitionText,r.receiptText,...sourceArgs(x));
  if(p.state!=='VERIFIED_GATED_TRANSITION_INTENT_EVIDENCE_ONLY'||p.expectedHead!==r.expectedHead||p.identity!==r.governanceIdentity||p.custodyIdentity!==r.custodyIdentity)throw Error('INTENT_CONFLICT');
  });
@@ -152,6 +218,7 @@ export function openGovernanceIntentJournal(path,custodyPath,leftPath,rightPath,
  const s=current(sequence,head,token),i=s.pending;if(!i)return deny('PENDING_REQUIRED');
  const status=observe(i);if(status==='APPLIED')return finish(i);if(status!=='UNAPPLIED')return deny('SOURCE_CONFLICT');
  const r=i.r;
+ if(cancellable)verifyCancelled(s.cancelled,r.epoch-1,r.previous);
  if(policy!==null&&!matchesPermit(i,writerPermit)||policy===null&&writerPermit!==null)return deny('WRITER_PERMIT_REQUIRED');
  const result=checkpoint(r.custodyRevision,r.custodyHead,(j,x)=>{
  if(x.identity!==r.custodyIdentity)throw Error('CUSTODY_IDENTITY');
@@ -163,7 +230,7 @@ export function openGovernanceIntentJournal(path,custodyPath,leftPath,rightPath,
  return finish(i);
  },true);}catch{return deny('EXECUTION_FAILURE');}}
  function inspect(sequence,head,token){try{gate();return tx(()=>{
- const s=current(sequence,head,token);return {state:'VERIFIED_GOVERNANCE_INTENT_JOURNAL_EVIDENCE_ONLY',sequence,head,pending:s.pending?describe(s.pending):null,identity,authorization:'DENY'};
+ const s=current(sequence,head,token);return {state:'VERIFIED_GOVERNANCE_INTENT_JOURNAL_EVIDENCE_ONLY',sequence,head,pending:s.pending?describe(s.pending):null,...(cancellable?{cancellationHead:s.prior.cancellationHead,cancellationRevision:s.cancelled.length}:{}),identity,authorization:'DENY'};
  });}catch{return deny('INSPECT_FAILURE');}}
  function exportReconciledExecution(sequence,head){try{gate();return tx(()=>{
  const s=current(sequence,head,null);if(policy===null||sequence<1||!s.prior.last)throw Error('POLICY_OR_RECORD');
@@ -176,5 +243,5 @@ export function openGovernanceIntentJournal(path,custodyPath,leftPath,rightPath,
  return {state:'VERIFIED_RECONCILED_EXECUTION_EVIDENCE_ONLY',...describe(i),head,governanceIdentity:r.governanceIdentity,custodyIdentity:r.custodyIdentity,transitionDigest:hash(r.transitionText),receiptDigest:hash(r.receiptText),permitDigest:p.permitDigest,writerPin:policy.writerPin,attestorPin:policy.attestorPin,authorization:'DENY'};
  }finally{j.close();}
  });}catch{return deny('EXECUTION_EXPORT_FAILURE');}}
- return Object.freeze({identity,genesis,stage,execute,reconcile,inspect,prepareWriterPermit,exportReconciledExecution,close:()=>db.close()});
+ return Object.freeze({identity,genesis,...(cancellable?{cancellationGenesis:cancelGenesis}:{}),stage,execute,reconcile,inspect,prepareWriterPermit,exportReconciledExecution,prepareCancellation,cancel,close:()=>db.close()});
 }
