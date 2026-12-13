@@ -12,7 +12,7 @@ export function executionFreshnessScope(identity,epoch,previous,expectedHead,tra
 export function freshnessConfig(policy,identity,intentIdentity){
  return JSON.stringify({anchorKeys:policy.anchorKeys,freshnessKeys:policy.freshnessKeys,governanceIdentity:identity,intentIdentity,primaryWriter:{pem:policy.writerPem,pin:policy.writerPin},secondaryWriter:{pem:policy.coWriterPem,pin:policy.coWriterPin},attestor:{pem:policy.attestorPem,pin:policy.attestorPin}});
 }
-export function readExecutionFreshness(proofText,policy,identity,anchorCertificate,scope,previousAnchor=null,previousFreshness=null){
+function readTerminalFreshness(proofText,policy,identity,anchorCertificate,scope,previousAnchor=null,previousFreshness=null,abandoned=false){
  if(process.env.CITADEL_EPHEMERAL_CI_ONLY!=='1')throw Error('CI_ONLY');
  const rotating=policy.rotateFreshness===true;
  const p=parse(proofText,4*1024*1024);
@@ -28,7 +28,16 @@ export function readExecutionFreshness(proofText,policy,identity,anchorCertifica
  if(e.nonce!==hash(JSON.stringify(['PALACO-CITADEL-FRESHNESS-NONCE-V50',registryIdentity,p.sequence,p.previous,scope,c.entropy,e.minimumRevision,e.minimumHead,e.rosterEpoch,e.rosterHead])))throw Error('NONCE_CONTEXT');
  // Source policy deliberately pins the original pair; rotated freshness rosters require a future source migration.
  if(!rotating&&p.rosterText!=='[]')throw Error('SOURCE_ROSTER_FIXED');
- const v=verifyExternalFreshness(config,p.historyText,p.rosterText,e,p.receiptText);
+ const receipt=parse(p.receiptText,4096);
+ let expected=e,signatureText=p.receiptText,reason=null;
+ if(abandoned){
+ if(!receipt||Object.keys(receipt).sort().join(',')!=='abandonmentReceipt,reason'||!['SUPERSEDED','INTENT_CANCELLED','OPERATOR_ABORT'].includes(receipt.reason))throw Error('ABANDONMENT_CONTEXT');
+ reason=receipt.reason;
+ const challengeToken=hash(JSON.stringify(['PALACO-CITADEL-FRESHNESS-CHALLENGE-V50',registryIdentity,p.sequence,p.previous,hash(p.challengeText)]));
+ expected={...e,nonce:hash(JSON.stringify(['PALACO-CITADEL-ABANDON-FRESHNESS-V53',registryIdentity,p.sequence,p.previous,challengeToken,scope,e.nonce,reason]))};
+ signatureText=receipt.abandonmentReceipt;
+ }else if(receipt&&Object.hasOwn(receipt,'abandonmentReceipt'))throw Error('ABANDONED_PROOF');
+ const v=verifyExternalFreshness(config,p.historyText,p.rosterText,expected,signatureText);
  if(v.state!=='VERIFIED_EXTERNAL_FRESHNESS_EVIDENCE_ONLY'||v.revision!==a.revision||v.head!==a.head||!rotating&&v.rosterHead!==root.rosterHead)throw Error('FRESHNESS_CONTEXT');
  const rosterList=parse(p.rosterText,2*1024*1024);
  const initial=inspectFreshnessRoster(config,p.historyText,'[]');
@@ -43,6 +52,9 @@ export function readExecutionFreshness(proofText,policy,identity,anchorCertifica
  if(at(root.minimumRevision)!==root.minimumHead||previousAnchor&&at(previousAnchor.revision)!==previousAnchor.head)throw Error('ANCHOR_FORK');
  const token=hash(JSON.stringify(['PALACO-CITADEL-FRESHNESS-CHALLENGE-V50',registryIdentity,p.sequence,p.previous,hash(p.challengeText)]));
  const next={minimumRevision:v.revision,minimumHead:v.head,rosterEpoch:v.rosterEpoch,rosterHead:v.rosterHead};
- if(p.head!==hash(JSON.stringify(['PALACO-CITADEL-CONSUMED-FRESHNESS-V50',registryIdentity,token,hash(p.historyText),hash(p.rosterText),hash(p.receiptText),next])))throw Error('CONSUMPTION_DIGEST');
- return {nonce:e.nonce,scope,proofDigest:hash(proofText),anchor:a,token,registryIdentity,head:p.head,rosterEpoch:v.rosterEpoch,rosterHead:v.rosterHead,activePins:v.activePins,retiredPins:v.retiredPins};
+ if(p.head!==hash(JSON.stringify([abandoned?'PALACO-CITADEL-ABANDONED-FRESHNESS-V53':'PALACO-CITADEL-CONSUMED-FRESHNESS-V50',registryIdentity,token,hash(p.historyText),hash(p.rosterText),hash(p.receiptText),next])))throw Error('CONSUMPTION_DIGEST');
+ return {nonce:e.nonce,scope,reason,proofDigest:hash(proofText),anchor:a,token,registryIdentity,head:p.head,rosterEpoch:v.rosterEpoch,rosterHead:v.rosterHead,activePins:v.activePins,retiredPins:v.retiredPins};
 }
+
+export function readExecutionFreshness(proofText,policy,identity,anchorCertificate,scope,previousAnchor=null,previousFreshness=null){return readTerminalFreshness(proofText,policy,identity,anchorCertificate,scope,previousAnchor,previousFreshness,false);}
+export function readAbandonedFreshness(proofText,policy,identity,anchorCertificate,scope,previousAnchor=null,previousFreshness=null){return readTerminalFreshness(proofText,policy,identity,anchorCertificate,scope,previousAnchor,previousFreshness,true);}
