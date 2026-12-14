@@ -32,7 +32,13 @@ function context(configText){
  if(typeof v==='object'||typeof v==='string'&&v.startsWith('{'))collect(v,depth+1);
  }
  }
- collect(parse(c.governanceConfig,262144));if(blocked.has(c.anchor.pin))throw Error('ANCHOR_ROLE_CONFLICT');
+ const governance=parse(c.governanceConfig,262144);
+ if(Object.hasOwn(governance.writerPolicy??{},'externalAnchorPolicy')){
+ const pinned=governance.writerPolicy.externalAnchorPolicy;
+ if(!exact(pinned,{anchor:c.anchor,emergencyKeys:c.emergencyKeys,rotateAnchor:c.rotateAnchor,rotateTribunal:c.rotateTribunal}))throw Error('PINNED_EXTERNAL_POLICY');
+ delete governance.writerPolicy.externalAnchorPolicy;
+ }
+ collect(governance);if(blocked.has(c.anchor.pin))throw Error('ANCHOR_ROLE_CONFLICT');
  const emergencyKeys=new Map();
  if(emergency){
  if(!Array.isArray(c.emergencyKeys)||c.emergencyKeys.length!==3)throw Error('EMERGENCY_POLICY');
