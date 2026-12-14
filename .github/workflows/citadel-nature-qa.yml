@@ -51,6 +51,7 @@ jobs:
           - source-abandonment-fence
           - durable-recovery-custody
           - mandatory-recovery-gate
+          - recovery-witness-succession
     steps:
       - name: Checkout draft source
         uses: actions/checkout@v4
@@ -545,6 +546,8 @@ jobs:
         run: node --test modules/samenleving-natuur/registry-pin-durable-recovery-custody-ci.test.mjs
       - name: Mandatory recovery checkpoint enforcement QA
         run: node --test modules/samenleving-natuur/registry-pin-mandatory-recovery-gate-ci.test.mjs
+      - name: Independent recovery witness succession and external floor QA
+        run: node --test modules/samenleving-natuur/registry-pin-recovery-witness-succession-ci.test.mjs
       - name: Install dependencies
         run: npm ci --ignore-scripts
       - name: Install Chromium
