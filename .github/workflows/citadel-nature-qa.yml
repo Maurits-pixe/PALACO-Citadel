@@ -56,6 +56,7 @@ jobs:
           - external-recovery-anchor-ledger
           - external-anchor-succession
           - external-anchor-emergency
+          - emergency-tribunal-succession
     steps:
       - name: Checkout draft source
         uses: actions/checkout@v4
@@ -560,6 +561,8 @@ jobs:
         run: node --test modules/samenleving-natuur/registry-pin-external-anchor-succession-ci.test.mjs
       - name: Constitutional external anchor emergency recovery QA
         run: node --test modules/samenleving-natuur/registry-pin-external-anchor-emergency-ci.test.mjs
+      - name: Constitutional emergency tribunal succession QA
+        run: node --test modules/samenleving-natuur/registry-pin-emergency-tribunal-succession-ci.test.mjs
       - name: Install dependencies
         run: npm ci --ignore-scripts
       - name: Install Chromium
