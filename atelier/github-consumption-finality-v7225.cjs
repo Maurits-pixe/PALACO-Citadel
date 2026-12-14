@@ -97,6 +97,7 @@ function verifyConsumption({directory:dest,input,history,external_pins,successor
 }
 function capture(args){
  const d=directory(args.directory);
+ assert.equal(stat(path.join(d,'publication-required-v7227.profile.json')),null,'Protected store requires v7.227 publication gate');
  return locked(d,check=>{
   const v=verifyConsumption(args),{p,c}=v,started_ms=Date.now();active(p,started_ms);assert.ok(started_ms>=c.claimed_ms,'Start time rollback');
   // Permanent local no-clobber invocation marker. No retry after any observer failure.
