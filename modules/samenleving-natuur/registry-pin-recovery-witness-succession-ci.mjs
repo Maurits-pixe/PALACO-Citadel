@@ -41,7 +41,12 @@ function context(configText){
  else if(typeof v==='object'||typeof v==='string'&&v.startsWith('{'))collect(v,depth+1);
  }
  }
- collect(parse(c.governanceConfig,262144));
+ const governance=parse(c.governanceConfig,262144);
+ if(Object.hasOwn(governance.writerPolicy,'recoveryWitnessKeys')){
+ if(!exact(governance.writerPolicy.recoveryWitnessKeys,c.witnessKeys)||c.reservedPins.length!==0)throw Error('PINNED_WITNESS_CONFIG');
+ delete governance.writerPolicy.recoveryWitnessKeys;
+ }
+ collect(governance);
  if([...initial.keys()].some(p=>blocked.has(p)))throw Error('ROLE_CONFLICT');
  const identity=hash(JSON.stringify(['PALACO-CITADEL-RECOVERY-WITNESS-IDENTITY-V58',recovery.identity,hash(configText),...initial.keys()]));
  const genesis=hash(JSON.stringify(['PALACO-CITADEL-RECOVERY-WITNESS-GENESIS-V58',identity]));
