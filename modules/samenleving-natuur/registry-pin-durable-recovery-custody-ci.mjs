@@ -4,6 +4,7 @@ import {DatabaseSync} from 'node:sqlite';
 import {existsSync,statSync} from 'node:fs';
 import {openThresholdRecoveryGovernance} from './registry-pin-threshold-recovery-governance-ci.mjs';
 import {prepareAbandonmentCustody} from './registry-pin-independent-abandonment-custody-ci.mjs';
+import {verifyRecoveryWitnessProof} from './registry-pin-recovery-witness-succession-ci.mjs';
 import {context,describe,authenticate,replay} from './registry-pin-portable-recovery-custody-ci.mjs';
 export {verifyPortableRecoveryCustody} from './registry-pin-portable-recovery-custody-ci.mjs';
 const hash=x=>createHash('sha256').update(x).digest('hex');
@@ -62,5 +63,18 @@ export function openRecoveryCustodyJournal(path,leftPath,rightPath,configText,in
  if(Buffer.byteLength(bundleText)>32*1024*1024)throw Error('BUNDLE_LIMIT');
  return {state:'EXPORTED_RECOVERY_CUSTODY_HISTORY_EVIDENCE_ONLY',revision,head,identity,bundleText,bundleDigest:hash(bundleText),authorization:'DENY'};
  });}catch{return deny('EXPORT_FAILURE');}}
- return Object.freeze({identity,genesis,prepare,commit,inspect,verifyForWrite,exportHistory,close:()=>db.close()});
+ function verifyWitnessedForWrite(revision,head,epoch,governanceHead,witnessConfig,bundleText,rosterText,expected,receiptText){try{gate();return tx(()=>{
+ const {prior}=current(revision,head);if(!prior.manifest||!exact(prior.manifest,observe(epoch,governanceHead)))throw Error('RECOVERY_CUSTODY_CONFLICT');
+ if(typeof witnessConfig!=='string'||Buffer.byteLength(witnessConfig)>524288||JSON.parse(witnessConfig).governanceConfig!==configText)throw Error('CONFIG_CONTEXT');
+ const v=verifyRecoveryWitnessProof(witnessConfig,bundleText,rosterText,expected,receiptText);
+ if(v.state!=='VERIFIED_RECOVERY_WITNESS_PROOF_EVIDENCE_ONLY'||v.recoveryIdentity!==identity||v.revision!==revision||v.head!==head||v.governanceIdentity!==prior.manifest.governanceIdentity||v.governanceEpoch!==epoch||v.governanceHead!==governanceHead||v.fenceDigest!==prior.manifest.fenceDigest)throw Error('WITNESS_CONTEXT');
+ const pins=new Set([...v.activePins,...v.retiredPins]);
+ for(const source of [leftPath,rightPath]){
+ const j=openThresholdRecoveryGovernance(source,configText,false,true);
+ try{const h=j.exportVerifiedHistory(epoch,governanceHead);if(h.state!=='VERIFIED_GOVERNANCE_SIGNATURE_HISTORY_EVIDENCE_ONLY'||h.identity!==v.governanceIdentity||h.usedPins.some(p=>pins.has(p)))throw Error('WITNESS_ROLE_CONFLICT');}finally{j.close();}
+ }
+ if(fileId(leftPath)!==ids[0]||fileId(rightPath)!==ids[1]||!exact(prior.manifest,observe(epoch,governanceHead)))throw Error('SOURCE_DIVERGENCE');
+ return {...v,state:'VERIFIED_WITNESSED_RECOVERY_PREFLIGHT_EVIDENCE_ONLY'};
+ });}catch{return deny('WITNESSED_PREFLIGHT_FAILURE');}}
+ return Object.freeze({identity,genesis,prepare,commit,inspect,verifyForWrite,exportHistory,verifyWitnessedForWrite,close:()=>db.close()});
 }
