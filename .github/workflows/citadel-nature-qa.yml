@@ -19,6 +19,55 @@ permissions:
 
 jobs:
 
+  registry-pin-syntax-preflight:
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - name: Checkout draft source
+        uses: actions/checkout@v4
+      - name: Setup Node.js
+        uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+      - name: Parse registry modules and regressions before extended QA
+        shell: bash
+        run: |
+          set -euo pipefail
+          count=0
+          while IFS= read -r -d '' file; do
+            node --check "$file"
+            count=$((count + 1))
+          done < <(find modules/samenleving-natuur -maxdepth 1 -type f -name 'registry-pin-*.mjs' -print0)
+          test "$count" -gt 0
+          echo "Syntax checked $count registry modules and tests"
+
+  recovery-regression-isolated-qa:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    strategy:
+      fail-fast: false
+      matrix:
+        suite:
+          - source-abandonment-fence
+          - durable-recovery-custody
+          - mandatory-recovery-gate
+    steps:
+      - name: Checkout draft source
+        uses: actions/checkout@v4
+      - name: Setup Node.js
+        uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+      - name: Execute isolated recovery regressions
+        env:
+          SUITE: ${{ matrix.suite }}
+        shell: bash
+        run: |
+          set -euo pipefail
+          file="modules/samenleving-natuur/registry-pin-${SUITE}-ci.test.mjs"
+          node --check "$file"
+          node --test "$file"
+
   ephemeral-postgresql-hold-qa:
     runs-on: ubuntu-latest
     timeout-minutes: 10
