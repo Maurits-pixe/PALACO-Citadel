@@ -74,7 +74,9 @@ function issue({directory:dest,input}){
  return Object.freeze({ticket_sha256:input.external_ticket_sha256,status:'ISSUED',authorization:'DENY',worker_execution_authorized:false});
 }
 function capture({directory:dest,journal_directory,input}){
- const p=verifyTicket(input),d=storeFor(dest,p);checkStored(d,p,input);
+ const p=verifyTicket(input),d=storeFor(dest,p);
+ assert.equal(stat(path.join(d,'ticket-finality-v7225.profile.json')),null,'Protected store requires v7.225 consumption gate');
+ checkStored(d,p,input);
  const claimed_ms=Date.now();active(p,claimed_ms);
  const claim={schema:'palaco.citadel.prospective-claim/1',ticket_sha256:input.external_ticket_sha256,challenge:p.challenge,claimed_ms};
  // Atomic no-clobber claim precedes invocation; never delete it on failure.
