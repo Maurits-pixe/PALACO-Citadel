@@ -1,6 +1,7 @@
 // v43 CI-only durable governance intent and exact-head crash reconciliation.
 import {createHash,createPublicKey,verify} from 'node:crypto';
 import {DatabaseSync} from 'node:sqlite';
+import {readRecoveryExecutionWitness,recoveryExecutionNonce} from './registry-pin-recovery-execution-witness-ci.mjs';
 import {executionFreshnessScope,readExecutionFreshness,MAX_FRESH_PERMIT} from './registry-pin-execution-freshness-proof-ci.mjs';
 import {readPortableRevocationAnchor,MAX_ANCHORED_PERMIT} from './registry-pin-portable-revocation-anchor-ci.mjs';
 import {existsSync,statSync} from 'node:fs';
@@ -24,6 +25,7 @@ export function openGovernanceIntentJournal(path,custodyPath,leftPath,rightPath,
  const anchored=cancellable&&Object.hasOwn(policy,'anchorKeys');
  const fresh=anchored&&Object.hasOwn(policy,'freshnessKeys');
  const recovery=fresh&&policy.abandonmentFence===true&&policy.recoveryGate===true;
+ const witnessed=recovery&&Object.hasOwn(policy,'recoveryWitnessKeys');
  const permitLimit=fresh?MAX_FRESH_PERMIT:anchored?MAX_ANCHORED_PERMIT:4096;
  const cancelGenesis=hash(JSON.stringify(['PALACO-CITADEL-INTENT-CANCELLATION-GENESIS-V46',identity]));
  const attestationIdentity=dual?hash(JSON.stringify(['PALACO-CITADEL-EXECUTION-ATTESTATION-IDENTITY-V44',identity,policy.writerPin,policy.attestorPin])):null;
@@ -204,7 +206,13 @@ export function openGovernanceIntentJournal(path,custodyPath,leftPath,rightPath,
  }finally{j.close();}
  }return previous;
  }
- function prepareWriterPermit(sequence,head,token,anchorCertificate=null,freshnessProof=null,recoveryBundle=null){try{gate();return tx(()=>{
+ function prepareRecoveryWitnessChallenge(sequence,head,token,anchorCertificate,freshnessProof,recoveryBundle){try{gate();return tx(()=>{
+ const s=current(sequence,head,token),i=s.pending;if(!witnessed||!i||observe(i)!=='UNAPPLIED')throw Error('PENDING_REQUIRED');
+ liveAnchor(i,anchorCertificate);readExecutionFreshness(freshnessProof,policy,i.r.governanceIdentity,anchorCertificate,scopeFor(i,anchorCertificate));liveRecovery(i,recoveryBundle);
+ const scope=scopeFor(i,anchorCertificate);
+ return {state:'PREPARED_RECOVERY_EXECUTION_CHALLENGE_EVIDENCE_ONLY',...describe(i),scope,nonce:recoveryExecutionNonce(scope,freshnessProof,recoveryBundle)};
+ });}catch{return deny('RECOVERY_CHALLENGE_FAILURE');}}
+ function prepareWriterPermit(sequence,head,token,anchorCertificate=null,freshnessProof=null,recoveryBundle=null,recoveryWitnessProof=null){try{gate();return tx(()=>{
  const s=current(sequence,head,token),i=s.pending;if(policy===null||!i||observe(i)!=='UNAPPLIED')throw Error('PENDING_REQUIRED');
  const r=i.r;if(cancellable)verifyCancelled(s.cancelled,r.epoch-1,r.previous);checkpoint(r.custodyRevision,r.custodyHead,(j,x)=>{
  const p=j.previewGovernance(r.custodyRevision,r.custodyHead,r.transitionText,r.receiptText,...sourceArgs(x));
@@ -213,11 +221,13 @@ export function openGovernanceIntentJournal(path,custodyPath,leftPath,rightPath,
  if(anchored)liveAnchor(i,anchorCertificate);else if(anchorCertificate!==null)throw Error('UNEXPECTED_ANCHOR_CERTIFICATE');
  if(fresh)readExecutionFreshness(freshnessProof,policy,r.governanceIdentity,anchorCertificate,scopeFor(i,anchorCertificate));else if(freshnessProof!==null)throw Error('UNEXPECTED_FRESHNESS_PROOF');
  if(recovery)liveRecovery(i,recoveryBundle);else if(recoveryBundle!==null)throw Error('UNEXPECTED_RECOVERY_BUNDLE');
+ if(witnessed)readRecoveryExecutionWitness(c.governanceConfig,recoveryWitnessProof,recoveryBundle,scopeFor(i,anchorCertificate),freshnessProof);else if(recoveryWitnessProof!==null)throw Error('UNEXPECTED_RECOVERY_WITNESS_PROOF');
  const payload=permitPayload(i);
  const joint=dual?JSON.stringify(['PALACO-CITADEL-DUAL-WRITER-PERMIT-V45',policy.coWriterPin,payload]):null;
  const anchoredPayload=anchored?JSON.stringify(['PALACO-CITADEL-ANCHORED-WRITER-PERMIT-V48',joint,hash(anchorCertificate)]):joint;
  const freshPayload=fresh?JSON.stringify(['PALACO-CITADEL-FRESH-WRITER-PERMIT-V51',anchoredPayload,hash(freshnessProof)]):anchoredPayload;
- const signed=recovery?JSON.stringify(['PALACO-CITADEL-RECOVERY-WRITER-PERMIT-V56',freshPayload,hash(recoveryBundle)]):freshPayload;
+ const recoveryPayload=recovery?JSON.stringify(['PALACO-CITADEL-RECOVERY-WRITER-PERMIT-V56',freshPayload,hash(recoveryBundle)]):freshPayload;
+ const signed=witnessed?JSON.stringify(['PALACO-CITADEL-WITNESSED-RECOVERY-WRITER-PERMIT-V59',recoveryPayload,hash(recoveryWitnessProof)]):recoveryPayload;
  return {state:'PREPARED_EXCLUSIVE_WRITER_PERMIT_EVIDENCE_ONLY',...describe(i),custodyIdentity:r.custodyIdentity,writerPin:policy.writerPin,permitPayload:dual?JSON.stringify(['PALACO-CITADEL-PRIMARY-WRITER-V45',signed]):payload,...(dual?{coWriterPin:policy.coWriterPin,coPermitPayload:JSON.stringify(['PALACO-CITADEL-SECONDARY-WRITER-V45',signed])}:{})};
  });}catch{return deny('PERMIT_PREPARE_FAILURE');}}
  function verified(path,epoch,head,i){
@@ -260,7 +270,7 @@ export function openGovernanceIntentJournal(path,custodyPath,leftPath,rightPath,
  if(cancellable)verifyCancelled(s.cancelled,r.epoch-1,r.previous);
  if(policy!==null&&!matchesPermit(i,writerPermit)||policy===null&&writerPermit!==null)return deny('WRITER_PERMIT_REQUIRED');
  if(anchored){const p=parse(writerPermit,permitLimit);liveAnchor(i,p.anchorCertificate);if(fresh)readExecutionFreshness(p.freshnessProof,policy,r.governanceIdentity,p.anchorCertificate,scopeFor(i,p.anchorCertificate));}
- if(recovery)liveRecovery(i,parse(writerPermit,permitLimit).recoveryBundle);
+ if(recovery){const p=parse(writerPermit,permitLimit);liveRecovery(i,p.recoveryBundle);if(witnessed)readRecoveryExecutionWitness(c.governanceConfig,p.recoveryWitnessProof,p.recoveryBundle,scopeFor(i,p.anchorCertificate),p.freshnessProof);}
  const result=checkpoint(r.custodyRevision,r.custodyHead,(j,x)=>{
  if(x.identity!==r.custodyIdentity)throw Error('CUSTODY_IDENTITY');
  const p=j.previewGovernance(r.custodyRevision,r.custodyHead,r.transitionText,r.receiptText,...sourceArgs(x));
@@ -289,5 +299,5 @@ export function openGovernanceIntentJournal(path,custodyPath,leftPath,rightPath,
  if(!cancellable||s.prior.cancellationHead!==cancellationHead)throw Error('CANCELLATION_FLOOR');
  return {state:'VERIFIED_CANCELLATION_HISTORY_EVIDENCE_ONLY',identity,sequence,head,cancellationHead,cancellationRevision:s.cancelled.length,cancellations:s.cancelled.map(r=>({...r})).sort((a,b)=>a.token<b.token?-1:a.token>b.token?1:0),authorization:'DENY'};
  });}catch{return deny('CANCELLATION_EXPORT_FAILURE');}}
- return Object.freeze({identity,genesis,...(cancellable?{cancellationGenesis:cancelGenesis}:{}),stage,execute,reconcile,inspect,prepareWriterPermit,prepareFreshnessScope,exportReconciledExecution,prepareCancellation,cancel,exportCancellationHistory,close:()=>db.close()});
+ return Object.freeze({identity,genesis,...(cancellable?{cancellationGenesis:cancelGenesis}:{}),stage,execute,reconcile,inspect,prepareWriterPermit,prepareFreshnessScope,prepareRecoveryWitnessChallenge,exportReconciledExecution,prepareCancellation,cancel,exportCancellationHistory,close:()=>db.close()});
 }
