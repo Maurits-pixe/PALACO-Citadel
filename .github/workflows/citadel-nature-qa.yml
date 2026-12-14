@@ -55,6 +55,7 @@ jobs:
           - mandatory-recovery-witness-gate
           - external-recovery-anchor-ledger
           - external-anchor-succession
+          - external-anchor-emergency
     steps:
       - name: Checkout draft source
         uses: actions/checkout@v4
@@ -557,6 +558,8 @@ jobs:
         run: node --test modules/samenleving-natuur/registry-pin-external-recovery-anchor-ledger-ci.test.mjs
       - name: Constitutional external anchor succession QA
         run: node --test modules/samenleving-natuur/registry-pin-external-anchor-succession-ci.test.mjs
+      - name: Constitutional external anchor emergency recovery QA
+        run: node --test modules/samenleving-natuur/registry-pin-external-anchor-emergency-ci.test.mjs
       - name: Install dependencies
         run: npm ci --ignore-scripts
       - name: Install Chromium
