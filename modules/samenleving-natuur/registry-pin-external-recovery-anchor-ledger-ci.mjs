@@ -17,8 +17,8 @@ function schema(o,fields){return o&&typeof o==='object'&&!Array.isArray(o)&&Obje
 function fileId(path){const s=statSync(path,{bigint:true});if(!s.isFile())throw Error('JOURNAL_TYPE');return s.dev+':'+s.ino;}
 function context(configText){
  const c=parse(configText,524288);
- const rotating=c?.rotateAnchor===true;
- if(!schema(c,rotating?'anchor,governanceConfig,rotateAnchor':'anchor,governanceConfig')||!schema(c.anchor,'pem,pin')||!hex(c.anchor.pin))throw Error('CONFIG_CONTEXT');
+ const rotating=c?.rotateAnchor===true,emergency=rotating&&Object.hasOwn(c,'emergencyKeys');
+ if(!schema(c,rotating?(emergency?'anchor,emergencyKeys,governanceConfig,rotateAnchor':'anchor,governanceConfig,rotateAnchor'):'anchor,governanceConfig')||!schema(c.anchor,'pem,pin')||!hex(c.anchor.pin))throw Error('CONFIG_CONTEXT');
  const key=anchorKey(c.anchor);
  if(key.asymmetricKeyType!=='ec'||key.asymmetricKeyDetails?.namedCurve!=='prime256v1'||hash(key.export({type:'spki',format:'der'}))!==c.anchor.pin)throw Error('KEY_PIN');
  const blocked=new Set();
@@ -33,11 +33,21 @@ function context(configText){
  }
  }
  collect(parse(c.governanceConfig,262144));if(blocked.has(c.anchor.pin))throw Error('ANCHOR_ROLE_CONFLICT');
+ const emergencyKeys=new Map();
+ if(emergency){
+ if(!Array.isArray(c.emergencyKeys)||c.emergencyKeys.length!==3)throw Error('EMERGENCY_POLICY');
+ let previous='';
+ for(const a of c.emergencyKeys){
+ const key=anchorKey(a);
+ if(a.pin<=previous||a.pin===c.anchor.pin||blocked.has(a.pin))throw Error('EMERGENCY_ROLE_CONFLICT');
+ emergencyKeys.set(a.pin,key);blocked.add(a.pin);previous=a.pin;
+ }
+ }
  const config=pinnedRecoveryWitnessConfig(c.governanceConfig),r=inspectRecoveryWitnessRoster(config,'[]'),recovery=recoveryContext(c.governanceConfig);
  if(r.state!=='VERIFIED_RECOVERY_WITNESS_ROSTER_EVIDENCE_ONLY')throw Error('WITNESS_CONTEXT');
- const identity=hash(JSON.stringify(['PALACO-CITADEL-EXTERNAL-RECOVERY-ANCHOR-IDENTITY-V60',hash(configText),recovery.identity,r.identity,c.anchor.pin,...(rotating?['PALACO-CITADEL-ROTATING-EXTERNAL-ANCHOR-V61']:[])]));
+ const identity=hash(JSON.stringify(['PALACO-CITADEL-EXTERNAL-RECOVERY-ANCHOR-IDENTITY-V60',hash(configText),recovery.identity,r.identity,c.anchor.pin,...(rotating?['PALACO-CITADEL-ROTATING-EXTERNAL-ANCHOR-V61']:[]),...(emergency?['PALACO-CITADEL-EMERGENCY-ANCHOR-POLICY-V62',...emergencyKeys.keys()]:[])]));
  const genesis=hash(JSON.stringify(['PALACO-CITADEL-EXTERNAL-RECOVERY-ANCHOR-GENESIS-V60',identity]));
- return {config,key,pin:c.anchor.pin,initialAnchor:c.anchor,blocked,rotating,identity,genesis,recovery,rootRoster:r};
+ return {config,key,pin:c.anchor.pin,initialAnchor:c.anchor,blocked,rotating,emergencyKeys,identity,genesis,recovery,rootRoster:r};
 }
 function root(ctx){return {sequence:0,head:ctx.genesis,floor:{minimumRevision:0,minimumHead:ctx.recovery.genesis,minimumRosterEpoch:0,minimumRosterHead:ctx.rootRoster.head},last:null,anchor:ctx.initialAnchor,anchorPins:[ctx.pin],anchorEpoch:0};}
 function challenge(ctx,prior,text){
@@ -55,7 +65,7 @@ function evidence(ctx,prior,i,bundleText,rosterText,witnessReceipt){
  parse(bundleText,PROOF);parse(rosterText,PROOF);parse(witnessReceipt,4096);
  if(hash(bundleText)!==i.c.bundleDigest||hash(rosterText)!==i.c.rosterDigest)throw Error('CHALLENGE_SUBSTITUTION');
  const v=verifyRecoveryWitnessProof(ctx.config,bundleText,rosterText,i.c.expected,witnessReceipt);
- if(v.state!=='VERIFIED_RECOVERY_WITNESS_PROOF_EVIDENCE_ONLY'||v.recoveryIdentity!==ctx.recovery.identity||v.identity!==ctx.rootRoster.identity||[...v.activePins,...v.retiredPins].some(p=>prior.anchorPins.includes(p)))throw Error('WITNESS_PROOF');
+ if(v.state!=='VERIFIED_RECOVERY_WITNESS_PROOF_EVIDENCE_ONLY'||v.recoveryIdentity!==ctx.recovery.identity||v.identity!==ctx.rootRoster.identity||[...v.activePins,...v.retiredPins].some(p=>prior.anchorPins.includes(p)||ctx.emergencyKeys.has(p)))throw Error('WITNESS_PROOF');
  const next={minimumRevision:v.revision,minimumHead:v.head,minimumRosterEpoch:v.rosterEpoch,minimumRosterHead:v.rosterHead};
  const payload=JSON.stringify(['PALACO-CITADEL-EXTERNAL-RECOVERY-ANCHOR-RECEIPT-V60',ctx.identity,prior.anchor.pin,i.sequence,i.previous,i.token,i.c.expected.nonce,hash(i.text),v.identity,v.recoveryIdentity,v.bundleDigest,hash(rosterText),hash(witnessReceipt),v.governanceIdentity,v.governanceEpoch,v.governanceHead,v.fenceDigest,next]);
  return {v,next,payload};
@@ -79,11 +89,29 @@ function rotation(ctx,prior,i,e,next){
  const payload=JSON.stringify(['PALACO-CITADEL-EXTERNAL-ANCHOR-SUCCESSION-V61',ctx.identity,epoch,i.sequence,i.previous,i.token,prior.anchor.pin,next.pin,hash(e.payload)]);
  return {key,epoch,next,payload,oldPayload:JSON.stringify(['PALACO-CITADEL-EXTERNAL-ANCHOR-INCUMBENT-V61',payload]),newPayload:JSON.stringify(['PALACO-CITADEL-EXTERNAL-ANCHOR-SUCCESSOR-V61',payload]),anchorPayload:JSON.stringify(['PALACO-CITADEL-EXTERNAL-ANCHOR-ROTATED-RECEIPT-V61',e.payload,payload])};
 }
+function emergencyRotation(ctx,prior,i,e,next,reason){
+ if(ctx.emergencyKeys.size!==3||!['KEY_LOST','KEY_COMPROMISED','KEY_UNAVAILABLE'].includes(reason))throw Error('EMERGENCY_POLICY');
+ const t=rotation(ctx,prior,i,e,next);
+ const payload=JSON.stringify(['PALACO-CITADEL-EXTERNAL-ANCHOR-EMERGENCY-V62',ctx.identity,t.epoch,i.sequence,i.previous,i.token,prior.anchor.pin,next.pin,reason,hash(e.payload),[...ctx.emergencyKeys.keys()]]);
+ return {...t,reason,approvalPayload:JSON.stringify(['PALACO-CITADEL-EMERGENCY-QUORUM-V62',payload]),acceptancePayload:JSON.stringify(['PALACO-CITADEL-EMERGENCY-SUCCESSOR-V62',payload]),anchorPayload:JSON.stringify(['PALACO-CITADEL-EMERGENCY-TERMINAL-V62',e.payload,payload])};
+}
 function authenticate(ctx,prior,i,e,receiptText){
  const r=parse(receiptText,4096);
  if(schema(r,'signature')){
  sig(anchorKey(prior.anchor),e.payload,r.signature);
  return {head:hash(JSON.stringify([e.payload,r.signature])),anchor:prior.anchor,anchorPins:prior.anchorPins,anchorEpoch:prior.anchorEpoch};
+ }
+ if(schema(r,'emergency,signature')){
+ const x=r.emergency;
+ if(!schema(x,'approvals,next,reason,successorSignature')||!Array.isArray(x.approvals)||x.approvals.length!==3)throw Error('EMERGENCY_QUORUM');
+ const t=emergencyRotation(ctx,prior,i,e,x.next,x.reason);
+ for(const [n,pin] of [...ctx.emergencyKeys.keys()].entries()){
+ const a=x.approvals[n];
+ if(!schema(a,'pin,signature')||a.pin!==pin)throw Error('EMERGENCY_SIGNER');
+ sig(ctx.emergencyKeys.get(pin),t.approvalPayload,a.signature);
+ }
+ sig(t.key,t.acceptancePayload,x.successorSignature);sig(t.key,t.anchorPayload,r.signature);
+ return {head:hash(JSON.stringify([t.anchorPayload,x.approvals,x.successorSignature,r.signature])),anchor:t.next,anchorPins:[...prior.anchorPins,t.next.pin],anchorEpoch:t.epoch};
  }
  if(!schema(r,'signature,succession')||!schema(r.succession,'currentSignature,next,successorSignature'))throw Error('ANCHOR_RECEIPT');
  const t=rotation(ctx,prior,i,e,r.succession.next);
@@ -138,7 +166,7 @@ export function openExternalRecoveryAnchorJournal(path,configText,initialize=fal
  const s=current(sequence,head,token);parse(bundleText,PROOF);parse(rosterText,PROOF);
  const bd=hash(bundleText),rd=hash(rosterText);
  const r=inspectRecoveryWitnessRoster(ctx.config,rosterText);
- if(r.state!=='VERIFIED_RECOVERY_WITNESS_ROSTER_EVIDENCE_ONLY'||[...r.activePins,...r.retiredPins].some(p=>s.prior.anchorPins.includes(p)))throw Error('ROSTER_CONTEXT');
+ if(r.state!=='VERIFIED_RECOVERY_WITNESS_ROSTER_EVIDENCE_ONLY'||[...r.activePins,...r.retiredPins].some(p=>s.prior.anchorPins.includes(p)||ctx.emergencyKeys.has(p)))throw Error('ROSTER_CONTEXT');
  let i=s.pending;
  if(i){if(i.c.bundleDigest!==bd||i.c.rosterDigest!==rd)throw Error('PENDING_CONFLICT');}
  else{
@@ -162,6 +190,11 @@ export function openExternalRecoveryAnchorJournal(path,configText,initialize=fal
  const e=evidence(ctx,s.prior,i,bundleText,rosterText,witnessReceipt),t=rotation(ctx,s.prior,i,e,nextAnchor);
  return {state:'PREPARED_EXTERNAL_ANCHOR_SUCCESSION_EVIDENCE_ONLY',...describe(i),anchorEpoch:t.epoch,oldPayload:t.oldPayload,newPayload:t.newPayload,anchorPayload:t.anchorPayload,nextAnchor:t.next};
  });}catch{return deny('ROTATION_PREPARE_FAILURE');}}
+ function prepareEmergencyRecovery(sequence,head,token,bundleText,rosterText,witnessReceipt,nextAnchor,reason){try{gate();return tx(()=>{
+ const s=current(sequence,head,token),i=s.pending;if(!i)throw Error('PENDING_REQUIRED');
+ const e=evidence(ctx,s.prior,i,bundleText,rosterText,witnessReceipt),t=emergencyRotation(ctx,s.prior,i,e,nextAnchor,reason);
+ return {state:'PREPARED_EXTERNAL_ANCHOR_EMERGENCY_EVIDENCE_ONLY',...describe(i),anchorEpoch:t.epoch,reason:t.reason,nextAnchor:t.next,approvalPayload:t.approvalPayload,acceptancePayload:t.acceptancePayload,anchorPayload:t.anchorPayload};
+ });}catch{return deny('EMERGENCY_PREPARE_FAILURE');}}
  function consume(sequence,head,token,bundleText,rosterText,witnessReceipt,anchorReceipt){if(readOnly)return deny('READ_ONLY_MODE');try{gate();return tx(()=>{
  const s=current(sequence,head,token),i=s.pending;if(!i)throw Error('PENDING_REQUIRED');
  const e=evidence(ctx,s.prior,i,bundleText,rosterText,witnessReceipt),terminal=authenticate(ctx,s.prior,i,e,anchorReceipt),next=terminal.head;
@@ -180,5 +213,5 @@ export function openExternalRecoveryAnchorJournal(path,configText,initialize=fal
  if(Buffer.byteLength(historyText)>MAX)throw Error('HISTORY_LIMIT');
  return {state:'EXPORTED_EXTERNAL_RECOVERY_ANCHOR_HISTORY_EVIDENCE_ONLY',sequence,head,identity,historyText,historyDigest:hash(historyText),authorization:'DENY'};
  });}catch{return deny('EXPORT_FAILURE');}}
- return Object.freeze({identity,genesis,issue,prepareReceipt,prepareRotation,consume,inspect,exportHistory,close:()=>db.close()});
+ return Object.freeze({identity,genesis,issue,prepareReceipt,prepareRotation,prepareEmergencyRecovery,consume,inspect,exportHistory,close:()=>db.close()});
 }
