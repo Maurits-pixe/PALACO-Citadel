@@ -105,6 +105,7 @@ function verify(args){
 }
 function capture(args){
  const d=directory(args.directory);
+ assert.equal(stat(path.join(d,'triple-store-v7230.profile.json')),null,'Protected store requires v7.230 triple-store gate');
  return locked(d,check=>{
   const {v,p,hash}=verify(args),e=externalDir(args),target=reservationFile(e,p.challenge);
   const started_ms=Date.now();assert.ok(started_ms>=p.reserved_ms&&started_ms<=p.expires_ms,'Reservation not active');
