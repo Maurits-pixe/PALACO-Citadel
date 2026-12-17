@@ -1,0 +1,3 @@
+# Persistent Key Identity v3 — CI only / HOLD
+Separate v3 tables and mandatory signature verification inside the v3 public mutation API. Pin initialization and checks run in SQLite transactions; signed reservation and completion statements are persisted and reverified on read. Existing v1/v2 tables and interfaces remain for historical QA; they do not write v3 records. No migration or production integration.
+First-use pin is locally supplied, not independently trusted. Database replacement, deletion of all state, privileged SQL access, replay into a new database, and rollback to an older valid snapshot are not prevented. The MAC statement is authenticated, not the underlying HMAC. No PostgreSQL bridge or actual crash test. Authorization DENY; GO-13 HOLD.

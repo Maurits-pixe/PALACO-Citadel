@@ -1,0 +1,11 @@
+# Governance Checkpoint Monotonic CAS Floor — DRAFT / HOLD
+
+This **disposable PostgreSQL 16 regression fixture** maintains an issuer-specific checkpoint floor and a separate atomic transition history. The initial issuer identity, governance SPKI SHA-256 fingerprint, predecessor checkpoint SHA-256, issuer key fingerprint and sequence are synthetic values **seeded by CI administration**, not accepted from an incoming capsule.
+
+An authenticated, unprivileged `LOGIN NOINHERIT` writer receives only schema `USAGE` and `EXECUTE` on a narrowly scoped `SECURITY DEFINER` CAS function. Direct SELECT, UPDATE, DELETE and owner/admin role acquisition are denied. The function locks the current floor with `FOR UPDATE`, pins the governance signer fingerprint, and checks predecessor hash + sequence, exactly consecutive checkpoint numbering, key version constraints, unchanged-key rotation rejection, historical key reuse prevention and irreversible terminal revocation. Floor update and history append execute in one transaction. Two competing authenticated writers race the same checkpoint; only one records a new checkpoint. The suite also tests fork denial, replay, stale predecessor, skipped sequences, key substitution without version transition, rollback-and-retry and a separate read-only final-state inspection.
+
+`CITADEL_EPHEMERAL_CI_ONLY=1 PGHOST=127.0.0.1 PGPORT=5432 PGDATABASE=postgres PGUSER=postgres bash modules/samenleving-natuur/registry-pin-governance-checkpoint-floor-ci.sh`
+
+**Critical remaining trust boundary:** this SQL function checks checkpoint-shaped values and a pinned fingerprint, **not an ECDSA signature**. A holder of the writer credential could present an arbitrary well-formed successor hash. The existing JavaScript `inspectThenRecordGovernancePinnedCapsule` cryptographically verifies signed governance checkpoints, but is a separate read-only experimental gate; the SQL writer does not independently require its results. Database administrators may modify the synthetic floor/history; no independent immutable witness, externally provisioned governance pin, verified key custody, durable signature-to-SQL issuance binding or independent commit attestation is established.
+
+A successful SQL transition is evidence-only, never authorization. **GO-13: Draft/HOLD; DENY**. No merge, production rollout or PALACO MONO modification.

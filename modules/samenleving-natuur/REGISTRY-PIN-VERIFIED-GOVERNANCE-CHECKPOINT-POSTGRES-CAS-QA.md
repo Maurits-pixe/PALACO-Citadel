@@ -1,0 +1,13 @@
+# Verified Governance Checkpoint → PostgreSQL CAS — CI DRAFT / HOLD
+
+This **disposable-only integration test** joins the existing JavaScript P-256 governance-checkpoint and isolated-issuer capsule verifiers to a narrowly scoped, authenticated PostgreSQL CAS test writer. Only a valid governance signature, a matching caller-supplied governance key fingerprint, an unrecalled issuer key, expected predecessor checkpoint hash, monotonic floors and a correctly signed isolated issuer capsule can cause the writer callback to be invoked.
+
+The callback receives a frozen capsule receipt, verifies that its issuer fingerprint, registry identity, next sequence and digest exactly match the previously verified signed checkpoint and expected CAS request, and invokes a `SECURITY DEFINER` PostgreSQL function using a separate `LOGIN NOINHERIT` role with only `EXECUTE` permission. That function atomically checks the pinned governance fingerprint and predecessor checkpoint sequence/hash and appends the transition to a durable table in the same transaction. The test verifies a successful synthetic transition, attempted replay denial, invalid governance P-256 signature denial, revoked checkpoint denial, wrong governance signer pin denial, divergent predecessor denial, denied direct SQL read/write and owner escalation, and an independent read-only checkpoint/history count.
+
+Run in disposable PostgreSQL16 CI only:
+
+`CITADEL_EPHEMERAL_CI_ONLY=1 PGHOST=127.0.0.1 PGPORT=5432 PGDATABASE=postgres PGUSER=postgres node --test modules/samenleving-natuur/registry-pin-verified-governance-checkpoint-postgres-cas.test.mjs`
+
+**Trust limitations:** JavaScript verifies the governance P-256 signature **before** PostgreSQL access. PostgreSQL itself checks only syntactic, pinned and monotonic transition fields and does not verify that signature, the issuer HMAC, the capsule signature or a trusted serialized checkpoint hash. The integration writer receives the checkpoint hash from its trusted test-side closure, not from an authenticated remote trust service. Any holder of the database writer credential could bypass the JavaScript gate. The source of the governance signer pin and anti-rollback reference remains caller controlled. No externally immutable ledger, hardware key custody, independent authorization service or independently authenticated commit witness is established. This test proves ordering and SQL least privilege in a disposable environment, **not an enforceable production chain**.
+
+All successful outcomes remain evidence-only: `authorization: DENY`, `trust: NOT_ESTABLISHED`, `releaseAllowed: false`. PR #63 remains **Draft/HOLD**. No merge, production rollout or PALACO MONO modification.

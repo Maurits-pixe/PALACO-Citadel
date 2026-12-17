@@ -1,0 +1,3 @@
+# Unified boundary v21 — CI only
+Composes v20 historical status verification and v19 local incident review. Requires matching clear epoch and externally expected ledger head; rechecks ledger after incident review. Never returns authorization other than DENY. Five regression scenarios.
+Limitations: not an atomic cross-database snapshot, no mandatory write gate, no automatic witness intake. v20 open may perform schema initialization/PRAGMA writes, so this is evidence review, not a strictly read-only filesystem operation. External anchors and trust inputs remain caller controlled. No production authorization.

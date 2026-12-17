@@ -1,0 +1,5 @@
+# Durable Governance Issuance Bridge v1 — reservation precursor / HOLD
+Disposable Node 22 SQLite QA journal with FULL synchronous WAL, unique transition digest, deterministic reservation ID, atomic reservation and one-way evidence recording. Reopening preserves pending and recorded states. Duplicate requests are denied, not automatically reissued. No production authorization.
+The API accepts caller-provided digests and MACs; it does NOT independently authenticate them, enforce append-only storage against a privileged filesystem actor, or connect to the isolated issuer or PostgreSQL writer. A pending record needs independent reconciliation; database replacement/rollback remains possible. Two-connection tests are sequential, not a simultaneous race or power-loss test. Never use as a production issuance gate.
+Run with Node 22: node --test modules/samenleving-natuur/registry-pin-durable-issuance-journal-ci.test.mjs
+GO-13 HOLD / DENY.

@@ -1,0 +1,3 @@
+# Read-only constitutional boundary v22 — CI only
+Replays v20 using SQLite readOnly:true and a read transaction, without calling the writable ledger initializer, schema DDL, or journal configuration. v19 local incident inspection is also read-only. Rechecks external epoch/head after local review. Eight regression scenarios, including missing and empty database and byte comparison of main database files.
+Limits: two separate read snapshots with a repeated status check, not an atomic cross-database snapshot; ABA changes and filesystem substitution are not excluded. SQLite WAL shared-memory bookkeeping may occur. No operational write gate or external trust service. No authorization.

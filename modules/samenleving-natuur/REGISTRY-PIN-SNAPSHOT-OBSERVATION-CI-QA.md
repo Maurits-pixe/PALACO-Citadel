@@ -1,0 +1,3 @@
+# Observed constitutional snapshot v23 — CI only
+Persistent read-only observer connections compare connection-local PRAGMA data_version before and after v22 verification, and check regular-file device/inode and resolved path. The observation can detect external SQLite commits even when logical state is subsequently restored. Manifest binds external trust/status inputs and verified review digest.
+Limits: not atomic across databases; not proof against privileged raw-file writes, path swap-and-restore, changes after last check, data_version wraparound, or joint rollback before observation. Main file identity is not a cryptographic file digest. WAL bookkeeping may occur. No external signature on manifest, no production authority or operational write gate.

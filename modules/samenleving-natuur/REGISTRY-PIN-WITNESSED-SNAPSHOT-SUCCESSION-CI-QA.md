@@ -1,0 +1,3 @@
+# Witnessed snapshot succession v26 — CI only / HOLD
+Read-only full replay of v25 succession signatures and bundles, exact externally expected sequence/head, eighth distinct configured P-256 witness pin, signed checkpoint binding identity, sequence, succession head, status epoch/head. Verification needs the succession database but not original source databases. Eight regression scenarios.
+Limits: witness keys are simulated; no independent custody or transport. The checkpoint authenticates snapshot succession, not ancestry between different v20 status epochs. Joint rollback of registry and external expectations remains possible. No detached portable full history export, mandatory operational enforcement or production authorization.
