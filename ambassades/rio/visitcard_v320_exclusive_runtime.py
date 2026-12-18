@@ -181,6 +181,14 @@ def activate(*,db,activation_raw,expected_activation_sha256,**config):
 
 def record(*,db,kind,raw,expected_sha256,permit_raw,expected_permit_sha256,
            expected_activation_sha256,**config):
+    return _record(db=db,kind=kind,raw=raw,expected_sha256=expected_sha256,
+        permit_raw=permit_raw,expected_permit_sha256=expected_permit_sha256,
+        expected_activation_sha256=expected_activation_sha256,before_commit=None,**config)
+
+
+def _record(*,db,kind,raw,expected_sha256,permit_raw,expected_permit_sha256,
+            expected_activation_sha256,before_commit,**config):
+    """Trusted internal extension point; never supplied by a wire request."""
     if type(db) is not sqlite3.Connection or db.in_transaction:
         return False,"INVALID_RUNTIME",None
     installed=False
@@ -236,6 +244,10 @@ def record(*,db,kind,raw,expected_sha256,permit_raw,expected_permit_sha256,
         if after[1]!=history+[(end,kind,expected_sha256,raw)]:
             raise ValueError("runtime readback divergence")
         _activation(db,after,config["expected_migration_sha256"],expected_activation_sha256)
+        if before_commit is not None:
+            before_commit(after,end)
+            if not db.in_transaction:
+                raise ValueError("transaction boundary lost")
         db.commit()
         return True,{"ISSUE":prior.ISSUED,"CANCEL":prior.CANCELLED,"CONSUME":prior.CONSUMED}[kind],end
     except (InvalidTag,)+ERRORS:
